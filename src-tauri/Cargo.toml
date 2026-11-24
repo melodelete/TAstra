@@ -1,0 +1,74 @@
+[package]
+name = "astra"
+version = "0.1.0"
+description = "Astra — local music library desktop player"
+authors = ["you"]
+edition = "2024"
+
+[lib]
+name = "astra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-log = "2"
+
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "time"] }
+anyhow = "1"
+
+# Audio engine dependencies
+cpal = { version = "0.15", features = ["jack"] }
+symphonia = { version = "0.6", default-features = false, features = [
+    "mp3",
+    "flac",
+    "ogg",
+    "vorbis",
+    "wav",
+    "aac",
+    "pcm",
+    "all-formats",
+] }
+rubato = "0.14"
+crossbeam-channel = "0.5"
+# ID3v2 tags: title/artist/album/art (APIC) + embedded lyrics (USLT)
+id3 = "1"
+# Audio file tag reading (for library scanning)
+lofty = "0.22"
+
+# Persistent library (SQLite, self-contained)
+rusqlite = { version = "0.33", features = ["bundled", "chrono"] }
+walkdir = "2"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+
+
+# Optional network features (off by default)
+reqwest = { version = "0.12", features = ["json"], optional = true }
+mdns = { version = "3", optional = true }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+# System stats (memory / CPU for the titlebar HUD)
+sysinfo = "0.31"
+
+[features]
+default = []
+scrobbling = ["dep:reqwest"]
+lan-playback = ["dep:mdns"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 2

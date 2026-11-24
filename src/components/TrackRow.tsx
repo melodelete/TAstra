@@ -1,0 +1,164 @@
+import { MoreHorizontal, Heart, Star, ListPlus, Play } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { formatTime } from "../components/ui";
+import { useStore } from "../store";
+import { useAudioControls } from "@/hooks/useAudioEvents";
+import type { Track } from "../lib/api";
+
+type TrackRowProps = {
+  track: Track;
+  index: number;
+  isSelected?: boolean;
+  isPlaying?: boolean;
+  compact?: boolean;
+  visibleColumns?: { artist: boolean; album: boolean; codec: boolean };
+};
+
+export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, visibleColumns }: TrackRowProps) {
+  const setSelectedTrack = useStore((s) => s.setSelectedTrack);
+  const { play } = useAudioControls();
+  const playlists = useStore((s) => s.playlists);
+  const preference = useStore((s) => s.trackPreferences[track.id]);
+  const artUrl = useStore((s) => s.artCache[track.path] ?? null);
+  const preloadTrackArt = useStore((s) => s.preloadTrackArt);
+  const setTrackRating = useStore((s) => s.setTrackRating);
+  const setTrackFavorite = useStore((s) => s.setTrackFavorite);
+  const addTrackToPlaylist = useStore((s) => s.addTrackToPlaylist);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  const [isHovered, setIsHovered] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // Fetch this row's cover on demand so artwork appears as soon as the row is
+  // visible, even if the global preload hasn't reached it yet. The store guards
+  // against re-fetching already-cached art.
+  useEffect(() => {
+    void preloadTrackArt(track.path);
+  }, [preloadTrackArt, track.path]);
+
+  const title = track.title || track.path.split("/").pop() || "Unknown";
+  const artist = track.artist || "Unknown Artist";
+  const album = track.album || "—";
+  const duration = track.duration_sec ? formatTime(track.duration_sec) : "";
+  const codec = track.path.split(".").pop()?.toUpperCase() || "—";
+
+  return (
+    <div
+      ref={rowRef}
+      className={`group track-row ${isSelected ? "selected" : ""} ${isPlaying ? "active" : ""} ${compact ? "compact" : ""}`}
+      onClick={(e) => {
+        if (e.detail === 2) {
+          // Double-click to play
+          play(track.path);
+        } else {
+          setSelectedTrack(track);
+        }
+      }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      <div className="track-title-cell">
+        <span className="track-index">{isPlaying ? (
+          <span className="playing-bars" aria-label="Now playing">
+            <span></span><span></span><span></span><span></span>
+          </span>
+        ) : isHovered || isSelected ? (
+          <Play size={12} className="playing-bars" />
+        ) : (
+          index + 1
+        )}</span>
+        {artUrl && !compact ? (
+          <img src={artUrl} alt="" className="track-art" />
+        ) : (
+          <div className="track-art track-art-empty">{title.charAt(0).toUpperCase()}</div>
+        )}
+        <div className="track-title-copy">
+          <div className="track-title-text">{title}</div>
+          <div className="track-artist-mobile">{artist}</div>
+        </div>
+      </div>
+      {visibleColumns?.artist !== false && <span className="track-artist-cell">{artist}</span>}
+      {visibleColumns?.album !== false && <span className="track-album-cell">{album}</span>}
+      {visibleColumns?.codec !== false && <span className="track-codec-cell">{codec}</span>}
+      <span className="track-duration-cell">
+        {duration}
+        <button
+          onClick={(event) => {
+            event.stopPropagation();
+            setActionsOpen(!actionsOpen);
+            setActionMessage("");
+          }}
+          className="track-actions-toggle"
+          aria-label={`Track options for ${title}`}
+          aria-expanded={actionsOpen}
+        >
+          <MoreHorizontal size={15} />
+        </button>
+      </span>
+      {actionsOpen && (
+        <div className="track-actions-menu" onClick={(event) => event.stopPropagation()}>
+          <span className="track-actions-label">RATING</span>
+          <div className="track-rating-buttons">
+            {[1, 2, 3, 4, 5].map((rating) => (
+              <button
+                key={rating}
+                aria-label={`Rate ${title} ${rating} star${rating === 1 ? "" : "s"}`}
+                title={`${rating} star${rating === 1 ? "" : "s"}`}
+                onClick={async () => {
+                  try {
+                    await setTrackRating(track.id, preference?.rating === rating ? 0 : rating);
+                    setActionMessage(preference?.rating === rating ? "Rating cleared" : "Rating saved");
+                  } catch (error) {
+                    setActionMessage(error instanceof Error ? error.message : String(error));
+                  }
+                }}
+              >
+                <Star size={13} fill={rating <= (preference?.rating ?? 0) ? "currentColor" : "none"} />
+              </button>
+            ))}
+          </div>
+          <button
+            className="track-action-menu-item"
+            onClick={() => {
+              setActionMessage("Queue not available (playback engine removed)");
+            }}
+          >
+            <ListPlus size={13} /> Add to queue
+          </button>
+          <button
+            className="track-action-menu-item"
+            onClick={async () => {
+              try {
+                await setTrackFavorite(track.id, !preference?.favorite);
+                setActionMessage(preference?.favorite ? "Removed from favorites" : "Added to favorites");
+              } catch (error) {
+                setActionMessage(error instanceof Error ? error.message : String(error));
+              }
+            }}
+          >
+            <Heart size={13} fill={preference?.favorite ? "currentColor" : "none"} />
+            {preference?.favorite ? "Unfavorite" : "Add to favorites"}
+          </button>
+          <span className="track-actions-label">ADD TO PLAYLIST</span>
+          {playlists.length ? playlists.map((playlist) => (
+            <button
+              className="track-action-menu-item"
+              key={playlist.id}
+              onClick={async () => {
+                try {
+                  await addTrackToPlaylist(playlist.id, track.id);
+                  setActionMessage(`Added to ${playlist.name}`);
+                } catch (error) {
+                  setActionMessage(error instanceof Error ? error.message : String(error));
+                }
+              }}
+            >
+              {playlist.name}
+            </button>
+          )) : <span className="track-actions-empty">Create a playlist first</span>}
+          {actionMessage && <span className="track-actions-message" role="status">{actionMessage}</span>}
+        </div>
+      )}
+    </div>
+  );
+}

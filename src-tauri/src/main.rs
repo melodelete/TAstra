@@ -1,0 +1,87 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
+mod commands;
+mod library;
+mod network;
+mod tags;
+
+use audio::AudioEngine;
+use commands::AppState;
+use library::LibraryDb;
+use tauri::Manager;
+
+fn main() {
+    // Create and initialize audio engine
+    let audio_engine = AudioEngine::new(Default::default());
+    audio_engine.initialize().expect("failed to initialize audio engine");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_log::Builder::default().build())
+        .setup(|app| {
+            let cache_dir = dirs::cache_dir()
+                .map(|d| d.join("astra"))
+                .unwrap_or_else(|| std::env::temp_dir());
+            std::fs::create_dir_all(&cache_dir).ok();
+            let db_path = cache_dir.join("library.sqlite");
+            let db = LibraryDb::open(&db_path).expect("failed to open library database");
+
+            app.manage(AppState::new(db));
+            app.manage(audio_engine);
+
+            // Start the audio event emitter
+            let engine = app.state::<AudioEngine>();
+            engine.start_event_emitter(app.handle().clone());
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Library
+            commands::library_add_folder,
+            commands::library_remove_folder,
+            commands::library_folders,
+            commands::library_scan,
+            commands::library_remove_missing,
+            commands::library_tracks,
+            commands::library_track,
+            commands::library_artists,
+            commands::library_albums,
+            commands::library_album_tracks,
+            commands::library_artist_tracks,
+            commands::library_playlists,
+            commands::library_create_playlist,
+            commands::library_delete_playlist,
+            commands::library_add_track_to_playlist,
+            commands::library_remove_track_from_playlist,
+            commands::library_playlist_tracks,
+            commands::library_track_preferences,
+            commands::library_set_track_favorite,
+            commands::library_record_track_play,
+            commands::library_record_listened_seconds,
+            commands::library_listening_stats,
+            commands::library_recent_tracks,
+            commands::library_lyrics,
+            commands::library_track_art,
+            // System
+            commands::system_stats,
+            // Network
+            commands::scrobble_submit,
+            commands::lan_devices,
+            // Audio
+            audio::engine::audio_play_track,
+            audio::engine::audio_queue_next_track,
+            audio::engine::audio_toggle_playback,
+            audio::engine::audio_pause,
+            audio::engine::audio_resume,
+            audio::engine::audio_seek,
+            audio::engine::audio_set_volume,
+            audio::engine::audio_get_output_devices,
+            audio::engine::audio_set_output_device,
+            audio::engine::audio_get_state,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

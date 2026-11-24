@@ -1,0 +1,98 @@
+// Audio types - removed (audio engine removed)
+export interface AudioDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  sampleRates: number[];
+  maxChannels: number;
+}
+
+export interface TrackInfo {
+  path: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  sampleRate: number;
+  channels: number;
+  bitDepth: number;
+  codec: string;
+  bitrate?: number;
+  replayGain?: number;
+  replayGainPeak?: number;
+}
+
+export interface PlaybackState {
+  playing: boolean;
+  position: number;
+  duration: number;
+  volume: number;
+  track: TrackInfo | null;
+  deviceId: string | null;
+  sampleRate: number;
+}
+
+export type FilterType = 'peaking' | 'lowShelf' | 'highShelf';
+
+export interface EqBand {
+  index: number;
+  enabled: boolean;
+  filterType: FilterType;
+  frequency: number;
+  gainDb: number;
+  q: number;
+}
+
+export interface TelemetryPayload {
+  spectrum: number[];
+  rmsDb: number;
+  peakDb: number;
+  timestamp: number;
+}
+
+export interface AutoEqProfile {
+  name: string;
+  bands: AutoEqBand[];
+  preampDb: number;
+}
+
+export interface AutoEqBand {
+  filterType: FilterType;
+  frequency: number;
+  gainDb: number;
+  q: number;
+}
+
+export interface AudioSampleRateChangedEvent {
+  sampleRate: number;
+  device: string;
+}
+
+export interface AudioErrorEvent {
+  message: string;
+}
+
+export interface SetEqBandArgs {
+  index: number;
+  enabled: boolean;
+  filterType: FilterType;
+  frequency: number;
+  gainDb: number;
+  q: number;
+}
+
+export const DEFAULT_EQ_FREQUENCIES = [
+  31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+  32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384,
+];
+
+export function createDefaultEqBands(): EqBand[] {
+  return DEFAULT_EQ_FREQUENCIES.map((freq, index) => ({
+    index,
+    enabled: false,
+    filterType: 'peaking' as FilterType,
+    frequency: freq,
+    gainDb: 0,
+    q: 1.0,
+  }));
+}

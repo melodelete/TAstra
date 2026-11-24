@@ -1,0 +1,566 @@
+import { useEffect, useState, useCallback, useMemo, useRef, type CSSProperties } from "react";
+import {
+  Search, RefreshCw, Music, Play, Disc3, Users,
+  ArrowDownWideNarrow, Columns3, Shuffle, Filter
+} from "lucide-react";
+import { TrackRow } from "../components/TrackRow";
+import { useStore } from "../store";
+import { useAudioControls } from "@/hooks/useAudioEvents";
+import type { Track } from "../lib/api";
+
+export function Library() {
+  const tracks = useStore((s) => s.tracks);
+  const favoriteTracks = useStore((s) => s.favoriteTracks);
+  const fetchTracks = useStore((s) => s.fetchTracks);
+  const fetchFavoriteTracks = useStore((s) => s.fetchFavoriteTracks);
+  const scan = useStore((s) => s.scan);
+  const scanProgress = useStore((s) => s.scanProgress);
+  const loading = useStore((s) => s.loading);
+  const isScanning = !!scanProgress && !scanProgress.finished;
+  const libraryView = useStore((s) => s.libraryView);
+  // Preserve full LibraryView type to avoid TypeScript control flow narrowing issues
+  const libView: "tracks" | "artists" | "albums" | "genres" | "years" | "folders" | "favorites" = libraryView;
+  const setLibraryView = useStore((s) => s.setLibraryView);
+  const isBrowsingAlbum = useStore((s) => s.isBrowsingAlbum);
+  const setIsBrowsingAlbum = useStore((s) => s.setIsBrowsingAlbum);
+  const albums = useStore((s) => s.albums);
+  const artists = useStore((s) => s.artists);
+  const artistArt = useStore((s) => s.artistArt);
+  const preloadArtistArt = useStore((s) => s.preloadArtistArt);
+  const fetchAlbums = useStore((s) => s.fetchAlbums);
+  const fetchArtists = useStore((s) => s.fetchArtists);
+  const fetchAlbumTracks = useStore((s) => s.fetchAlbumTracks);
+  const fetchArtistTracks = useStore((s) => s.fetchArtistTracks);
+  const selectedTrack = useStore((s) => s.selectedTrack);
+  const playingTrackId = useStore((s) => s.playingTrackId);
+  const artCache = useStore((s) => s.artCache);
+  const preloadTrackArt = useStore((s) => s.preloadTrackArt);
+  const { play } = useAudioControls();
+
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState("title");
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState({ artist: true, album: true, codec: true });
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [showSingles, setShowSingles] = useState(true);
+  const trackListRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
+
+  useEffect(() => {
+    if (trackListRef.current) setContainerHeight(trackListRef.current.clientHeight);
+  }, []);
+
+  const load = useCallback(() => {
+    if (libView === "albums") void fetchAlbums();
+    else if (libView === "artists") void fetchArtists();
+    else if (libView === "favorites") void fetchFavoriteTracks();
+    // Keep the album's tracks when an album row was clicked instead of
+    // refetching the whole library.
+    else if (!isBrowsingAlbum) {
+      // No artificial cap on library size — fetch every matching track.
+      void fetchTracks({ offset: 0, limit: 1000000, query: query || undefined, artist: selectedArtist });
+    }
+  }, [libView, query, selectedArtist, fetchAlbums, fetchArtists, fetchFavoriteTracks, fetchTracks, isBrowsingAlbum]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (scanProgress?.finished) load();
+  }, [load, scanProgress?.finished]);
+
+  const handleScan = async () => {
+    setScanError(null);
+    try {
+      await scan();
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleLibraryScroll = () => {
+    if (trackListRef.current) setScrollTop(trackListRef.current.scrollTop);
+  };
+
+  const selectView = (view: "tracks" | "albums" | "artists") => {
+    setLibraryView(view);
+    setCategoryFilter(null);
+    setSelectedArtist(null);
+    if (view === "tracks") setIsBrowsingAlbum(false);
+  };
+
+  const categories = useMemo(() => {
+    const categoryKey = libView === "genres"
+      ? (track: Track) => track.genre || "Unknown genre"
+      : libView === "years"
+        ? (track: Track) => track.year || "Unknown year"
+        : (track: Track) => track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music";
+    const counts = new Map<string, number>();
+    for (const track of tracks) {
+      const key = categoryKey(track);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [libView, tracks]);
+
+  const shownTracks = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const sourceTracks = libView === "favorites" ? favoriteTracks : tracks;
+    return sourceTracks
+      .filter((track) => {
+        const category = libView === "genres"
+          ? (track.genre || "Unknown genre")
+          : libView === "years"
+            ? (track.year || "Unknown year")
+            : libView === "folders"
+              ? (track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music")
+              : null;
+        const matchesCategory = !categoryFilter || category === categoryFilter;
+        const text = `${track.title ?? ""} ${track.artist ?? ""} ${track.album ?? ""} ${track.genre ?? ""} ${track.path}`.toLocaleLowerCase();
+        const matchesQuery = !normalizedQuery || text.includes(normalizedQuery);
+        // Filter singles: hide tracks that appear to be singles (track_total === 1 or missing)
+        const isSingle = !track.track_total || track.track_total === 1;
+        const matchesSinglesFilter = showSingles || !isSingle;
+        return matchesCategory && matchesQuery && matchesSinglesFilter;
+      })
+      .sort((a, b) => {
+        if (sortBy === "duration") return (a.duration_sec ?? 0) - (b.duration_sec ?? 0);
+        const aValue = sortBy === "artist" ? a.artist : sortBy === "album" ? a.album : a.title;
+        const bValue = sortBy === "artist" ? b.artist : sortBy === "album" ? b.album : b.title;
+        return (aValue ?? "").localeCompare(bValue ?? "", undefined, { numeric: true, sensitivity: "base" });
+      });
+  }, [categoryFilter, favoriteTracks, libView, query, sortBy, tracks, showSingles]);
+
+  // Virtualized track list: only rows inside the scroll window (+ buffer) are
+  // mounted, so artwork IPC and DOM work scale with what's visible, not library size.
+  const ROW_HEIGHT = 50;
+  const BUFFER = 6;
+
+  const visibleRange = useMemo(() => {
+    const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - BUFFER);
+    const end = Math.min(
+      shownTracks.length,
+      Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + BUFFER
+    );
+    return { start, end };
+  }, [scrollTop, containerHeight, shownTracks.length]);
+
+  const visibleTracks = shownTracks.slice(visibleRange.start, visibleRange.end);
+
+  // Concurrency-capped cover-art preload so large libraries don't flood the IPC
+  // channel. Each cover still loads; they just arrive a few at a time.
+  const runPreloads = useCallback(
+    (keys: (string | number)[], run: (key: string | number) => Promise<void>) => {
+      const CONCURRENCY = 4;
+      const queue = [...keys];
+      let running = 0;
+      let i = 0;
+      const schedule = () => {
+        while (running < CONCURRENCY && i < queue.length) {
+          const key = queue[i++];
+          running++;
+          void (async () => {
+            try {
+              await run(key);
+            } catch {}
+            running--;
+            schedule();
+          })();
+        }
+      };
+      schedule();
+    },
+    []
+  );
+
+  // Preload album covers from the representative track path of each album.
+  // Concurrency capped so a large library doesn't flood the IPC channel.
+  useEffect(() => {
+    const byId = new Map(albums.map((a) => [a.id, a.track_path]));
+    void runPreloads(
+      albums.map((a) => a.id),
+      (key) => {
+        const path = byId.get(key as number);
+        return path ? preloadTrackArt(path) : Promise.resolve();
+      }
+    );
+  }, [albums, runPreloads, preloadTrackArt]);
+
+  // Preload artist covers from one of their tracks; falls back to the avatar icon.
+  // Concurrency capped so large libraries don't flood IPC.
+  useEffect(() => {
+    void runPreloads(
+      artists.map((a) => a.name),
+      (key) => preloadArtistArt(key as string)
+    );
+  }, [artists, runPreloads, preloadArtistArt]);
+
+  const selectFirstTrack = (shuffle = false) => {
+    const store = useStore.getState();
+
+    // Determine which track list to use based on current view
+    let trackList: Track[] = [];
+
+    if (libraryView === "tracks" || libraryView === "favorites") {
+      trackList = shownTracks;
+    } else if (libraryView === "albums" && albums.length > 0) {
+      // For albums, get tracks from the first album
+      const firstAlbum = albums[shuffle ? Math.floor(Math.random() * albums.length) : 0];
+      // We need to fetch album tracks first
+      void store.fetchAlbumTracks(firstAlbum.title, firstAlbum.artist ?? undefined);
+      return;
+    } else if (libraryView === "artists" && artists.length > 0) {
+      // For artists, get tracks from the first artist
+      const firstArtist = artists[shuffle ? Math.floor(Math.random() * artists.length) : 0];
+      // We need to fetch artist tracks first
+      void store.fetchArtistTracks(firstArtist.name);
+      return;
+    }
+
+    if (!trackList.length) return;
+    const index = shuffle ? Math.floor(Math.random() * trackList.length) : 0;
+    const track = trackList[index];
+    void store.setSelectedTrack(track);
+    if (track.path) play(track.path);
+  };
+
+  const isCategoryView = libView === "genres" || libView === "years" || libView === "folders";
+  const isBrowsingCategories = isCategoryView && categoryFilter === null;
+  const trackGridTemplate = useMemo(() => [
+    "minmax(235px, 1.55fr)",
+    ...(visibleColumns.artist ? ["minmax(120px, 1fr)"] : []),
+    ...(visibleColumns.album ? ["minmax(120px, 0.95fr)"] : []),
+    ...(visibleColumns.codec ? ["minmax(66px, 0.4fr)"] : []),
+    "minmax(68px, 0.45fr)",
+  ].join(" "), [visibleColumns]);
+
+  return (
+    <div className="library-page">
+      <header className="library-heading">
+        <div className="library-tabs">
+          <span className="library-heading-label">LIBRARY</span>
+          {(["tracks", "albums", "artists", "genres", "years", "folders", "favorites"] as const).map((view) => (
+            <button
+              key={view}
+              className={`library-tab${libView === view ? " active" : ""}${isScanning ? " disabled" : ""}`}
+              onClick={isScanning ? undefined : () => {
+                if (view === "tracks" || view === "albums" || view === "artists") selectView(view);
+                else {
+                  setLibraryView(view);
+                  setCategoryFilter(null);
+                }
+              }}
+              disabled={isScanning}
+              title={isScanning ? "Library scanning in progress" : undefined}
+              aria-disabled={isScanning}
+            >
+              {view.toUpperCase()}
+            </button>
+          ))}
+          <span className="library-count">
+            {libView === "albums" ? `${albums.length} albums` : libView === "artists" ? `${artists.length} artists` : `${shownTracks.length} tracks`}
+          </span>
+        </div>
+        <div className="library-actions">
+          {(libraryView === "tracks" || libraryView === "favorites") && (
+            <>
+              <label className="library-sort">
+                <ArrowDownWideNarrow size={12} />
+                <span>Sort:</span>
+                <select
+                  value={sortBy}
+                  onChange={(event) => !isScanning && setSortBy(event.target.value)}
+                  disabled={isScanning}
+                  aria-label="Sort tracks"
+                  aria-disabled={isScanning}
+                >
+                  <option value="title">Title</option>
+                  <option value="artist">Artist</option>
+                  <option value="album">Album</option>
+                  <option value="duration">Length</option>
+                </select>
+              </label>
+              <div className="columns-control">
+                <button
+                  className={`library-tool-button${columnsOpen ? " active" : ""}${isScanning ? " disabled" : ""}`}
+                  onClick={isScanning ? undefined : () => setColumnsOpen(!columnsOpen)}
+                  disabled={isScanning}
+                  aria-disabled={isScanning}
+                  title={isScanning ? "Library scanning in progress" : undefined}
+                >
+                  <Columns3 size={13} /><span>Columns</span>
+                </button>
+                {!isScanning && columnsOpen && (
+                  <div className="columns-menu">
+                    {(Object.keys(visibleColumns) as (keyof typeof visibleColumns)[]).map((column) => (
+                      <label key={column}>
+                        <input
+                          type="checkbox"
+                          checked={visibleColumns[column]}
+                          onChange={(event) => setVisibleColumns({ ...visibleColumns, [column]: event.target.checked })}
+                        />
+                        {column.toUpperCase()}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {(libView === "albums" || libView === "folders") && (
+                <button
+                  className={`library-tool-button${showSingles ? " active" : ""}${isScanning ? " disabled" : ""}`}
+                  onClick={isScanning ? undefined : () => setShowSingles(!showSingles)}
+                  disabled={isScanning}
+                  aria-disabled={isScanning}
+                  aria-pressed={showSingles}
+                  title={isScanning ? "Library scanning in progress" : (showSingles ? "Hide singles" : "Show singles")}
+                >
+                  <Filter size={13} /><span>{showSingles ? "Singles ON" : "Singles OFF"}</span>
+                </button>
+              )}
+              <button
+                className="library-play-action"
+                onClick={isScanning ? undefined : () => selectFirstTrack()}
+                disabled={isScanning || !shownTracks.length}
+                aria-disabled={isScanning || !shownTracks.length}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                <Play size={12} fill="currentColor" /><span>SELECT FIRST</span>
+              </button>
+              <button
+                className={`library-tool-button shuffle-action${isScanning ? " disabled" : ""}`}
+                onClick={isScanning ? undefined : () => selectFirstTrack(true)}
+                disabled={isScanning || !shownTracks.length}
+                aria-disabled={isScanning || !shownTracks.length}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                <Shuffle size={13} /><span>SHUFFLE</span>
+              </button>
+            </>
+          )}
+          {(libraryView === "albums" || libraryView === "artists") && (
+            <>
+              <label className="library-sort">
+                <ArrowDownWideNarrow size={12} />
+                <span>Sort:</span>
+                <select
+                  value={sortBy}
+                  onChange={(event) => !isScanning && setSortBy(event.target.value)}
+                  disabled={isScanning}
+                  aria-label={`Sort ${libraryView}`}
+                  aria-disabled={isScanning}
+                >
+                  <option value="title">Name</option>
+                  <option value="artist">Artist</option>
+                  <option value="duration">Track Count</option>
+                </select>
+              </label>
+              <button
+                className="library-play-action"
+                onClick={isScanning ? undefined : () => selectFirstTrack()}
+                disabled={isScanning || (libraryView === "albums" ? albums.length === 0 : artists.length === 0)}
+                aria-disabled={isScanning || (libraryView === "albums" ? albums.length === 0 : artists.length === 0)}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                <Play size={12} fill="currentColor" /><span>SELECT FIRST</span>
+              </button>
+              <button
+                className={`library-tool-button shuffle-action${isScanning ? " disabled" : ""}`}
+                onClick={isScanning ? undefined : () => selectFirstTrack(true)}
+                disabled={isScanning || (libraryView === "albums" ? albums.length === 0 : artists.length === 0)}
+                aria-disabled={isScanning || (libraryView === "albums" ? albums.length === 0 : artists.length === 0)}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                <Shuffle size={13} /><span>SHUFFLE</span>
+              </button>
+            </>
+          )}
+          <div className="library-search">
+            <Search size={13} />
+            <input
+              placeholder={`Search ${libView}...`}
+              value={query}
+              onChange={(e) => !isScanning && setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !isScanning && load()}
+              disabled={isScanning}
+              aria-disabled={isScanning}
+              title={isScanning ? "Library scanning in progress" : undefined}
+            />
+          </div>
+          <button onClick={handleScan} className="library-action" disabled={isScanning} title={isScanning ? "Refreshing library" : "Refresh library and metadata"}>
+            <RefreshCw size={14} className={isScanning ? "animate-spin" : ""} />
+          </button>
+        </div>
+      </header>
+
+      {scanError && <p className="library-folder-message error" role="alert">{scanError}</p>}
+      {isScanning && (
+        <div className="library-subtoolbar">
+          <div className="scan-status">
+            <span>{scanProgress.current || "Scanning library…"}</span>
+            <span>{scanProgress.done}/{scanProgress.total}</span>
+            <div className="scan-progress"><span style={{ width: `${Math.min(100, (scanProgress.done / Math.max(1, scanProgress.total)) * 100)}%` }} /></div>
+          </div>
+        </div>
+      )}
+
+      <div className="library-content" ref={trackListRef} onScroll={handleLibraryScroll}>
+        {isBrowsingCategories && (
+          <div className="category-grid">
+            {categories.map(([name, count]) => (
+              <button
+                key={name}
+                onClick={isScanning ? undefined : () => setCategoryFilter(name)}
+                disabled={isScanning}
+                aria-disabled={isScanning}
+                title={isScanning ? "Library scanning in progress" : undefined}
+                className={`category-card${isScanning ? " disabled" : ""}`}
+              >
+                <span>{name}</span><small>{count} {count === 1 ? "track" : "tracks"}</small>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(libView === "tracks" || libView === "favorites" || (isCategoryView && categoryFilter !== null)) && shownTracks.length > 0 && (
+          <div className="track-table" style={{ "--track-grid-template": trackGridTemplate } as CSSProperties}>
+            {categoryFilter && (
+              <button
+                className={`category-back${isScanning ? " disabled" : ""}`}
+                onClick={isScanning ? undefined : () => setCategoryFilter(null)}
+                disabled={isScanning}
+                aria-disabled={isScanning}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                ← {libView.toUpperCase()} / {categoryFilter}
+              </button>
+            )}
+            {selectedArtist && (
+              <button
+                className={`category-back${isScanning ? " disabled" : ""}`}
+                onClick={isScanning ? undefined : () => setSelectedArtist(null)}
+                disabled={isScanning}
+                aria-disabled={isScanning}
+                title={isScanning ? "Library scanning in progress" : undefined}
+              >
+                ← ARTIST / {selectedArtist}
+              </button>
+            )}
+            <div className="track-table-heading">
+              <span>TITLE ↓</span>
+              {visibleColumns.artist && <span>ARTIST</span>}
+              {visibleColumns.album && <span>ALBUM</span>}
+              {visibleColumns.codec && <span>CODEC</span>}
+              <span>LENGTH</span>
+            </div>
+            <div className="track-list" style={{ position: "relative", height: shownTracks.length * ROW_HEIGHT }}>
+              <div style={{ height: visibleRange.start * ROW_HEIGHT }} />
+              {visibleTracks.map((track: Track, localIndex: number) => {
+                const i = visibleRange.start + localIndex;
+                const isSelected = selectedTrack?.id === track.id;
+                const isPlaying = playingTrackId === track.id;
+                return (
+                  <div key={track.id} style={{ position: "absolute", top: i * ROW_HEIGHT, width: "100%" }}>
+                    <TrackRow track={track} index={i} isSelected={isSelected} isPlaying={isPlaying} visibleColumns={visibleColumns} />
+                  </div>
+                );
+              })}
+              <div style={{ height: Math.max(0, (shownTracks.length - visibleRange.end) * ROW_HEIGHT) }} />
+            </div>
+          </div>
+        )}
+
+        {libView === "albums" && albums.length > 0 && (
+          <div className="album-grid">
+            {albums.map((album) => {
+              const artUrl = artCache[album.track_path ?? ""];
+              return (
+                <div key={album.id} className={`album-card${isScanning ? " disabled" : ""}`} onClick={isScanning ? undefined : () => fetchAlbumTracks(album.title, album.artist ?? undefined)}>
+                  {artUrl ? (
+                    <img src={artUrl} alt="" className="album-art" loading="lazy" />
+                  ) : (
+                    <div className="album-art-empty"><Disc3 size={27} /></div>
+                  )}
+                  <strong>{album.title}</strong>
+                  <span>{album.artist || "Unknown artist"} · {album.track_count} tracks</span>
+                  {album.track_path && (
+                    <button
+                      className="album-play-button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!isScanning && album.track_path) play(album.track_path);
+                      }}
+                      disabled={isScanning}
+                      aria-label={`Play ${album.title}`}
+                      title={isScanning ? "Library scanning in progress" : `Play ${album.title}`}
+                    >
+                      <Play size={14} fill="currentColor" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {libView === "artists" && artists.length > 0 && (
+          <div className="artist-list">
+            {artists.map((artist) => {
+              const artUrl = artistArt[artist.name];
+              const handleArtistPlay = async () => {
+                if (isScanning) return;
+                await fetchArtistTracks(artist.name);
+                // After fetching, the view switches to "tracks" with the artist's tracks
+                // The store will have the tracks, so we can play the first one
+                const store = useStore.getState();
+                const artistTracks = store.tracks;
+                if (artistTracks.length > 0 && artistTracks[0].path) {
+                  play(artistTracks[0].path);
+                }
+              };
+              return (
+                <div key={artist.name} className={`artist-row${isScanning ? " disabled" : ""}`} onClick={isScanning ? undefined : () => fetchArtistTracks(artist.name)}>
+                  {artUrl ? (
+                    <img src={artUrl} alt="" className="artist-art" loading="lazy" />
+                  ) : (
+                    <span className="artist-avatar"><Users size={15} /></span>
+                  )}
+                  <strong>{artist.name}</strong>
+                  <span>{artist.track_count} tracks</span>
+                  <button
+                    className="artist-play-button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleArtistPlay();
+                    }}
+                    disabled={isScanning}
+                    aria-label={`Play ${artist.name}`}
+                    title={isScanning ? "Library scanning in progress" : `Play ${artist.name}`}
+                  >
+                    <Play size={13} fill="currentColor" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {!loading && (
+          ((libView === "tracks" || libView === "favorites" || isCategoryView) && !isBrowsingCategories && shownTracks.length === 0)
+          || (isBrowsingCategories && categories.length === 0)
+          || (libView === "albums" && albums.length === 0)
+          || (libView === "artists" && artists.length === 0)
+        ) && (
+          <div className="library-empty">
+            <Music size={30} />
+            <span>{query ? "No matches found" : libView === "favorites" ? "No favorite tracks yet" : "Your library is empty"}</span>
+            <p>{libView === "favorites" ? "Mark a track as a favorite from its options menu." : "Add a music folder to start building your collection."}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

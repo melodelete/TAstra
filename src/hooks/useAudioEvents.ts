@@ -1,0 +1,370 @@
+'use client';
+
+import { useEffect, useRef, useCallback } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { useAudioStore } from '@/stores/useAudioStore';
+import type { TelemetryPayload, EqBand, AudioDevice } from '@/types/audio';
+
+// Tauri command types
+interface PlaybackState {
+  playing: boolean;
+  position_sec: number;
+  duration_sec: number;
+  volume: number;
+  track_path: string | null;
+  track_title: string | null;
+  track_artist: string | null;
+  track_sample_rate: number;
+  track_channels: number;
+  track_bit_depth: number;
+  track_codec: string;
+  device_id: string | null;
+  sample_rate: number;
+  track_ended: boolean;
+}
+
+interface PlaybackEvent {
+  type: string;
+  data: any;
+}
+
+export function useAudioEvents() {
+  const setState = useAudioStore((state) => state.setState);
+  const setDevices = useAudioStore((state) => state.setDevices);
+
+  const telemetryRef = useRef<TelemetryPayload | null>(null);
+  const telemetryCallbacksRef = useRef<Set<(payload: TelemetryPayload) => void>>(new Set());
+  const unlistenRef = useRef<(() => void) | null>(null);
+
+  // Initialize: load devices and state, subscribe to events
+  useEffect(() => {
+    let mounted = true;
+
+    const init = async () => {
+      try {
+        // Load devices
+        const devices = await invoke<AudioDevice[]>('audio_get_output_devices');
+        if (mounted) setDevices(devices);
+
+        // Load initial state
+        const state = await invoke<PlaybackState>('audio_get_state');
+        if (mounted) {
+          setState({
+            playing: state.playing,
+            position: state.position_sec,
+            duration: state.duration_sec,
+            volume: state.volume,
+            track: state.track_path ? {
+              path: state.track_path,
+              title: state.track_title || '',
+              artist: state.track_artist || '',
+              album: '',
+              duration: state.duration_sec,
+              sampleRate: state.track_sample_rate,
+              channels: state.track_channels,
+              bitDepth: state.track_bit_depth,
+              codec: state.track_codec,
+            } : null,
+            deviceId: state.device_id,
+            sampleRate: state.sample_rate,
+          });
+        }
+
+        // Subscribe to audio events
+        const unlistenState = await listen<PlaybackState>('audio:state', (event: { payload: PlaybackState }) => {
+          const s = event.payload;
+          if (mounted) {
+            setState({
+              playing: s.playing,
+              position: s.position_sec,
+              duration: s.duration_sec,
+              volume: s.volume,
+              track: s.track_path ? {
+                path: s.track_path,
+                title: s.track_title || '',
+                artist: s.track_artist || '',
+                album: '',
+                duration: s.duration_sec,
+                sampleRate: s.track_sample_rate,
+                channels: s.track_channels,
+                bitDepth: s.track_bit_depth,
+                codec: s.track_codec,
+              } : null,
+              deviceId: s.device_id,
+              sampleRate: s.sample_rate,
+            });
+          }
+        });
+
+        const unlistenEvent = await listen<PlaybackEvent>('audio:event', (event: { payload: PlaybackEvent }) => {
+          const e = event.payload;
+          if (e.type === 'TrackEnded') {
+            // Handle auto-advance
+            const { nextTrack } = useAudioStore.getState();
+            const next = nextTrack();
+            if (next && mounted) {
+              invoke('audio_play_track', { path: next.path, startPos: 0 });
+            }
+          }
+        });
+
+        unlistenRef.current = () => {
+          unlistenState();
+          unlistenEvent();
+        };
+      } catch (error) {
+        console.error('Failed to initialize audio:', error);
+      }
+    };
+
+    init();
+
+    return () => {
+      mounted = false;
+      if (unlistenRef.current) {
+        unlistenRef.current();
+      }
+    };
+  }, [setDevices, setState]);
+
+  const subscribeToTelemetry = useCallback((callback: (payload: TelemetryPayload) => void) => {
+    telemetryCallbacksRef.current.add(callback);
+    // Send initial empty telemetry
+    callback({
+      spectrum: [],
+      rmsDb: -120,
+      peakDb: -120,
+      timestamp: Date.now(),
+    });
+    return () => {
+      telemetryCallbacksRef.current.delete(callback);
+    };
+  }, []);
+
+  const getTelemetrySnapshot = useCallback(() => telemetryRef.current, []);
+
+  return {
+    subscribeToTelemetry,
+    getTelemetrySnapshot,
+  };
+}
+
+export function useAudioControls() {
+  const {
+    state,
+    queue,
+    currentIndex,
+    bands,
+    enabled: eqEnabled,
+    devices,
+    selectedDeviceId,
+    setPlaying,
+    setPosition,
+    setVolume,
+    addToQueue,
+    removeFromQueue,
+    clearQueue,
+    setQueue,
+    nextTrack,
+    previousTrack,
+    setBand,
+    setEnabled: setEqEnabled,
+    resetEq,
+    setDevices,
+  } = useAudioStore();
+
+  const play = async (path: string) => {
+    try {
+      await invoke('audio_play_track', { path, startPos: 0 });
+      setPlaying(true);
+      // Track info will be updated via event
+    } catch (error) {
+      console.error('Failed to play track:', error);
+    }
+  };
+
+  const playNext = async (path: string) => {
+    try {
+      await invoke('audio_queue_next_track', { path });
+    } catch (error) {
+      console.error('Failed to queue next track:', error);
+    }
+  };
+
+  const pause = async () => {
+    try {
+      await invoke('audio_pause');
+      setPlaying(false);
+    } catch (error) {
+      console.error('Failed to pause:', error);
+    }
+  };
+
+  const resume = async () => {
+    try {
+      await invoke('audio_resume');
+      setPlaying(true);
+    } catch (error) {
+      console.error('Failed to resume:', error);
+    }
+  };
+
+  const stop = async () => {
+    try {
+      await invoke('audio_pause');
+      setPlaying(false);
+      setPosition(0);
+    } catch (error) {
+      console.error('Failed to stop:', error);
+    }
+  };
+
+  const seek = async (position: number) => {
+    try {
+      await invoke('audio_seek', { position });
+      setPosition(position);
+    } catch (error) {
+      console.error('Failed to seek:', error);
+    }
+  };
+
+  const setVolumeLevel = async (volume: number) => {
+    try {
+      await invoke('audio_set_volume', { volume });
+      setVolume(volume);
+    } catch (error) {
+      console.error('Failed to set volume:', error);
+    }
+  };
+
+  const loadDevices = async () => {
+    try {
+      const devices = await invoke<AudioDevice[]>('audio_get_output_devices');
+      setDevices(devices);
+    } catch (error) {
+      console.error('Failed to load devices:', error);
+    }
+  };
+
+  const changeDevice = async (deviceId: string) => {
+    try {
+      await invoke('audio_set_output_device', { deviceId });
+      useAudioStore.getState().setSelectedDevice(deviceId);
+    } catch (error) {
+      console.error('Failed to change device:', error);
+    }
+  };
+
+  const updateEqBand = async (index: number, band: Partial<EqBand>) => {
+    setBand(index, band);
+  };
+
+  const toggleEq = async (enabled: boolean) => {
+    setEqEnabled(enabled);
+  };
+
+  const resetEqualizer = async () => {
+    resetEq();
+  };
+
+  const loadAutoEq = async (_profileText: string) => {
+    // TODO: Implement
+  };
+
+  const getBuiltinProfiles = async () => {
+    return {};
+  };
+
+  const loadState = async () => {
+    try {
+      const state = await invoke<PlaybackState>('audio_get_state');
+      const storeSetState = useAudioStore.getState().setState;
+      storeSetState({
+        playing: state.playing,
+        position: state.position_sec,
+        duration: state.duration_sec,
+        volume: state.volume,
+        track: state.track_path ? {
+          path: state.track_path,
+          title: state.track_title || '',
+          artist: state.track_artist || '',
+          album: '',
+          duration: state.duration_sec,
+          sampleRate: state.track_sample_rate,
+          channels: state.track_channels,
+          bitDepth: state.track_bit_depth,
+          codec: state.track_codec,
+        } : null,
+        deviceId: state.device_id,
+        sampleRate: state.sample_rate,
+      });
+    } catch (error) {
+      console.error('Failed to load state:', error);
+    }
+  };
+
+  return {
+    state,
+    queue,
+    currentIndex,
+    bands,
+    eqEnabled,
+    devices,
+    selectedDeviceId,
+    play,
+    playNext,
+    pause,
+    resume,
+    stop,
+    seek,
+    setVolume: setVolumeLevel,
+    addToQueue,
+    removeFromQueue,
+    clearQueue,
+    setQueue,
+    nextTrack,
+    previousTrack,
+    updateEqBand,
+    toggleEq,
+    resetEqualizer,
+    loadAutoEq,
+    getBuiltinProfiles,
+    loadDevices,
+    changeDevice,
+    loadState,
+  };
+}
+
+export function useVisualizer() {
+  const { subscribeToTelemetry, getTelemetrySnapshot } = useAudioEvents();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spectrumRef = useRef<Float32Array>(new Float32Array(1024));
+  const rmsDbRef = useRef(-120);
+  const peakDbRef = useRef(-120);
+
+  const start = useCallback(() => {
+    const unsubscribe = subscribeToTelemetry((_payload) => {
+      // Telemetry updates handled via events
+    });
+    return unsubscribe;
+  }, [subscribeToTelemetry]);
+
+  const stop = useCallback(() => {
+    // no-op
+  }, []);
+
+  const getSpectrum = useCallback(() => spectrumRef.current, []);
+  const getRmsDb = useCallback(() => rmsDbRef.current, []);
+  const getPeakDb = useCallback(() => peakDbRef.current, []);
+
+  return {
+    canvasRef,
+    start,
+    stop,
+    getSpectrum,
+    getRmsDb,
+    getPeakDb,
+    getTelemetrySnapshot,
+  };
+}
