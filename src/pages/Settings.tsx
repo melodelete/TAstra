@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
+import { useAudioStore } from "../stores/useAudioStore";
+import { useAudioControls } from "../hooks/useAudioEvents";
 import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
+import {
+  BIT_PERFECT_WARNING_STORAGE_KEY,
+  type PlaybackOutputMode,
+} from "../types/audio";
 
 const SETTINGS_SECTIONS = [
+  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
 ] as const;
@@ -19,6 +26,105 @@ interface SettingsSectionProps {
   folderBusy: boolean;
   folderMessage: { text: string; error: boolean } | null;
   chooseFolders: () => Promise<void>;
+}
+
+function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const outputMode = useAudioStore((state) => state.outputMode);
+  const outputModeStatus = useAudioStore((state) => state.outputModeStatus);
+  const { changeOutputMode } = useAudioControls();
+  const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
+
+  if (activeSection !== "audio") return null;
+
+  const requestMode = async (mode: PlaybackOutputMode) => {
+    if (mode === outputMode) return;
+    if (
+      mode === "bitperfect" &&
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem(BIT_PERFECT_WARNING_STORAGE_KEY) !== "true"
+    ) {
+      setShowBitPerfectWarning(true);
+      return;
+    }
+    await changeOutputMode(mode);
+  };
+
+  const confirmBitPerfect = async () => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(BIT_PERFECT_WARNING_STORAGE_KEY, "true");
+    }
+    setShowBitPerfectWarning(false);
+    await changeOutputMode("bitperfect");
+  };
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Audio Output</h2>
+        <p className="settings-section-description">Choose how decoded audio reaches your output device.</p>
+      </div>
+      <div className="settings-section-content">
+        <div className="settings-field">
+          <div>
+            <div className="settings-field-label">Playback Path</div>
+            <p className="settings-mode-note">
+              {outputMode === "standard"
+                ? "Standard uses the shared system audio path with app volume and DSP."
+                : "Bit-perfect requests unmodified PCM at the source format. App volume and resampling are bypassed."}
+            </p>
+          </div>
+          <div className="settings-field-control">
+            <select
+              className="settings-select"
+              value={outputMode}
+              onChange={(event) => void requestMode(event.target.value as PlaybackOutputMode)}
+              aria-label="Playback Path"
+            >
+              <option value="standard">Standard</option>
+              <option value="bitperfect">Bit-Perfect (Exclusive)</option>
+            </select>
+            {outputMode === "bitperfect" && (
+              <span className="settings-experimental-badge">Experimental</span>
+            )}
+          </div>
+        </div>
+        <p className="settings-mode-note">
+          Bit-perfect opens the device only when it accepts the source rate/channel layout and a wire format that
+          can carry the source exactly. F32 is accepted for 16/24-bit sources; wider integer sources fail closed.
+          It never silently resamples or falls back. This recreation still converts decoded samples through the
+          shared output path, so it never claims verified bit-perfect delivery or exclusive hardware ownership.
+        </p>
+        {outputModeStatus && (
+          <p className="settings-message error" role="alert">{outputModeStatus}</p>
+        )}
+      </div>
+
+      {showBitPerfectWarning && (
+        <div className="modal-overlay">
+          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="bit-perfect-warning-title">
+            <div className="modal-header">
+              <h2 id="bit-perfect-warning-title">Enable Bit-Perfect Exclusive Mode?</h2>
+            </div>
+            <div className="modal-body">
+              <p>
+                Bit-perfect mode sends decoded PCM unchanged. App volume/mute, EQ, normalization, channel routing,
+                delay compensation, and spatial processing are bypassed. Other apps may lose audio while the device
+                is in use, and changing sample rate can interrupt playback.
+              </p>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="modal-button" onClick={() => setShowBitPerfectWarning(false)}>
+                Stay in Standard
+              </button>
+              <button type="button" className="modal-button primary" onClick={() => void confirmBitPerfect()}>
+                Enable Exclusive Mode
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }) {
@@ -207,6 +313,7 @@ export function Settings() {
 
         <div className="settings-main">
           <div className="settings-content">
+            <AudioOutputSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
           </div>

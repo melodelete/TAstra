@@ -7,7 +7,8 @@ use tauri::{AppHandle, Emitter, State, async_runtime};
 use crate::audio::decoder::DecoderThread;
 use crate::audio::dsp::VisualizerSettings;
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackEvent, PlaybackState, SharedAudioState,
+    AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackEvent, PlaybackOutputMode,
+    PlaybackState, SharedAudioState,
 };
 
 /// Audio engine managed by Tauri state
@@ -106,6 +107,15 @@ impl AudioEngine {
     pub async fn set_output_device(&self, device_id: String) -> Result<(), String> {
         self.send_command(DecoderCommand::SetDevice(device_id))
             .map_err(|e| e.to_string())
+    }
+
+    pub async fn set_playback_output_mode(&self, mode: PlaybackOutputMode) -> Result<(), String> {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        self.send_command(DecoderCommand::SetOutputMode(mode, reply_tx))
+            .map_err(|e| e.to_string())?;
+        reply_rx
+            .await
+            .map_err(|_| "Audio decoder stopped before the playback path could change".to_string())?
     }
 
     pub fn set_visualizer_enabled(&self, enabled: bool) -> Result<(), String> {
@@ -240,6 +250,15 @@ pub async fn audio_set_output_device(
     device_id: String,
 ) -> Result<(), String> {
     engine.set_output_device(device_id).await
+}
+
+/// Tauri command: Set the playback path (standard or bit-perfect).
+#[tauri::command]
+pub async fn audio_set_playback_output_mode(
+    engine: State<'_, AudioEngine>,
+    mode: PlaybackOutputMode,
+) -> Result<(), String> {
+    engine.set_playback_output_mode(mode).await
 }
 
 /// Tauri command: Get current playback state

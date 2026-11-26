@@ -52,10 +52,11 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 ```
 
 ## Current Features
-* **Simple Playback**
+* **Standard Playback**
 * **Playlists**
 * **Time Tracking (sort of)**
 * **Audio Visualizers**
+* **Bit-Perfect Playback (Expiremental)**
 
 ## To-Do
 * **Now Playing Bar**
@@ -69,6 +70,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Media Server Support**
 * **Phone Controller**
 * **Lyrics**
+* **DSP Playback**
 
 ## License
 This project is licensed under the GNU General Public License v3.0. See LICENSE for the full text.

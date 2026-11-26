@@ -1,6 +1,7 @@
 // Audio store - stub (audio engine removed)
 import { create } from 'zustand';
-import type { AudioDevice, TrackInfo, PlaybackState, EqBand, FilterType, TelemetryPayload, AutoEqProfile } from '@/types/audio';
+import type { AudioDevice, TrackInfo, PlaybackState, EqBand, FilterType, TelemetryPayload, AutoEqProfile, PlaybackOutputMode } from '@/types/audio';
+import { PLAYBACK_OUTPUT_MODE_STORAGE_KEY, normalizePlaybackOutputMode } from '@/types/audio';
 
 interface PlaybackSlice {
   state: PlaybackState;
@@ -44,6 +45,18 @@ interface DeviceSlice {
 interface TelemetrySlice {
   latestTelemetry: TelemetryPayload | null;
   setLatestTelemetry: (telemetry: TelemetryPayload) => void;
+}
+
+interface PlaybackModeSlice {
+  outputMode: PlaybackOutputMode;
+  outputModeStatus: string | null;
+  setOutputMode: (mode: PlaybackOutputMode) => void;
+  setOutputModeStatus: (status: string | null) => void;
+}
+
+function loadOutputMode(): PlaybackOutputMode {
+  if (typeof localStorage === 'undefined') return 'standard';
+  return normalizePlaybackOutputMode(localStorage.getItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY));
 }
 
 const defaultPlaybackState: PlaybackState = {
@@ -155,13 +168,28 @@ const createTelemetrySlice = (set: any) => ({
   setLatestTelemetry: (telemetry: TelemetryPayload) => set({ latestTelemetry: telemetry }),
 });
 
-export const useAudioStore = create<PlaybackSlice & QueueSlice & EqSlice & DeviceSlice & TelemetrySlice>()(
+const createPlaybackModeSlice = (set: any) => ({
+  outputMode: loadOutputMode(),
+  outputModeStatus: null as string | null,
+  setOutputMode: (mode: PlaybackOutputMode) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY, mode);
+    }
+    set({ outputMode: mode });
+  },
+  setOutputModeStatus: (status: string | null) => set({ outputModeStatus: status }),
+});
+
+export const useAudioStore = create<
+  PlaybackSlice & QueueSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice
+>()(
   (set, get) => ({
     ...createPlaybackSlice(set),
     ...createQueueSlice(set, get),
     ...createEqSlice(set),
     ...createDeviceSlice(set),
     ...createTelemetrySlice(set),
+    ...createPlaybackModeSlice(set),
   })
 );
 
@@ -170,6 +198,7 @@ export const useQueue = () => useAudioStore((state) => ({ queue: state.queue, cu
 export const useEq = () => useAudioStore((state) => ({ bands: state.bands, enabled: state.enabled }));
 export const useDevices = () => useAudioStore((state) => ({ devices: state.devices, selectedDeviceId: state.selectedDeviceId }));
 export const useTelemetry = () => useAudioStore((state) => state.latestTelemetry);
+export const usePlaybackOutputMode = () => useAudioStore((state) => state.outputMode);
 
 export const useAudioActions = () => useAudioStore((state) => ({
   play: state.setPlaying,

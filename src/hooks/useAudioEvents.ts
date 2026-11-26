@@ -9,7 +9,7 @@ import {
   startVisualizerFrames,
   subscribeVisualizerFrames,
 } from './useVisualizerFrames';
-import type { TelemetryPayload, EqBand, AudioDevice } from '@/types/audio';
+import type { TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode } from '@/types/audio';
 
 // Tauri command types
 interface PlaybackState {
@@ -37,6 +37,7 @@ interface PlaybackEvent {
 export function useAudioEvents() {
   const setState = useAudioStore((state) => state.setState);
   const setDevices = useAudioStore((state) => state.setDevices);
+  const setOutputModeStatus = useAudioStore((state) => state.setOutputModeStatus);
 
   const telemetryRef = useRef<TelemetryPayload | null>(null);
   const telemetryCallbacksRef = useRef<Set<(payload: TelemetryPayload) => void>>(new Set());
@@ -51,6 +52,16 @@ export function useAudioEvents() {
         // Load devices
         const devices = await invoke<AudioDevice[]>('audio_get_output_devices');
         if (mounted) setDevices(devices);
+
+        // Restore the persisted playback path before loading state.
+        const savedMode = useAudioStore.getState().outputMode;
+        try {
+          await invoke('audio_set_playback_output_mode', { mode: savedMode });
+        } catch (error) {
+          if (mounted) {
+            setOutputModeStatus(error instanceof Error ? error.message : String(error));
+          }
+        }
 
         // Load initial state
         const state = await invoke<PlaybackState>('audio_get_state');
@@ -131,7 +142,7 @@ export function useAudioEvents() {
         unlistenRef.current();
       }
     };
-  }, [setDevices, setState]);
+  }, [setDevices, setOutputModeStatus, setState]);
 
   useEffect(() => {
     const release = startVisualizerFrames();
@@ -197,6 +208,8 @@ export function useAudioControls() {
     setEnabled: setEqEnabled,
     resetEq,
     setDevices,
+    setOutputMode,
+    setOutputModeStatus,
   } = useAudioStore();
 
   const play = async (path: string) => {
@@ -255,6 +268,7 @@ export function useAudioControls() {
   };
 
   const setVolumeLevel = async (volume: number) => {
+    if (useAudioStore.getState().outputMode === 'bitperfect') return;
     try {
       await invoke('audio_set_volume', { volume });
       setVolume(volume);
@@ -278,6 +292,20 @@ export function useAudioControls() {
       useAudioStore.getState().setSelectedDevice(deviceId);
     } catch (error) {
       console.error('Failed to change device:', error);
+    }
+  };
+
+  const changeOutputMode = async (mode: PlaybackOutputMode): Promise<boolean> => {
+    try {
+      await invoke('audio_set_playback_output_mode', { mode });
+      setOutputMode(mode);
+      setOutputModeStatus(null);
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setOutputModeStatus(message);
+      console.error('Failed to change playback output mode:', error);
+      return false;
     }
   };
 
@@ -357,6 +385,7 @@ export function useAudioControls() {
     getBuiltinProfiles,
     loadDevices,
     changeDevice,
+    changeOutputMode,
     loadState,
   };
 }

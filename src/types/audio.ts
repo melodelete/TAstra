@@ -1,4 +1,13 @@
 // Audio types - removed (audio engine removed)
+export type PlaybackOutputMode = 'standard' | 'bitperfect';
+
+export const PLAYBACK_OUTPUT_MODE_STORAGE_KEY = 'astra-playback-output-mode-v1';
+export const BIT_PERFECT_WARNING_STORAGE_KEY = 'astra-bitperfect-warning-dismissed-v1';
+
+export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
+  return value === 'bitperfect' ? 'bitperfect' : 'standard';
+}
+
 export interface AudioDevice {
   id: string;
   name: string;

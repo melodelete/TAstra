@@ -17,7 +17,7 @@ use symphonia::default::{get_codecs, get_probe};
 
 use crate::audio::dsp::VisualizerEngine;
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, OutputDevice, SharedAudioState,
+    AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackOutputMode, SharedAudioState,
 };
 
 /// Shared volume control for real-time updates from UI
@@ -112,6 +112,9 @@ struct AudioDecoder {
     // Resampler for sample rate conversion
     resampler: Option<SincFixedIn<f32>>,
     resample_ratio: f64,
+
+    // Playback path selected in Settings > Audio Output
+    output_mode: PlaybackOutputMode,
 }
 
 impl AudioDecoder {
@@ -144,6 +147,7 @@ impl AudioDecoder {
             next_track_path: None,
             resampler: None,
             resample_ratio: 1.0,
+            output_mode: PlaybackOutputMode::default(),
         }
     }
 
@@ -203,11 +207,91 @@ impl AudioDecoder {
             DecoderCommand::SetDevice(device_id) => {
                 self.init_output_device(Some(device_id))?;
             }
+            DecoderCommand::SetOutputMode(mode, reply) => {
+                let result = self.set_output_mode(mode).map_err(|error| error.to_string());
+                let _ = reply.send(result);
+            }
         }
         Ok(())
     }
 
+    fn set_output_mode(&mut self, mode: PlaybackOutputMode) -> Result<()> {
+        if self.output_mode == mode {
+            return Ok(());
+        }
+
+        // Astra stops playback when the output path changes.
+        if *self.playing.lock().unwrap() {
+            self.pause()?;
+        }
+
+        let previous_mode = self.output_mode;
+        self.output_mode = mode;
+        self.shared_state.update_state(|state| {
+            state.output_mode = mode;
+            state.bit_perfect_requested = mode == PlaybackOutputMode::BitPerfect;
+        });
+
+        // Re-open the stream for the loaded track so DSP bypass takes effect immediately.
+        if self.current_path.is_some() {
+            let source_rate = self.current_sample_rate;
+            let source_channels = self.current_channels;
+            let source_bits = self.current_bit_depth;
+            let device_id = self.current_device_id.clone();
+            if let Err(error) = self.init_output_device_with_format(
+                device_id,
+                if mode == PlaybackOutputMode::BitPerfect {
+                    Some((source_rate, source_channels, source_bits))
+                } else {
+                    None
+                },
+            ) {
+                self.output_mode = previous_mode;
+                self.shared_state.update_state(|state| {
+                    state.output_mode = previous_mode;
+                    state.bit_perfect_requested = previous_mode == PlaybackOutputMode::BitPerfect;
+                });
+                return Err(error);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// A 32-bit float has a 24-bit significand, so it carries 16/24-bit integer
+    /// samples exactly after the decoder's f32 conversion. Wider integer sources
+    /// cannot be carried losslessly by this path.
+    fn sample_format_can_carry_source(bits_per_sample: u16, format: cpal::SampleFormat) -> bool {
+        match format {
+            cpal::SampleFormat::I16 => bits_per_sample <= 16,
+            cpal::SampleFormat::I32 | cpal::SampleFormat::F32 => bits_per_sample <= 24,
+            _ => false,
+        }
+    }
+
+    fn preferred_sample_formats(bits_per_sample: u16) -> &'static [cpal::SampleFormat] {
+        if bits_per_sample <= 16 {
+            &[
+                cpal::SampleFormat::F32,
+                cpal::SampleFormat::I16,
+                cpal::SampleFormat::I32,
+            ]
+        } else if bits_per_sample <= 24 {
+            &[cpal::SampleFormat::F32, cpal::SampleFormat::I32]
+        } else {
+            &[]
+        }
+    }
+
     fn init_output_device(&mut self, device_id: Option<String>) -> Result<()> {
+        self.init_output_device_with_format(device_id, None)
+    }
+
+    fn init_output_device_with_format(
+        &mut self,
+        device_id: Option<String>,
+        desired: Option<(u32, u16, u16)>,
+    ) -> Result<()> {
         let host = cpal::default_host();
 
         let device = if let Some(id) = &device_id {
@@ -220,12 +304,59 @@ impl AudioDecoder {
         };
 
         let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
-        let supported_config = device.default_output_config()?;
+        let supported_config = if let Some((rate, channels, source_bits)) = desired {
+            let candidates: Vec<_> = device
+                .supported_output_configs()?
+                .filter(|config| {
+                    config.channels() == channels
+                        && config.min_sample_rate().0 <= rate
+                        && rate <= config.max_sample_rate().0
+                        && Self::sample_format_can_carry_source(source_bits, config.sample_format())
+                })
+                .collect();
+
+            let selected = Self::preferred_sample_formats(source_bits)
+                .iter()
+                .find_map(|format| {
+                    candidates
+                        .iter()
+                        .find(|config| config.sample_format() == *format)
+                })
+                .or_else(|| candidates.first())
+                .ok_or_else(|| anyhow!(
+                    "Bit-perfect playback needs a lossless wire format for {}-bit audio at {}Hz / {}ch, but this device does not offer one",
+                    source_bits,
+                    rate,
+                    channels
+                ))?
+                .clone();
+
+            selected.with_sample_rate(cpal::SampleRate(rate))
+        } else {
+            device.default_output_config()?
+        };
         let sample_rate = supported_config.sample_rate().0;
         let channels = supported_config.channels();
         let sample_format = supported_config.sample_format();
 
         debug_log!("[AUDIO] Output device: {} @ {}Hz {}ch {:?}", device_name, sample_rate, channels, sample_format);
+
+        if let Some((desired_rate, desired_channels, source_bits)) = desired {
+            if sample_rate != desired_rate
+                || channels != desired_channels
+                || !Self::sample_format_can_carry_source(source_bits, sample_format)
+            {
+                return Err(anyhow!(
+                    "Bit-perfect playback could not open a lossless {}Hz / {}ch / {}-bit wire format; device selected {}Hz / {}ch / {:?}",
+                    desired_rate,
+                    desired_channels,
+                    source_bits,
+                    sample_rate,
+                    channels,
+                    sample_format
+                ));
+            }
+        }
 
         // Close existing stream
         if let Some(stream) = self.stream.take() {
@@ -241,14 +372,15 @@ impl AudioDecoder {
         let stream_config: cpal::StreamConfig = supported_config.into();
         debug_log!("[AUDIO] Building stream with config: {:?}", stream_config);
 
+        let bypass_volume = self.output_mode == PlaybackOutputMode::BitPerfect;
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => self.build_stream::<f32>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::I16 => self.build_stream::<i16>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::U16 => self.build_stream::<u16>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::I32 => self.build_stream::<i32>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::I64 => self.build_stream::<i64>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::U32 => self.build_stream::<u32>(&device, &stream_config, sample_rate, channels),
-            cpal::SampleFormat::U64 => self.build_stream::<u64>(&device, &stream_config, sample_rate, channels),
+            cpal::SampleFormat::F32 => self.build_stream::<f32>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::I16 => self.build_stream::<i16>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::U16 => self.build_stream::<u16>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::I32 => self.build_stream::<i32>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::I64 => self.build_stream::<i64>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::U32 => self.build_stream::<u32>(&device, &stream_config, channels, bypass_volume),
+            cpal::SampleFormat::U64 => self.build_stream::<u64>(&device, &stream_config, channels, bypass_volume),
             _ => return Err(anyhow!("Unsupported sample format")),
         }?;
 
@@ -282,8 +414,8 @@ impl AudioDecoder {
         &self,
         device: &cpal::Device,
         config: &cpal::StreamConfig,
-        _sample_rate: u32,
         channels: u16,
+        bypass_volume: bool,
     ) -> Result<cpal::Stream> {
         let audio_rx = self.audio_rx.clone();
         let channels_usize = channels as usize;
@@ -310,9 +442,13 @@ impl AudioDecoder {
                     while rb.len() < needed {
                         match audio_rx.try_recv() {
                             Ok(audio_data) => {
-                                // Apply volume and append to ring buffer
-                                for sample in audio_data {
-                                    rb.push(sample * vol);
+                                // Bit-perfect mode bypasses app volume; samples go to the device unchanged.
+                                if bypass_volume {
+                                    rb.extend(audio_data);
+                                } else {
+                                    for sample in audio_data {
+                                        rb.push(sample * vol);
+                                    }
                                 }
                             }
                             Err(_) => break, // No more data available
@@ -450,6 +586,25 @@ impl AudioDecoder {
         decoder = (decoder_reg.factory)(params, &AudioDecoderOptions::default())
             .context("Failed to create decoder after re-open")?;
         eprintln!("[DECODER] Decoder recreated for playback, resample_ratio={}, resampler={:?}", self.resample_ratio, self.resampler.is_some());
+
+        // Bit-perfect path: the output stream must match the source exactly.
+        // Fail closed (like Astra) instead of silently resampling or changing format.
+        if self.output_mode == PlaybackOutputMode::BitPerfect {
+            let device_id = self.current_device_id.clone();
+            self.init_output_device_with_format(
+                device_id,
+                Some((in_rate, in_channels, bits_per_sample)),
+            )?;
+            if self.config.sample_rate != in_rate || self.config.channels != in_channels {
+                return Err(anyhow!(
+                    "Bit-perfect playback requires the source format ({}Hz / {}ch), but the output stream is {}Hz / {}ch",
+                    in_rate,
+                    in_channels,
+                    self.config.sample_rate,
+                    self.config.channels
+                ));
+            }
+        }
 
         // Setup resampler if needed
         let out_rate = self.config.sample_rate;

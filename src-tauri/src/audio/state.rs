@@ -4,6 +4,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::dsp::VisualizerFrame;
 
+/// Astra-style playback paths supported by this recreation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaybackOutputMode {
+    Standard,
+    BitPerfect,
+}
+
+impl Default for PlaybackOutputMode {
+    fn default() -> Self {
+        Self::Standard
+    }
+}
+
+impl std::fmt::Display for PlaybackOutputMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Standard => write!(f, "standard"),
+            Self::BitPerfect => write!(f, "bitperfect"),
+        }
+    }
+}
+
+impl std::str::FromStr for PlaybackOutputMode {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "bitperfect" => Ok(Self::BitPerfect),
+            "standard" => Ok(Self::Standard),
+            _ => Err(()),
+        }
+    }
+}
+
 /// Output device information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutputDevice {
@@ -31,6 +66,8 @@ pub struct PlaybackState {
     pub device_id: Option<String>,
     pub sample_rate: u32,
     pub track_ended: bool,
+    pub output_mode: PlaybackOutputMode,
+    pub bit_perfect_requested: bool,
 }
 
 impl Default for PlaybackState {
@@ -50,6 +87,8 @@ impl Default for PlaybackState {
             device_id: None,
             sample_rate: 48000,
             track_ended: false,
+            output_mode: PlaybackOutputMode::default(),
+            bit_perfect_requested: false,
         }
     }
 }
@@ -142,4 +181,5 @@ pub enum DecoderCommand {
     SetVolume(f32),
     QueueNext { path: String },
     SetDevice(String),
+    SetOutputMode(PlaybackOutputMode, tokio::sync::oneshot::Sender<Result<(), String>>),
 }

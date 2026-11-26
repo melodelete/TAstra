@@ -33,6 +33,7 @@ export function PlayerBar({ className }: PlayerBarProps) {
     enabled: eqEnabled,
     devices,
     selectedDeviceId,
+    outputMode,
   } = useAudioStore();
 
   const {
@@ -88,9 +89,12 @@ export function PlayerBar({ className }: PlayerBarProps) {
     seek(position);
   }, [state.duration, seek]);
 
+  const volumeBypassed = outputMode === 'bitperfect';
+
   const handleVolumeChange = useCallback((value: number) => {
+    if (volumeBypassed) return;
     setVolumeLevel(value);
-  }, [setVolumeLevel]);
+  }, [setVolumeLevel, volumeBypassed]);
 
   const formatTime = useCallback((seconds: number) => {
     if (!isFinite(seconds)) return '0:00';
@@ -250,11 +254,16 @@ export function PlayerBar({ className }: PlayerBarProps) {
         {/* Volume Control */}
         <div className="relative">
           <button
-            className="tool-btn p-2 rounded-lg hover:bg-accent transition-colors"
-            onClick={() => setVolumeLevel(state.volume > 0 ? 0 : volumeRef.current)}
-            aria-label={state.volume > 0 ? 'Mute' : 'Unmute'}
-            onMouseEnter={() => setShowVolumeSlider(true)}
+            className={`tool-btn p-2 rounded-lg transition-colors${volumeBypassed ? ' opacity-40 cursor-not-allowed' : ' hover:bg-accent'}`}
+            onClick={() => {
+              if (volumeBypassed) return;
+              setVolumeLevel(state.volume > 0 ? 0 : volumeRef.current);
+            }}
+            aria-label={volumeBypassed ? 'Volume unavailable in bit-perfect mode' : state.volume > 0 ? 'Mute' : 'Unmute'}
+            title={volumeBypassed ? 'Bit-perfect mode bypasses app volume' : undefined}
+            onMouseEnter={() => setShowVolumeSlider(!volumeBypassed)}
             onMouseLeave={() => setShowVolumeSlider(false)}
+            disabled={volumeBypassed}
           >
             {state.volume === 0 ? (
               <VolumeX size={18} />
@@ -282,6 +291,7 @@ export function PlayerBar({ className }: PlayerBarProps) {
                   onChange={(e) => handleVolumeChange(Number(e.target.value))}
                   className="volume-slider h-2 w-32 appearance-none bg-muted rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary"
                   aria-label="Volume"
+                  disabled={volumeBypassed}
                 />
               </motion.div>
             )}
