@@ -81,6 +81,9 @@ fn main() {
             audio::engine::audio_get_output_devices,
             audio::engine::audio_set_output_device,
             audio::engine::audio_get_state,
+            audio::engine::audio_set_visualizer_settings,
+            audio::engine::audio_get_visualizer_settings,
+            audio::engine::audio_set_visualizer_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

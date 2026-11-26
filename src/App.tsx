@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   BrowserRouter, Routes, Route, NavLink, Link,
 } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
 import {
   AudioLines, BarChart3, BookOpen, Grid2X2, ListMusic,
   Settings as SettingsIconComponent
@@ -13,11 +14,42 @@ import { Settings } from "./pages/Settings";
 import { Home } from "./pages/Home";
 import { Playlists } from "./pages/Playlists";
 import { Stats } from "./pages/Stats";
+import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
+import { ScopePopout } from "./components/analyzer/ScopePopout";
+import { useAudioEvents } from "./hooks/useAudioEvents";
+import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
+import { useVisualizerStore } from "./stores/visualizerStore";
+import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
 
 export default function App() {
   const setScanProgress = useStore((s) => s.setScanProgress);
   const scanProgress = useStore((s) => s.scanProgress);
   const isScanning = !!scanProgress && !scanProgress.finished;
+  const masterEnabled = useVisualizerStore((state) => state.masterEnabled);
+  const rackHeight = useVisualizerStore((state) => state.rackHeight);
+  const editing = useVisualizerStore((state) => state.editing);
+  const spectrumSettings = useVisualizerStore((state) => state.settingsByScope.spectrum);
+  const setMasterEnabled = useVisualizerStore((state) => state.setMasterEnabled);
+  const toggleEditing = useVisualizerStore((state) => state.toggleEditing);
+
+  useAudioEvents();
+  useVisualizerFrames();
+
+  const popoutScopeParam = new URLSearchParams(window.location.search).get("scope");
+  const popoutScope: ScopeKind | null = SCOPE_KINDS.find(
+    (scope) => scope === popoutScopeParam,
+  ) ?? null;
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void invoke("audio_set_visualizer_settings", {
+      settings: {
+        enabled: masterEnabled,
+        fft_size: spectrumSettings.fftSize,
+        spectrum_smoothing: spectrumSettings.smoothing,
+      },
+    }).catch((error: unknown) => console.error("Could not configure analyser", error));
+  }, [masterEnabled, spectrumSettings.fftSize, spectrumSettings.smoothing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,6 +70,8 @@ export default function App() {
     void store.loadTrackPreferences().catch((error: unknown) => console.error("Could not load track ratings", error));
   }, []);
 
+  if (popoutScope) return <ScopePopout scope={popoutScope} />;
+
   const navItems = [
     { id: 'home', label: 'Home', icon: <Grid2X2 size={18} /> },
     { id: 'library', label: 'Library', icon: <BookOpen size={18} /> },
@@ -47,7 +81,10 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="app-shell">
+      <div
+        className={`app-shell${editing ? " is-analyzer-editing" : ""}`}
+        style={{ "--analyzer-height": `${rackHeight}px` } as CSSProperties}
+      >
         <header className="app-titlebar" data-tauri-drag-region>
           <div className="window-lights" aria-hidden="true"><i /><i /><i /></div>
           <Link to="/" className="titlebar-brand"><AudioLines size={12} /> ASTRA<span className="titlebar-version"> v0.8.0-beta</span><span className="titlebar-separator">·</span><span className="titlebar-version">947ec5b</span></Link>
@@ -56,7 +93,25 @@ export default function App() {
 
         <div className="app-workspace">
           <aside className="app-sidebar">
-            <div className="sidebar-live"><span className="live-dot" /><span>EDIT</span></div>
+            {masterEnabled ? (
+              <button
+                type="button"
+                className={`sidebar-live sidebar-editor-toggle${editing ? " is-editing" : ""}`}
+                onClick={toggleEditing}
+                aria-pressed={editing}
+                aria-label={editing ? "Close scope editor" : "Open scope editor"}
+                title={editing ? "Close scope editor" : "Open scope editor"}
+              >
+                <span className="live-dot" aria-hidden="true" />
+                <span className={`sidebar-editor-label${editing ? " active" : ""}`}>
+                  {editing ? "DONE" : "EDIT"}
+                </span>
+              </button>
+            ) : (
+              <div className="sidebar-live sidebar-editor-toggle sidebar-editor-placeholder" aria-hidden="true">
+                <span className="live-dot" />
+              </div>
+            )}
             <nav className="sidebar-nav" aria-label="Main navigation">
               {navItems.map((item) => (
                 <NavLink
@@ -88,6 +143,19 @@ export default function App() {
           </aside>
 
           <main className="app-main">
+            {masterEnabled ? (
+              <div className="analyzer-rack-shell">
+                <AnalyzerRack />
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="analyzer-rack-toggle analyzer-rack-restore-toggle"
+                onClick={() => setMasterEnabled(true)}
+              >
+                Show analyzer
+              </button>
+            )}
             <div className="route-content">
               <Routes>
                 <Route path="/" element={<Home />} />

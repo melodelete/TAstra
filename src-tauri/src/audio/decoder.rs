@@ -15,7 +15,10 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::default::{get_codecs, get_probe};
 
-use crate::audio::state::{AudioEngineConfig, DecoderCommand, OutputDevice, SharedAudioState};
+use crate::audio::dsp::VisualizerEngine;
+use crate::audio::state::{
+    AudioEngineConfig, DecoderCommand, OutputDevice, SharedAudioState,
+};
 
 /// Shared volume control for real-time updates from UI
 type SharedVolume = Arc<Mutex<f32>>;
@@ -34,6 +37,7 @@ macro_rules! debug_log {
 /// Decoder thread handle for communication
 pub struct DecoderThread {
     command_tx: Sender<DecoderCommand>,
+    visualizer: Arc<VisualizerEngine>,
     _thread_handle: thread::JoinHandle<()>,
 }
 
@@ -43,20 +47,28 @@ impl DecoderThread {
         shared_state: SharedAudioState,
     ) -> Result<Self> {
         let (cmd_tx, cmd_rx) = bounded(32);
+        let visualizer = Arc::new(VisualizerEngine::new(shared_state.clone()));
+        visualizer.clone().spawn();
 
+        let decoder_visualizer = visualizer.clone();
         let thread_handle = thread::spawn(move || {
-            let mut decoder = AudioDecoder::new(config, shared_state);
+            let mut decoder = AudioDecoder::new(config, shared_state, decoder_visualizer);
             decoder.run(cmd_rx);
         });
 
         Ok(Self {
             command_tx: cmd_tx,
+            visualizer,
             _thread_handle: thread_handle,
         })
     }
 
     pub fn send_command(&self, cmd: DecoderCommand) -> Result<()> {
         self.command_tx.send(cmd).map_err(|e| anyhow!("Decoder thread disconnected: {}", e))
+    }
+
+    pub fn visualizer(&self) -> &Arc<VisualizerEngine> {
+        &self.visualizer
     }
 }
 
@@ -67,6 +79,7 @@ type AudioChunk = Vec<f32>;
 struct AudioDecoder {
     config: AudioEngineConfig,
     shared_state: SharedAudioState,
+    visualizer: Arc<VisualizerEngine>,
 
     // CPAL stream
     stream: Option<cpal::Stream>,
@@ -105,12 +118,14 @@ impl AudioDecoder {
     fn new(
         config: AudioEngineConfig,
         shared_state: SharedAudioState,
+        visualizer: Arc<VisualizerEngine>,
     ) -> Self {
         let (audio_tx, audio_rx) = bounded(CHANNEL_BUFFER_SIZE);
 
         Self {
             config,
             shared_state,
+            visualizer,
             stream: None,
             current_device_id: None,
             audio_tx,
@@ -248,6 +263,7 @@ impl AudioDecoder {
         self.current_device_id = Some(device_name.clone());
         self.config.sample_rate = sample_rate;
         self.config.channels = channels;
+        self.visualizer.set_sample_rate(sample_rate);
 
         // Update shared state
         self.shared_state.update_state(|state| {
@@ -272,6 +288,7 @@ impl AudioDecoder {
         let audio_rx = self.audio_rx.clone();
         let channels_usize = channels as usize;
         let volume = self.volume.clone();
+        let visualizer = self.visualizer.clone();
         // Ring buffer to handle mismatch between decoder chunk size and CPAL buffer size
         let ring_buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
 
@@ -334,6 +351,10 @@ impl AudioDecoder {
                     eprintln!("[CPAL-CB] samples: {:?}", &chunk[..4]);
                 }
 
+                // Tap the exact post-volume PCM sent to the device. The analyser
+                // owns its own buffers, so this stays cheap on the audio thread.
+                visualizer.push_samples(&chunk);
+
                 // Write to output buffer - convert f32 to target sample type
                 for frame in 0..frames {
                     for ch in 0..channels_usize {
@@ -351,6 +372,7 @@ impl AudioDecoder {
     }
 
     fn play_track(&mut self, path: String, start_pos: Option<f64>) -> Result<()> {
+        self.visualizer.reset();
         // Open file and probe format
         let file = File::open(&path)
             .with_context(|| format!("Failed to open audio file: {}", path))?;

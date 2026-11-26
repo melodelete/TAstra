@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
+import { useVisualizerStore } from "../stores/visualizerStore";
+import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
 
 const SETTINGS_SECTIONS = [
+  { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
 ] as const;
 
@@ -16,6 +19,77 @@ interface SettingsSectionProps {
   folderBusy: boolean;
   folderMessage: { text: string; error: boolean } | null;
   chooseFolders: () => Promise<void>;
+}
+
+function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const masterEnabled = useVisualizerStore((state) => state.masterEnabled);
+  const setMasterEnabled = useVisualizerStore((state) => state.setMasterEnabled);
+  const layout = useVisualizerStore((state) => state.layout);
+  const setScopeVisible = useVisualizerStore((state) => state.setScopeVisible);
+  const rackHeight = useVisualizerStore((state) => state.rackHeight);
+  const setRackHeight = useVisualizerStore((state) => state.setRackHeight);
+  const setEditing = useVisualizerStore((state) => state.setEditing);
+
+  if (activeSection !== "analyzer") return null;
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Analyzer</h2>
+        <p className="settings-section-description">Control the real-time scope rack shown above the library.</p>
+      </div>
+      <div className="settings-section-content analyzer-settings-content">
+        <label className="analyzer-setting-row">
+          <span>
+            <strong>Enable analyzer</strong>
+            <small>Stream audio to all visualizer scopes.</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={masterEnabled}
+            onChange={(event) => setMasterEnabled(event.target.checked)}
+          />
+        </label>
+        <label className="analyzer-setting-row">
+          <span>
+            <strong>Rack height</strong>
+            <small>{rackHeight}px</small>
+          </span>
+          <input
+            type="range"
+            min={144}
+            max={340}
+            step={4}
+            value={rackHeight}
+            onChange={(event) => setRackHeight(Number(event.target.value))}
+            disabled={!masterEnabled}
+          />
+        </label>
+        <div className="analyzer-setting-row analyzer-setting-scopes">
+          <span>
+            <strong>Docked scopes</strong>
+            <small>Choose which scopes are visible in the rack.</small>
+          </span>
+          <div className="analyzer-scope-toggles">
+            {SCOPE_KINDS.map((scope) => (
+              <label key={scope}>
+                <input
+                  type="checkbox"
+                  checked={layout.find((item) => item.kind === scope)?.visible ?? false}
+                  onChange={(event) => setScopeVisible(scope, event.target.checked)}
+                  disabled={!masterEnabled}
+                />
+                {SCOPE_LABELS[scope]}
+              </label>
+            ))}
+          </div>
+        </div>
+        <button type="button" className="settings-button primary" onClick={() => setEditing(true)} disabled={!masterEnabled}>
+          Open Scope Editor
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function LibrarySection({ activeSection, folders, scanProgress, folderBusy, folderMessage, chooseFolders }: SettingsSectionProps) {
@@ -69,6 +143,7 @@ export function Settings() {
   const scan = useStore((s) => s.scan);
   const scanProgress = useStore((s) => s.scanProgress);
 
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>("analyzer");
   const [folderBusy, setFolderBusy] = useState(false);
   const [folderMessage, setFolderMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -93,7 +168,7 @@ export function Settings() {
   };
 
   const sectionProps = {
-    activeSection: "library" as SettingsSectionId,
+    activeSection,
     folders,
     scanProgress,
     folderBusy,
@@ -117,8 +192,9 @@ export function Settings() {
             {SETTINGS_SECTIONS.map((section) => (
               <li key={section.id}>
                 <button
-                  className="settings-nav-item active"
-                  aria-current="page"
+                  className={`settings-nav-item${activeSection === section.id ? " active" : ""}`}
+                  aria-current={activeSection === section.id ? "page" : undefined}
+                  onClick={() => setActiveSection(section.id)}
                 >
                   <section.icon size={16} aria-hidden="true" />
                   <span>{section.label}</span>
@@ -131,6 +207,7 @@ export function Settings() {
 
         <div className="settings-main">
           <div className="settings-content">
+            <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
           </div>
         </div>

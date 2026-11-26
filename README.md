@@ -55,10 +55,10 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Simple Playback**
 * **Playlists**
 * **Time Tracking (sort of)**
+* **Audio Visualizers**
 
 ## To-Do
 * **Now Playing Bar**
-* **Audio Visualizers**
 * **Fullscreen**
 * **Mini**
 * **Premade Favorite Playlist**

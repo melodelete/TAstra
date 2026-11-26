@@ -2,6 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::audio::dsp::VisualizerFrame;
+
 /// Output device information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutputDevice {
@@ -63,6 +65,7 @@ pub enum PlaybackEvent {
     VolumeChanged(f32),
     PositionChanged(f64),
     DurationChanged(f64),
+    VisualizerData(VisualizerFrame),
 }
 
 /// Shared audio state accessible from multiple threads

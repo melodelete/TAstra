@@ -4,6 +4,11 @@ import { useEffect, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useAudioStore } from '@/stores/useAudioStore';
+import {
+  getVisualizerFrame,
+  startVisualizerFrames,
+  subscribeVisualizerFrames,
+} from './useVisualizerFrames';
 import type { TelemetryPayload, EqBand, AudioDevice } from '@/types/audio';
 
 // Tauri command types
@@ -127,6 +132,26 @@ export function useAudioEvents() {
       }
     };
   }, [setDevices, setState]);
+
+  useEffect(() => {
+    const release = startVisualizerFrames();
+    const unsubscribe = subscribeVisualizerFrames(() => {
+      const frame = getVisualizerFrame();
+      if (!frame) return;
+      const payload: TelemetryPayload = {
+        spectrum: frame.spectrum.map((value) => -100 + value * 100),
+        rmsDb: frame.vu.rms_db,
+        peakDb: frame.vu.peak_db,
+        timestamp: frame.timestamp_ms,
+      };
+      telemetryRef.current = payload;
+      telemetryCallbacksRef.current.forEach((callback) => callback(payload));
+    });
+    return () => {
+      unsubscribe();
+      release();
+    };
+  }, []);
 
   const subscribeToTelemetry = useCallback((callback: (payload: TelemetryPayload) => void) => {
     telemetryCallbacksRef.current.add(callback);
@@ -337,21 +362,37 @@ export function useAudioControls() {
 }
 
 export function useVisualizer() {
-  const { subscribeToTelemetry, getTelemetrySnapshot } = useAudioEvents();
+  const { getTelemetrySnapshot } = useAudioEvents();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const spectrumRef = useRef<Float32Array>(new Float32Array(1024));
+  const spectrumRef = useRef<Float32Array>(new Float32Array(256));
   const rmsDbRef = useRef(-120);
   const peakDbRef = useRef(-120);
 
+  const applyFrame = useCallback(() => {
+    const frame = getVisualizerFrame();
+    if (!frame) return;
+    if (spectrumRef.current.length !== frame.spectrum.length) {
+      spectrumRef.current = new Float32Array(frame.spectrum.length);
+    }
+    for (let index = 0; index < frame.spectrum.length; index += 1) {
+      spectrumRef.current[index] = -100 + frame.spectrum[index] * 100;
+    }
+    rmsDbRef.current = frame.vu.rms_db;
+    peakDbRef.current = frame.vu.peak_db;
+  }, []);
+
   const start = useCallback(() => {
-    const unsubscribe = subscribeToTelemetry((_payload) => {
-      // Telemetry updates handled via events
-    });
-    return unsubscribe;
-  }, [subscribeToTelemetry]);
+    const release = startVisualizerFrames();
+    const unsubscribe = subscribeVisualizerFrames(applyFrame);
+    applyFrame();
+    return () => {
+      unsubscribe();
+      release();
+    };
+  }, [applyFrame]);
 
   const stop = useCallback(() => {
-    // no-op
+    // Components unsubscribe with the function returned by start().
   }, []);
 
   const getSpectrum = useCallback(() => spectrumRef.current, []);

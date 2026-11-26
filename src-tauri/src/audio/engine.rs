@@ -5,6 +5,7 @@ use anyhow::Result;
 use tauri::{AppHandle, Emitter, State, async_runtime};
 
 use crate::audio::decoder::DecoderThread;
+use crate::audio::dsp::VisualizerSettings;
 use crate::audio::state::{
     AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackEvent, PlaybackState, SharedAudioState,
 };
@@ -107,6 +108,29 @@ impl AudioEngine {
             .map_err(|e| e.to_string())
     }
 
+    pub fn set_visualizer_enabled(&self, enabled: bool) -> Result<(), String> {
+        let decoder = self.decoder_thread.lock().unwrap();
+        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        decoder.visualizer().set_enabled(enabled);
+        Ok(())
+    }
+
+    pub fn set_visualizer_settings(&self, settings: VisualizerSettings) -> Result<(), String> {
+        let decoder = self.decoder_thread.lock().unwrap();
+        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        let visualizer = decoder.visualizer();
+        visualizer.set_enabled(settings.enabled);
+        visualizer.set_fft_size(settings.fft_size);
+        visualizer.set_spectrum_smoothing(settings.spectrum_smoothing);
+        Ok(())
+    }
+
+    pub fn get_visualizer_settings(&self) -> Result<VisualizerSettings, String> {
+        let decoder = self.decoder_thread.lock().unwrap();
+        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        Ok(decoder.visualizer().get_settings())
+    }
+
     /// Start the event emitter task
     pub fn start_event_emitter(&self, app_handle: AppHandle) {
         let mut rx = self.subscribe();
@@ -122,10 +146,17 @@ impl AudioEngine {
                         let _ = app_handle.emit("audio:state", &state);
                     }
                     Ok(event) = rx.recv() => {
-                        let _ = app_handle.emit("audio:event", &event);
-                        // Also emit state on events
-                        let state = shared_state.get_state();
-                        let _ = app_handle.emit("audio:state", &state);
+                        match &event {
+                            PlaybackEvent::VisualizerData(_) => {
+                                let _ = app_handle.emit("audio:visualizer", &event);
+                            }
+                            _ => {
+                                let _ = app_handle.emit("audio:event", &event);
+                                // Also emit state on non-analyser events
+                                let state = shared_state.get_state();
+                                let _ = app_handle.emit("audio:state", &state);
+                            }
+                        }
                     }
                 }
             }
@@ -217,4 +248,28 @@ pub async fn audio_get_state(
     engine: State<'_, AudioEngine>,
 ) -> Result<PlaybackState, String> {
     Ok(engine.get_state())
+}
+
+/// Tauri command: Configure the visualizer analyser.
+#[tauri::command]
+pub fn audio_set_visualizer_settings(
+    engine: State<'_, AudioEngine>,
+    settings: VisualizerSettings,
+) -> Result<(), String> {
+    engine.set_visualizer_settings(settings)
+}
+
+#[tauri::command]
+pub fn audio_get_visualizer_settings(
+    engine: State<'_, AudioEngine>,
+) -> Result<VisualizerSettings, String> {
+    engine.get_visualizer_settings()
+}
+
+#[tauri::command]
+pub fn audio_set_visualizer_enabled(
+    engine: State<'_, AudioEngine>,
+    enabled: bool,
+) -> Result<(), String> {
+    engine.set_visualizer_enabled(enabled)
 }

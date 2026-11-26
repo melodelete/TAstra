@@ -42,6 +42,9 @@ id3 = "1"
 # Audio file tag reading (for library scanning)
 lofty = "0.22"
 
+# Visualizer DSP dependencies
+rustfft = "6"
+
 # Persistent library (SQLite, self-contained)
 rusqlite = { version = "0.33", features = ["bundled", "chrono"] }
 walkdir = "2"

@@ -324,11 +324,10 @@ export function DeviceSettingsPage() {
         >
           <h3 className="font-semibold mb-4 flex items-center gap-2">
             <Zap size={20} />
-            Bit-Perfect Playback
+            Device Capabilities
           </h3>
           <p className="text-muted-foreground mb-4">
-            Astra automatically switches the DAC sample rate to match the playing track
-            for bit-perfect playback without software resampling.
+            Astra reports the sample rates and channel count supported by the selected device.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

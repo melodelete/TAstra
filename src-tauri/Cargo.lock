@@ -103,6 +103,7 @@ dependencies = [
  "reqwest 0.12.28",
  "rubato",
  "rusqlite",
+ "rustfft",
  "serde",
  "serde_json",
  "symphonia",

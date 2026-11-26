@@ -115,7 +115,6 @@
     color: #555b61;
   }
   .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px rgba(36, 186, 240, 0.4); }
-  .sidebar-live > span:last-child { writing-mode: vertical-rl; transform: rotate(180deg); font: 8px ui-monospace, monospace; letter-spacing: 0.18em; }
   .sidebar-nav { display: flex; width: 100%; flex-direction: column; align-items: center; gap: 5px; padding: 13px 0; }
   .sidebar-link {
     display: grid;
