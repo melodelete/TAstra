@@ -90,9 +90,12 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "astra"
 version = "0.1.0"
 dependencies = [
+ "alsa",
  "anyhow",
  "base64 0.22.1",
  "chrono",
+ "core-foundation-sys",
+ "coreaudio-sys",
  "cpal",
  "crossbeam-channel",
  "dirs 5.0.1",
@@ -116,6 +119,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "walkdir",
+ "windows 0.62.2",
 ]
 
 [[package]]

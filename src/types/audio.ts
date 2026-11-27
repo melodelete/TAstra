@@ -49,6 +49,20 @@ export interface TrackInfo {
   replayGainPeak?: number;
 }
 
+export type NativeBackend = 'cpal' | 'coreaudio' | 'wasapi' | 'alsa';
+
+export interface NativeOutputStatus {
+  backend: NativeBackend;
+  device_id: string | null;
+  requested_format: string | null;
+  wire_format: string | null;
+  exclusive_requested: boolean;
+  exclusive_reserved: boolean;
+  stream_initialized: boolean;
+  bit_perfect_active: boolean;
+  error: string | null;
+}
+
 export interface PlaybackState {
   playing: boolean;
   position: number;
@@ -57,6 +71,7 @@ export interface PlaybackState {
   track: TrackInfo | null;
   deviceId: string | null;
   sampleRate: number;
+  nativeStatus: NativeOutputStatus | null;
 }
 
 export type FilterType = 'peaking' | 'lowShelf' | 'highShelf';

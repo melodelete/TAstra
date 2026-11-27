@@ -5,7 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use cpal::{FromSample, traits::{DeviceTrait, HostTrait, StreamTrait}};
+use cpal::traits::{DeviceTrait, HostTrait};
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
 use symphonia::core::audio::{Audio, GenericAudioBufferRef};
@@ -17,13 +17,14 @@ use symphonia::default::{get_codecs, get_probe};
 
 use crate::audio::dsp::eq::BiquadFilter;
 use crate::audio::dsp::VisualizerEngine;
+use crate::audio::output::{
+    open_output, AudioChunk, NativeOutputStatus, OutputParams, OutputSink, SharedVolume,
+    SourceFormat,
+};
 use crate::audio::state::{
     AudioEngineConfig, DecoderCommand, EqFilterType, NativeDspSettings, OutputDevice,
-    PlaybackOutputMode, SharedAudioState,
+    PlaybackEvent, PlaybackOutputMode, SharedAudioState,
 };
-
-/// Shared volume control for real-time updates from UI
-type SharedVolume = Arc<Mutex<f32>>;
 
 const CHUNK_SIZE: usize = 1024; // Frames per callback
 const CHANNEL_BUFFER_SIZE: usize = 64; // Number of chunks to buffer
@@ -73,9 +74,6 @@ impl DecoderThread {
         &self.visualizer
     }
 }
-
-/// Audio sample buffer for inter-thread communication
-type AudioChunk = Vec<f32>;
 
 /// A small native DSP chain used by the Exclusive • DSP playback path.
 /// It runs on decoded PCM before the samples are handed to the device.
@@ -189,8 +187,10 @@ struct AudioDecoder {
     shared_state: SharedAudioState,
     visualizer: Arc<VisualizerEngine>,
 
-    // CPAL stream
-    stream: Option<cpal::Stream>,
+    // Shared (CPAL) or native exclusive output sink
+    output: Option<OutputSink>,
+    native_status: Arc<Mutex<NativeOutputStatus>>,
+    last_native_status: Option<NativeOutputStatus>,
     current_device_id: Option<String>,
 
     // Channel for audio samples (bounded, lock-free)
@@ -240,7 +240,9 @@ impl AudioDecoder {
             config,
             shared_state,
             visualizer,
-            stream: None,
+            output: None,
+            native_status: Arc::new(Mutex::new(NativeOutputStatus::default())),
+            last_native_status: None,
             current_device_id: None,
             audio_tx,
             audio_rx,
@@ -290,6 +292,8 @@ impl AudioDecoder {
             if *self.playing.lock().unwrap() && self.position_frames >= self.total_frames && self.total_frames > 0 {
                 self.handle_track_end();
             }
+
+            self.sync_native_status();
 
             // Small sleep to prevent busy loop
             thread::sleep(Duration::from_millis(10));
@@ -359,14 +363,12 @@ impl AudioDecoder {
             let source_channels = self.current_channels;
             let source_bits = self.current_bit_depth;
             let device_id = self.current_device_id.clone();
-            if let Err(error) = self.init_output_device_with_format(
-                device_id,
-                if mode == PlaybackOutputMode::BitPerfect {
-                    Some((source_rate, source_channels, source_bits))
-                } else {
-                    None
-                },
-            ) {
+            let desired = if mode == PlaybackOutputMode::Standard {
+                None
+            } else {
+                Some((source_rate, source_channels, source_bits))
+            };
+            if let Err(error) = self.init_output_device_with_format(device_id, desired) {
                 self.output_mode = previous_mode;
                 self.shared_state.update_state(|state| {
                     state.output_mode = previous_mode;
@@ -380,31 +382,6 @@ impl AudioDecoder {
         Ok(())
     }
 
-    /// A 32-bit float has a 24-bit significand, so it carries 16/24-bit integer
-    /// samples exactly after the decoder's f32 conversion. Wider integer sources
-    /// cannot be carried losslessly by this path.
-    fn sample_format_can_carry_source(bits_per_sample: u16, format: cpal::SampleFormat) -> bool {
-        match format {
-            cpal::SampleFormat::I16 => bits_per_sample <= 16,
-            cpal::SampleFormat::I32 | cpal::SampleFormat::F32 => bits_per_sample <= 24,
-            _ => false,
-        }
-    }
-
-    fn preferred_sample_formats(bits_per_sample: u16) -> &'static [cpal::SampleFormat] {
-        if bits_per_sample <= 16 {
-            &[
-                cpal::SampleFormat::F32,
-                cpal::SampleFormat::I16,
-                cpal::SampleFormat::I32,
-            ]
-        } else if bits_per_sample <= 24 {
-            &[cpal::SampleFormat::F32, cpal::SampleFormat::I32]
-        } else {
-            &[]
-        }
-    }
-
     fn init_output_device(&mut self, device_id: Option<String>) -> Result<()> {
         self.init_output_device_with_format(device_id, None)
     }
@@ -414,219 +391,97 @@ impl AudioDecoder {
         device_id: Option<String>,
         desired: Option<(u32, u16, u16)>,
     ) -> Result<()> {
-        let host = cpal::default_host();
-
-        let device = if let Some(id) = &device_id {
-            host.output_devices()?
-                .find(|d| d.name().map(|n| n == *id).unwrap_or(false))
-                .ok_or_else(|| anyhow!("Output device not found: {}", id))?
-        } else {
-            host.default_output_device()
-                .ok_or_else(|| anyhow!("No default output device found"))?
-        };
-
-        let device_name = device.name().unwrap_or_else(|_| "Unknown".to_string());
-        let supported_config = if let Some((rate, channels, source_bits)) = desired {
-            let candidates: Vec<_> = device
-                .supported_output_configs()?
-                .filter(|config| {
-                    config.channels() == channels
-                        && config.min_sample_rate().0 <= rate
-                        && rate <= config.max_sample_rate().0
-                        && Self::sample_format_can_carry_source(source_bits, config.sample_format())
-                })
-                .collect();
-
-            let selected = Self::preferred_sample_formats(source_bits)
-                .iter()
-                .find_map(|format| {
-                    candidates
-                        .iter()
-                        .find(|config| config.sample_format() == *format)
-                })
-                .or_else(|| candidates.first())
-                .ok_or_else(|| anyhow!(
-                    "Bit-perfect playback needs a lossless wire format for {}-bit audio at {}Hz / {}ch, but this device does not offer one",
-                    source_bits,
-                    rate,
-                    channels
-                ))?
-                .clone();
-
-            selected.with_sample_rate(cpal::SampleRate(rate))
-        } else {
-            device.default_output_config()?
-        };
-        let sample_rate = supported_config.sample_rate().0;
-        let channels = supported_config.channels();
-        let sample_format = supported_config.sample_format();
-
-        debug_log!("[AUDIO] Output device: {} @ {}Hz {}ch {:?}", device_name, sample_rate, channels, sample_format);
-
-        if let Some((desired_rate, desired_channels, source_bits)) = desired {
-            if sample_rate != desired_rate
-                || channels != desired_channels
-                || !Self::sample_format_can_carry_source(source_bits, sample_format)
-            {
-                return Err(anyhow!(
-                    "Bit-perfect playback could not open a lossless {}Hz / {}ch / {}-bit wire format; device selected {}Hz / {}ch / {:?}",
-                    desired_rate,
-                    desired_channels,
-                    source_bits,
-                    sample_rate,
-                    channels,
-                    sample_format
-                ));
-            }
-        }
-
-        // Close existing stream
-        if let Some(stream) = self.stream.take() {
-            drop(stream);
-        }
-
-        // Create new audio channel - blocking send will pace the decoder
+        // Create a fresh sample channel. The old sink is dropped first so it
+        // releases device ownership before the new one acquires it.
+        self.output.take();
         let (audio_tx, audio_rx) = bounded(CHANNEL_BUFFER_SIZE);
         self.audio_tx = audio_tx;
-        self.audio_rx = audio_rx;
+        self.audio_rx = audio_rx.clone();
 
-        // Build output stream with explicit config
-        let stream_config: cpal::StreamConfig = supported_config.into();
-        debug_log!("[AUDIO] Building stream with config: {:?}", stream_config);
+        let desired = desired.map(|(sample_rate, channels, bits_per_sample)| SourceFormat {
+            sample_rate,
+            channels,
+            bits_per_sample,
+        });
+        let status = Arc::new(Mutex::new(NativeOutputStatus::default()));
 
-        let bypass_volume = self.output_mode != PlaybackOutputMode::Standard;
-        let stream = match sample_format {
-            cpal::SampleFormat::F32 => self.build_stream::<f32>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::I16 => self.build_stream::<i16>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::U16 => self.build_stream::<u16>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::I32 => self.build_stream::<i32>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::I64 => self.build_stream::<i64>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::U32 => self.build_stream::<u32>(&device, &stream_config, channels, bypass_volume),
-            cpal::SampleFormat::U64 => self.build_stream::<u64>(&device, &stream_config, channels, bypass_volume),
-            _ => return Err(anyhow!("Unsupported sample format")),
-        }?;
-
-        debug_log!("[AUDIO] Stream created, calling play()...");
-        if let Err(e) = stream.play() {
-            debug_log!("[AUDIO] Stream play error: {:?}", e);
-            return Err(anyhow!("Failed to start audio stream: {}", e));
-        }
-        debug_log!("[AUDIO] Stream playing!");
-
-        self.stream = Some(stream);
-        self.current_device_id = Some(device_name.clone());
-        self.config.sample_rate = sample_rate;
-        self.config.channels = channels;
-        self.visualizer.set_sample_rate(sample_rate);
-
-        // Update shared state
-        self.shared_state.update_state(|state| {
-            state.device_id = self.current_device_id.clone();
-            state.sample_rate = sample_rate;
+        let opened = open_output(OutputParams {
+            mode: self.output_mode,
+            device_id: device_id.clone(),
+            desired,
+            strict_format: self.output_mode == PlaybackOutputMode::BitPerfect,
+            audio_rx,
+            volume: self.volume.clone(),
+            visualizer: self.visualizer.clone(),
+            shared_state: self.shared_state.clone(),
         });
 
-        self.shared_state.emit_event(crate::audio::state::PlaybackEvent::DeviceChanged {
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                {
+                    let mut failed = status.lock().unwrap();
+                    failed.error = Some(error.to_string());
+                    failed.bit_perfect_active = false;
+                }
+                self.native_status = status.clone();
+                self.sync_native_status();
+                return Err(error);
+            }
+        };
+
+        self.output = Some(opened.sink);
+        self.native_status = opened.status;
+        self.last_native_status = None;
+        self.current_device_id = Some(opened.device_id.clone());
+        self.config.sample_rate = opened.config.sample_rate;
+        self.config.channels = opened.config.channels;
+        self.visualizer.set_sample_rate(opened.config.sample_rate);
+
+        debug_log!(
+            "[AUDIO] Output device: {} @ {}Hz {}ch {:?}",
+            opened.device_id,
+            opened.config.sample_rate,
+            opened.config.channels,
+            opened.config.format
+        );
+
+        let status_snapshot = { self.native_status.lock().unwrap().clone() };
+        debug_log!(
+            "[AUDIO] Native status: backend={}, requested={:?}, wire={:?}, hog={}, stream={}, bit_perfect={}, error={:?}",
+            status_snapshot.backend,
+            status_snapshot.requested_format,
+            status_snapshot.wire_format,
+            status_snapshot.exclusive_reserved,
+            status_snapshot.stream_initialized,
+            status_snapshot.bit_perfect_active,
+            status_snapshot.error,
+        );
+        self.shared_state.update_state(|state| {
+            state.device_id = self.current_device_id.clone();
+            state.sample_rate = opened.config.sample_rate;
+            state.native_status = Some(status_snapshot);
+        });
+
+        self.shared_state.emit_event(PlaybackEvent::DeviceChanged {
             device_id: self.current_device_id.clone().unwrap_or_default(),
         });
 
         Ok(())
     }
 
-    fn build_stream<T: cpal::Sample + cpal::SizedSample + cpal::FromSample<f32> + Send + 'static>(
-        &self,
-        device: &cpal::Device,
-        config: &cpal::StreamConfig,
-        channels: u16,
-        bypass_volume: bool,
-    ) -> Result<cpal::Stream> {
-        let audio_rx = self.audio_rx.clone();
-        let channels_usize = channels as usize;
-        let volume = self.volume.clone();
-        let visualizer = self.visualizer.clone();
-        // Ring buffer to handle mismatch between decoder chunk size and CPAL buffer size
-        let ring_buffer = Arc::new(Mutex::new(Vec::<f32>::new()));
-
-        let err_fn = |err| eprintln!("[CPAL ERROR] Audio stream error: {:?}", err);
-
-        let ring_buffer_cb = ring_buffer.clone();
-        let callback_count = Arc::new(Mutex::new(0u64));
-        let callback_count_cb = callback_count.clone();
-        let stream = device.build_output_stream(
-            config,
-            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                let frames = data.len() / channels_usize;
-                let needed = frames * channels_usize;
-                let vol = *volume.lock().unwrap();
-
-                // Fill ring buffer from channel until we have enough
-                let rb_len_before = {
-                    let mut rb = ring_buffer_cb.lock().unwrap();
-                    while rb.len() < needed {
-                        match audio_rx.try_recv() {
-                            Ok(audio_data) => {
-                                // Bit-perfect mode bypasses app volume; samples go to the device unchanged.
-                                if bypass_volume {
-                                    rb.extend(audio_data);
-                                } else {
-                                    for sample in audio_data {
-                                        rb.push(sample * vol);
-                                    }
-                                }
-                            }
-                            Err(_) => break, // No more data available
-                        }
-                    }
-                    rb.len()
-                };
-
-                let count = {
-                    let mut c = callback_count_cb.lock().unwrap();
-                    *c += 1;
-                    *c
-                };
-                // Log volume and ring buffer status
-                if rb_len_before > 0 && count % 100 == 0 {
-                    eprintln!("[CPAL-CB] callback #{}, frames={}, needed={}, rb_before={}, vol={}", count, frames, needed, rb_len_before, vol);
-                }
-
-                // Consume from ring buffer
-                let mut chunk = vec![0.0f32; needed];
-                {
-                    let mut rb = ring_buffer_cb.lock().unwrap();
-                    if rb.len() >= needed {
-                        chunk.copy_from_slice(&rb[..needed]);
-                        rb.drain(..needed);
-                    } else if !rb.is_empty() {
-                        // Partial data - copy what we have, rest stays silence
-                        chunk[..rb.len()].copy_from_slice(&rb);
-                        rb.clear();
-                    }
-                    // If rb is empty, chunk stays zeros (silence)
-                }
-
-                // Debug: log first few samples
-                if rb_len_before > 0 && count % 100 == 0 && chunk.len() >= 4 {
-                    eprintln!("[CPAL-CB] samples: {:?}", &chunk[..4]);
-                }
-
-                // Tap the exact post-volume PCM sent to the device. The analyser
-                // owns its own buffers, so this stays cheap on the audio thread.
-                visualizer.push_samples(&chunk);
-
-                // Write to output buffer - convert f32 to target sample type
-                for frame in 0..frames {
-                    for ch in 0..channels_usize {
-                        let sample_val = chunk[frame * channels_usize + ch];
-                        let converted = <T as FromSample<f32>>::from_sample_(sample_val);
-                        data[frame * channels_usize + ch] = converted;
-                    }
-                }
-            },
-            err_fn,
-            None,
-        )?;
-
-        Ok(stream)
+    fn sync_native_status(&mut self) {
+        let status = { self.native_status.lock().unwrap().clone() };
+        if self.last_native_status.as_ref() == Some(&status) {
+            return;
+        }
+        self.last_native_status = Some(status.clone());
+        self.shared_state.update_state(|state| {
+            state.native_status = Some(status.clone());
+        });
+        if let Some(error) = status.error.clone() {
+            self.shared_state.emit_event(PlaybackEvent::Error(error));
+        }
     }
 
     fn play_track(&mut self, path: String, start_pos: Option<f64>) -> Result<()> {
@@ -727,10 +582,13 @@ impl AudioDecoder {
                 ));
             }
         } else if self.output_mode == PlaybackOutputMode::Exclusive {
-            // Ensure the stream was built with DSP volume bypass even if the mode
-            // was changed before any track was loaded.
+            // Re-acquire native ownership for each track. The processed path may
+            // fall back to a device-supported format, but never to shared mode.
             let device_id = self.current_device_id.clone();
-            self.init_output_device(device_id)?;
+            self.init_output_device_with_format(
+                device_id,
+                Some((in_rate, in_channels, bits_per_sample)),
+            )?;
         }
 
         // Setup resampler if needed

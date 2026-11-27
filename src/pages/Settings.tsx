@@ -35,6 +35,7 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   const setDspLimiterEnabled = useAudioStore((state) => state.setDspLimiterEnabled);
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
   const setDspPreampDb = useAudioStore((state) => state.setDspPreampDb);
+  const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
 
@@ -75,8 +76,8 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               {outputMode === "standard"
                 ? "Standard uses the shared system audio path with app volume and DSP."
                 : outputMode === "exclusive"
-                  ? "Exclusive DSP applies volume, EQ, preamp, and the safety limiter in Rust before output."
-                  : "Bit-perfect requests unmodified PCM at the source format. App volume and resampling are bypassed."}
+                  ? "Exclusive DSP takes the output device exclusively, then applies volume, EQ, preamp, and the safety limiter in Rust before output."
+                  : "Bit-perfect takes the output device exclusively and requests unmodified PCM at the source format. App volume and resampling are bypassed."}
             </p>
           </div>
           <div className="settings-field-control">
@@ -126,8 +127,7 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             </label>
             <p className="settings-mode-note">
               EQ bands come from the EQ panel in the player. Processing runs natively in Rust before the samples
-              reach the output device. ReplayGain normalization and true exclusive device ownership are not
-              implemented, so this path does not claim exclusive hardware ownership.
+              reach an exclusively owned device. ReplayGain normalization is still bypassed on this path.
             </p>
           </>
         )}
@@ -135,9 +135,27 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
           <p className="settings-mode-note">
             Bit-perfect opens the device only when it accepts the source rate/channel layout and a wire format that
             can carry the source exactly. F32 is accepted for 16/24-bit sources; wider integer sources fail closed.
-            It never silently resamples or falls back. This recreation still converts decoded samples through the
-            shared output path, so it never claims verified bit-perfect delivery or exclusive hardware ownership.
+            It never silently resamples or falls back. Check Native Status for the verified backend and wire format.
           </p>
+        )}
+        {nativeStatus && (
+          <div className="settings-native-status" aria-label="Native Status">
+            <div className="settings-native-status-title">Native Status</div>
+            <dl>
+              <div><dt>Backend</dt><dd>{nativeStatus.backend}</dd></div>
+              <div><dt>Device</dt><dd>{nativeStatus.device_id || "System default"}</dd></div>
+              <div><dt>Exclusive requested</dt><dd>{nativeStatus.exclusive_requested ? "Yes" : "No"}</dd></div>
+              <div><dt>Exclusive reserved</dt><dd>{nativeStatus.exclusive_reserved ? "Yes" : "No"}</dd></div>
+              <div><dt>Stream initialized</dt><dd>{nativeStatus.stream_initialized ? "Yes" : "No"}</dd></div>
+              <div><dt>Bit-perfect active</dt><dd>{nativeStatus.bit_perfect_active ? "Yes" : "No"}</dd></div>
+              {nativeStatus.requested_format && (
+                <div><dt>Requested format</dt><dd>{nativeStatus.requested_format}</dd></div>
+              )}
+              {nativeStatus.wire_format && (
+                <div><dt>Wire format</dt><dd>{nativeStatus.wire_format}</dd></div>
+              )}
+            </dl>
+          </div>
         )}
         {outputModeStatus && (
           <p className="settings-message error" role="alert">{outputModeStatus}</p>

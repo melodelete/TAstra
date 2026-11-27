@@ -17,13 +17,12 @@ A Recration of the local desktop music player, Astra by Boof2015 but built with 
 ##  Running
 
 ```bash
-# Install frontend dependencies
 npm install
 
 # Dev server
 npm run tauri dev
 
-# Build for OS
+# Build for YOUR OS
 npm run tauri build
 ```
 
@@ -57,7 +56,8 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Time Tracking (sort of)**
 * **Audio Visualizers**
 * **Bit-Perfect Playback (Expiremental)**
-* **DSP Playback (Experimental)**
+* **Exclusive DSP Playback**
+* **True Exclusive (Tested Only On MacOS)**
 
 ## To-Do
 * **Now Playing Bar**
@@ -82,7 +82,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Library Graph**
 * **Integrity check**
 * **UI**
-* **True Exclusive**
 * **Final Fixes**
 
 ## License

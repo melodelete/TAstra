@@ -87,6 +87,7 @@ const defaultPlaybackState: PlaybackState = {
   track: null,
   deviceId: null,
   sampleRate: 48000,
+  nativeStatus: null,
 };
 
 const defaultEqBands: EqBand[] = Array.from({ length: 20 }, (_, i) => ({

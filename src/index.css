@@ -3486,6 +3486,47 @@
   white-space: nowrap;
 }
 
+.settings-native-status {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.settings-native-status-title {
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.settings-native-status dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.settings-native-status dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+}
+
+.settings-native-status dt {
+  color: var(--text-muted);
+}
+
+.settings-native-status dd {
+  margin: 0;
+  color: var(--text);
+  text-align: right;
+}
+
 .settings-color-input {
   width: 40px;
   height: 28px;

@@ -9,7 +9,7 @@ import {
   startVisualizerFrames,
   subscribeVisualizerFrames,
 } from './useVisualizerFrames';
-import type { TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode } from '@/types/audio';
+import type { NativeOutputStatus, TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode } from '@/types/audio';
 
 // Tauri command types
 interface PlaybackState {
@@ -27,6 +27,7 @@ interface PlaybackState {
   device_id: string | null;
   sample_rate: number;
   track_ended: boolean;
+  native_status: NativeOutputStatus | null;
 }
 
 interface PlaybackEvent {
@@ -84,6 +85,7 @@ export function useAudioEvents() {
             } : null,
             deviceId: state.device_id,
             sampleRate: state.sample_rate,
+            nativeStatus: state.native_status,
           });
         }
 
@@ -109,6 +111,7 @@ export function useAudioEvents() {
               } : null,
               deviceId: s.device_id,
               sampleRate: s.sample_rate,
+              nativeStatus: s.native_status,
             });
           }
         });
@@ -351,6 +354,7 @@ export function useAudioControls() {
         } : null,
         deviceId: state.device_id,
         sampleRate: state.sample_rate,
+        nativeStatus: state.native_status,
       });
     } catch (error) {
       console.error('Failed to load state:', error);

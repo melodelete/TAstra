@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::dsp::VisualizerFrame;
+use crate::audio::output::NativeOutputStatus;
 
 /// Astra-style playback paths supported by this recreation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +119,7 @@ pub struct PlaybackState {
     pub output_mode: PlaybackOutputMode,
     pub bit_perfect_requested: bool,
     pub exclusive_dsp_requested: bool,
+    pub native_status: Option<NativeOutputStatus>,
 }
 
 impl Default for PlaybackState {
@@ -140,6 +142,7 @@ impl Default for PlaybackState {
             output_mode: PlaybackOutputMode::default(),
             bit_perfect_requested: false,
             exclusive_dsp_requested: false,
+            native_status: None,
         }
     }
 }
