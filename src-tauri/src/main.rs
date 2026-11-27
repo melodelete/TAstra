@@ -65,8 +65,8 @@ fn main() {
             commands::library_recent_tracks,
             commands::library_lyrics,
             commands::library_track_art,
-            // System
-            commands::system_stats,
+            // App stats
+            commands::app_stats,
             // Network
             commands::scrobble_submit,
             commands::lan_devices,

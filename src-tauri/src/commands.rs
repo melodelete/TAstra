@@ -1,37 +1,44 @@
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
 use serde::Serialize;
+use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, State};
 
 use crate::library::{LibraryDb, ListeningStats, Playlist, RankedTrack, ScanProgress, Track, TrackPreference};
 use crate::tags::{read_lrc_sidecar, read_tags};
 
-use std::sync::OnceLock;
-
 #[derive(serde::Serialize)]
-pub struct SystemStats {
-    pub memory_used_mb: u64,
-    pub memory_total_mb: u64,
+pub struct AppStats {
+    pub memory_mb: u64,
     pub cpu_percent: f32,
 }
 
-static SYS: OnceLock<Mutex<sysinfo::System>> = OnceLock::new();
+static SYS: OnceLock<Mutex<System>> = OnceLock::new();
 
-fn sys() -> &'static Mutex<sysinfo::System> {
-    SYS.get_or_init(|| Mutex::new(sysinfo::System::new_all()))
+fn sys() -> &'static Mutex<System> {
+    SYS.get_or_init(|| Mutex::new(System::new()))
 }
 
-fn cpu_usage() -> f32 {
-    let mut s = sys().lock().unwrap();
-    s.refresh_cpu_all();
-    let cpus: Vec<f32> = s.cpus().iter().map(|c| c.cpu_usage()).collect();
-    drop(s);
-    if cpus.is_empty() {
-        return 0.0;
+/// TAstra's process plus any child processes it owns (for example WebView helpers).
+fn app_process_ids(system: &System, root_pid: sysinfo::Pid) -> Vec<sysinfo::Pid> {
+    let mut pids = vec![root_pid];
+    loop {
+        let mut found_child = false;
+        for (pid, process) in system.processes() {
+            if pids.contains(pid) {
+                continue;
+            }
+            if process.parent().is_some_and(|parent| pids.contains(&parent)) {
+                pids.push(*pid);
+                found_child = true;
+            }
+        }
+        if !found_child {
+            return pids;
+        }
     }
-    cpus.iter().sum::<f32>() / cpus.len() as f32
 }
 
 pub struct AppState {
@@ -349,20 +356,41 @@ fn art_mime(path: &Path) -> &'static str {
 }
 
 // ---------------------------------------------------------------------------
-// System stats (titlebar HUD)
+// App stats (titlebar HUD)
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn system_stats() -> Result<SystemStats, String> {
+pub fn app_stats() -> Result<AppStats, String> {
+    let root_pid = get_current_pid().map_err(|error| error.to_string())?;
     let mut s = sys().lock().unwrap();
-    s.refresh_memory();
-    let total = s.total_memory() / 1024 / 1024;
-    let used = s.used_memory() / 1024 / 1024;
-    drop(s);
-    Ok(SystemStats {
-        memory_used_mb: used,
-        memory_total_mb: total,
-        cpu_percent: cpu_usage(),
+
+    s.refresh_cpu_all();
+    s.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        ProcessRefreshKind::new().with_cpu().with_memory(),
+    );
+
+    if s.process(root_pid).is_none() {
+        return Err("Could not find the TAstra process".to_string());
+    }
+
+    let pids = app_process_ids(&s, root_pid);
+    let memory_mb = pids
+        .iter()
+        .filter_map(|pid| s.process(*pid))
+        .map(|process| process.memory())
+        .sum::<u64>()
+        / 1024
+        / 1024;
+    let cpu_percent = pids
+        .iter()
+        .filter_map(|pid| s.process(*pid))
+        .map(|process| process.cpu_usage())
+        .sum::<f32>();
+
+    Ok(AppStats {
+        memory_mb,
+        cpu_percent,
     })
 }
 

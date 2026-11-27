@@ -1,4 +1,4 @@
-//! Output sinks for the three Astra playback paths.
+//! Output sinks for the three TAstra playback paths.
 //!
 //! Standard playback keeps CPAL's shared stream. Exclusive and bit-perfect
 //! playback acquire real platform ownership (CoreAudio hog mode, WASAPI
@@ -52,7 +52,7 @@ impl fmt::Display for NativeBackend {
     }
 }
 
-/// Astra-style native status: a request is not the same as a verified result.
+/// TAstra-style native status: a request is not the same as a verified result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NativeOutputStatus {
     pub backend: NativeBackend,

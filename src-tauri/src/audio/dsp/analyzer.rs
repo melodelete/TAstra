@@ -1,4 +1,4 @@
-//! Real-time analyser feeding the Astra-style scopes in the renderer.
+//! Real-time analyser feeding the TAstra-style scopes in the renderer.
 //!
 //! Samples are tapped from the CPAL output callback after volume is applied.
 //! This module owns the analysis state and emits compact frames over the

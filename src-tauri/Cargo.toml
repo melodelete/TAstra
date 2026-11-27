@@ -1,12 +1,12 @@
 [package]
-name = "astra"
+name = "tastra"
 version = "0.1.0"
-description = "Astra — local music library desktop player"
+description = "TAstra — local music library desktop player"
 authors = ["you"]
 edition = "2024"
 
 [lib]
-name = "astra_lib"
+name = "tastra_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -58,7 +58,7 @@ reqwest = { version = "0.12", features = ["json"], optional = true }
 mdns = { version = "3", optional = true }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-# System stats (memory / CPU for the titlebar HUD)
+# App stats (TAstra process memory / CPU for the titlebar HUD)
 sysinfo = "0.31"
 
 # Native exclusive output backends. CPAL remains the shared/Standard sink.

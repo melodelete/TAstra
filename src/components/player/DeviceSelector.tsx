@@ -327,7 +327,7 @@ export function DeviceSettingsPage() {
             Device Capabilities
           </h3>
           <p className="text-muted-foreground mb-4">
-            Astra reports the sample rates and channel count supported by the selected device.
+            TAstra reports the sample rates and channel count supported by the selected device.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

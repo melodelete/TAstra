@@ -50,9 +50,8 @@ export type RecentTrack = {
   listened_seconds: number;
   last_played: string;
 };
-export type SystemStats = {
-  memory_used_mb: number;
-  memory_total_mb: number;
+export type AppStats = {
+  memory_mb: number;
   cpu_percent: number;
 };
 
@@ -113,10 +112,10 @@ export const libraryTrackArt = (path: string) =>
   invoke<{ mime: string; data_url: string } | null>("library_track_art", { path });
 
 // ---------------------------------------------------------------------------
-// System
+// App stats
 // ---------------------------------------------------------------------------
 
-export const systemStats = () => invoke<SystemStats>("system_stats", {});
+export const appStats = () => invoke<AppStats>("app_stats", {});
 
 // ---------------------------------------------------------------------------
 // Events

@@ -251,7 +251,7 @@ impl HogGuard {
         )?;
         if owner != self.pid {
             bail!(
-                "CoreAudio hog mode is owned by pid {} instead of Astra ({})",
+                "CoreAudio hog mode is owned by pid {} instead of TAstra ({})",
                 owner,
                 self.pid
             );

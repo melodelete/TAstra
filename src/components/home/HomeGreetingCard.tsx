@@ -83,7 +83,7 @@ const PLAYFUL_GREETINGS: GreetingCopy[] = [
   { id: 'playful-quote', primary: 'To know your enemy is to listen to their bad music', subline: '- Sun Tzu, The Art of War ...maybe (idk tho)' },
   { id: 'playful-test', primary: 'test1_funny_dialogue', subline: 'i ran out of ideas please laugh' },
   { id: 'playful-hey', primary: 'hey...', subline: 'does anyone even read these?' },
-  { id: 'playful-ranked', primary: 'New feature:', subline: 'Astra ranked' },
+  { id: 'playful-ranked', primary: 'New feature:', subline: 'TAstra ranked' },
   { id: 'playful-mistake', primary: 'Here is the AUX', subline: 'DO NOT MESS THIS UP' },
   { id: 'playful-claude', primary: 'Claude Flibbergibbeted this', subline: "If anything's broken, blame Claude" },
   { id: 'playful-cable', primary: 'Now featuring interdimensional cable', subline: 'This plumbus thing is really cool' },
@@ -134,7 +134,7 @@ const TIME_AWARE_GREETINGS: Array<{ startMinute: number; endMinute: number; mess
   ] },
   { startMinute: 1380, endMinute: 1440, messages: [
     { id: 'late-same', primary: 'Late night?', subline: 'Same.' },
-    { id: 'late-still-up', primary: 'Still up?', subline: 'Astra never sleeps either.' }
+    { id: 'late-still-up', primary: 'Still up?', subline: 'TAstra never sleeps either.' }
   ] }
 ];
 

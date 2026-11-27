@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::dsp::VisualizerFrame;
 use crate::audio::output::NativeOutputStatus;
 
-/// Astra-style playback paths supported by this recreation.
+/// TAstra-style playback paths supported by this recreation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaybackOutputMode {

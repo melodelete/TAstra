@@ -1,4 +1,4 @@
-//! Audio analysis for the Astra-style visualizer rack.
+//! Audio analysis for the TAstra-style visualizer rack.
 
 pub mod analyzer;
 pub mod eq;

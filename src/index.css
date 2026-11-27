@@ -86,10 +86,12 @@
   .window-lights i:first-child { background: #ff5f56; border-color: #ff5f56; box-shadow: 0 0 0 1px rgba(255,95,86,0.35); }
   .window-lights i:nth-child(2) { background: #ffbd2e; border-color: #ffbd2e; box-shadow: 0 0 0 1px rgba(255,189,46,0.35); }
   .window-lights i:nth-child(3) { background: #27c93f; border-color: #27c93f; box-shadow: 0 0 0 1px rgba(39,201,63,0.35); }
+  /* macOS draws the real traffic lights over the custom title bar. Keep the
+     placeholder layout so the brand does not sit under them. */
+  .app-shell.is-mac .window-lights i { opacity: 0; }
   .titlebar-brand { display: inline-flex; align-items: center; gap: 7px; color: #b8bdc2; font-size: 11px; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; }
   .titlebar-brand svg { color: var(--accent); }
   .titlebar-version { color: #82878e; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: 2px; }
-  .titlebar-separator { color: #44484d; margin: 0 3px; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
   .titlebar-stats { display: flex; align-items: center; gap: 10px; margin-left: auto; padding: 2px 9px; border: 1px solid #1f2428; border-radius: 6px; background: #0b0d0f; color: #737a82; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.05em; white-space: nowrap; }
   .titlebar-stat-label { color: #5e6267; }
   .titlebar-stat-value { color: #b8bdc2; }

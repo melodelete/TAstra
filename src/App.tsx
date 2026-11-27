@@ -8,7 +8,7 @@ import {
   Settings as SettingsIconComponent
 } from "lucide-react";
 import { useStore } from "./store";
-import { onScanProgress, systemStats } from "./lib/api";
+import { appStats, onScanProgress } from "./lib/api";
 import { Library } from "./pages/Library";
 import { Settings } from "./pages/Settings";
 import { Home } from "./pages/Home";
@@ -22,6 +22,9 @@ import { useVisualizerStore } from "./stores/visualizerStore";
 import { useAudioStore } from "./stores/useAudioStore";
 import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
 import type { NativeDspSettings } from "./types/audio";
+
+const IS_MAC =
+  typeof navigator !== "undefined" && /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
 
 export default function App() {
   const setScanProgress = useStore((s) => s.setScanProgress);
@@ -115,12 +118,12 @@ export default function App() {
   return (
     <BrowserRouter>
       <div
-        className={`app-shell${editing ? " is-analyzer-editing" : ""}`}
+        className={`app-shell${editing ? " is-analyzer-editing" : ""}${IS_MAC ? " is-mac" : ""}`}
         style={{ "--analyzer-height": `${rackHeight}px` } as CSSProperties}
       >
         <header className="app-titlebar" data-tauri-drag-region>
           <div className="window-lights" aria-hidden="true"><i /><i /><i /></div>
-          <Link to="/" className="titlebar-brand"><AudioLines size={12} /> ASTRA<span className="titlebar-version"> v0.8.0-beta</span><span className="titlebar-separator">·</span><span className="titlebar-version">947ec5b</span></Link>
+          <Link to="/" className="titlebar-brand"><AudioLines size={12} /> TAstra<span className="titlebar-version"> v0.1.0-beta</span></Link>
           <TitlebarStats />
         </header>
 
@@ -207,17 +210,11 @@ export default function App() {
 
 function TitlebarStats() {
   const [fps, setFps] = useState(0);
-  const [mem, setMem] = useState<{ used: number; total: number } | null>(null);
+  const [memMb, setMemMb] = useState<number | null>(null);
   const [cpu, setCpu] = useState(0);
 
-  // FPS tied to the monitor's native refresh rate when the browser reports it,
-  // falling back to a live requestAnimationFrame measurement otherwise.
+  // Live requestAnimationFrame measurement, not the monitor's refresh rate.
   useEffect(() => {
-    const refreshRate = (screen as any).refreshRate;
-    if (refreshRate && refreshRate > 0) {
-      setFps(refreshRate);
-      return;
-    }
     let raf: number;
     let frames = 0;
     let last = performance.now();
@@ -235,15 +232,15 @@ function TitlebarStats() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Memory + CPU polled from the Rust backend.
+  // TAstra process + child process memory and CPU, polled from the Rust backend.
   useEffect(() => {
     let cancelled = false;
     const loop = async () => {
       if (cancelled) return;
       try {
-        const s = await systemStats();
-        setMem({ used: s.memory_used_mb, total: s.memory_total_mb });
-        setCpu(Math.round(s.cpu_percent));
+        const stats = await appStats();
+        setMemMb(stats.memory_mb);
+        setCpu(Math.round(stats.cpu_percent));
       } catch {
         // backend unavailable; leave previous values
       }
@@ -253,15 +250,15 @@ function TitlebarStats() {
     return () => { cancelled = true; };
   }, []);
 
-  if (!mem) return null;
+  if (memMb === null) return null;
   return (
-    <div className="titlebar-stats">
+    <div className="titlebar-stats" title="TAstra process CPU and memory usage">
       <span className="titlebar-stat-label">FPS</span>
       <span className="titlebar-stat-value">{fps}</span>
       <span className="titlebar-stat-label">CPU</span>
       <span className="titlebar-stat-value">{cpu}%</span>
       <span className="titlebar-stat-label">MEM</span>
-      <span className="titlebar-stat-value">{mem.used}/{mem.total}MB</span>
+      <span className="titlebar-stat-value">{memMb}MB</span>
     </div>
   );
 }

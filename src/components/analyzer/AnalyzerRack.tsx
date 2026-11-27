@@ -121,7 +121,7 @@ async function openPopout(scope: ScopeKind) {
     const size = POPOUT_SIZES[scope];
     new WebviewWindow(label, {
       url: `?scope=${scope}`,
-      title: `Astra · ${SCOPE_LABELS[scope]}`,
+      title: `TAstra · ${SCOPE_LABELS[scope]}`,
       width: size.width,
       height: size.height,
       minWidth: 300,

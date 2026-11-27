@@ -188,7 +188,7 @@ impl NativeDspProcessor {
     }
 }
 
-/// Soft-knee ceiling approximating Astra's native safety limiter.
+/// Soft-knee ceiling approximating TAstra's native safety limiter.
 fn soft_limit(value: f32) -> f32 {
     let ceiling = 0.891; // -1 dBFS
     let magnitude = value.abs();
@@ -363,7 +363,7 @@ impl AudioDecoder {
             return Ok(());
         }
 
-        // Astra stops playback when the output path changes.
+        // TAstra stops playback when the output path changes.
         if *self.playing.lock().unwrap() {
             self.pause()?;
         }
@@ -553,7 +553,7 @@ impl AudioDecoder {
         );
 
         // Bit-perfect path: the output stream must match the source exactly.
-        // Fail closed (like Astra) instead of silently resampling or changing format.
+        // Fail closed (like TAstra) instead of silently resampling or changing format.
         if self.output_mode == PlaybackOutputMode::BitPerfect {
             let device_id = self.current_device_id.clone();
             self.init_output_device_with_format(
