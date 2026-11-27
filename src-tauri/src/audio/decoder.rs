@@ -9,8 +9,8 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
 use symphonia::core::audio::{Audio, GenericAudioBufferRef};
-use symphonia::core::codecs::audio::AudioDecoderOptions;
-use symphonia::core::formats::{FormatOptions, FormatReader, probe::Hint};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoderOptions};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track, probe::Hint};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::default::{get_codecs, get_probe};
@@ -35,6 +35,25 @@ macro_rules! debug_log {
         #[cfg(debug_assertions)]
         eprintln!($($arg)*);
     };
+}
+
+/// Read the container's advertised duration instead of decoding the whole
+/// track. Decoding every packet just to measure duration blocks the command
+/// thread for seconds on long files and starves the output visualizer tap.
+fn track_duration_seconds(track: &Track, params: &AudioCodecParameters) -> f64 {
+    if let (Some(time_base), Some(duration)) = (track.time_base, track.duration) {
+        if let Some(time) = time_base.calc_duration(duration) {
+            let seconds = time.as_secs_f64();
+            if seconds.is_finite() && seconds > 0.0 {
+                return seconds;
+            }
+        }
+    }
+
+    match (track.num_frames, params.sample_rate) {
+        (Some(frames), Some(rate)) if rate > 0 => frames as f64 / rate as f64,
+        _ => 0.0,
+    }
 }
 
 /// Decoder thread handle for communication
@@ -518,51 +537,20 @@ impl AudioDecoder {
         let mut decoder = (decoder_reg.factory)(params, &AudioDecoderOptions::default())
             .context("Failed to create decoder")?;
 
-        // Calculate duration by decoding all packets
-        eprintln!("[DECODER] Starting duration calculation...");
-        let mut total_frames: u64 = 0;
-        loop {
-            match format.next_packet() {
-                Ok(Some(pkt)) if pkt.track_id == track_id => {
-                    if let Ok(decoded) = decoder.decode(&pkt) {
-                        total_frames += decoded.frames() as u64;
-                    }
-                }
-                Ok(Some(_)) => continue,
-                Ok(None) => break,
-                Err(_) => break,
-            }
-        }
-
-        let duration_sec = if in_rate > 0 && in_channels > 0 {
-            total_frames as f64 / in_rate as f64 / in_channels as f64
+        // Use the duration advertised by the container. The old approach decoded
+        // the entire file before playback, which stalled track switches and
+        // starved the visualizer tap while the command thread was blocked.
+        let duration_sec = track_duration_seconds(&format.tracks()[0], params);
+        let total_frames = if in_rate > 0 {
+            (duration_sec * in_rate as f64).round() as u64
         } else {
-            0.0
+            0
         };
-        eprintln!("[DECODER] Duration calculation done: {} frames = {:.2}s", total_frames, duration_sec);
-
-        // Re-open file for actual playback (the first format reader was consumed during duration calculation)
-        // FormatReader::reset() is not object-safe, so we re-open the file
-        eprintln!("[DECODER] Re-opening file for playback...");
-        let file = File::open(&path)
-            .with_context(|| format!("Failed to re-open audio file for playback: {}", path))?;
-        let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
-        let probed = get_probe()
-            .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
-            .context("Failed to probe audio format (re-open for playback)")?;
-        format = probed;
-
-        // Re-create decoder for the new format reader
-        let params = format.tracks()[0]
-            .codec_params
-            .as_ref()
-            .and_then(|c| c.audio())
-            .ok_or_else(|| anyhow!("No audio codec parameters after re-open"))?;
-        let decoder_reg = get_codecs().get_audio_decoder(params.codec)
-            .ok_or_else(|| anyhow!("No decoder for codec after re-open: {}", codec_name))?;
-        decoder = (decoder_reg.factory)(params, &AudioDecoderOptions::default())
-            .context("Failed to create decoder after re-open")?;
-        eprintln!("[DECODER] Decoder recreated for playback, resample_ratio={}, resampler={:?}", self.resample_ratio, self.resampler.is_some());
+        debug_log!(
+            "[DECODER] Container duration: {:.2}s ({} frames)",
+            duration_sec,
+            total_frames
+        );
 
         // Bit-perfect path: the output stream must match the source exactly.
         // Fail closed (like Astra) instead of silently resampling or changing format.
@@ -1155,10 +1143,21 @@ impl AudioDecoder {
                 // Emit position update periodically
                 let pos_frames = *position_frames.lock().unwrap();
                 if pos_frames % (in_rate as u64) == 0 {
-                    let pos_sec = pos_frames as f64 / in_rate as f64 / channels_decoded as f64;
+                    let pos_sec = pos_frames as f64 / in_rate as f64;
                     shared_state.update_state(|state| {
                         state.position_sec = pos_sec;
                     });
+                }
+            }
+
+            // A stale decoder thread must not publish track-ended state. When a
+            // user switches songs, the old thread stops on the generation
+            // mismatch and the new track owns playback state from then on.
+            {
+                let current_gen = *track_generation.lock().unwrap();
+                if my_generation != current_gen {
+                    eprintln!("[DECODER-THREAD] Stale generation {} finished; current is {}. Keeping new track state.", my_generation, current_gen);
+                    return;
                 }
             }
 
@@ -1194,7 +1193,7 @@ impl AudioDecoder {
     fn seek_internal(&mut self, pos: f64, format: &mut dyn FormatReader, track_id: u32, decoder: &mut Box<dyn symphonia::core::codecs::audio::AudioDecoder>) -> Result<()> {
         // Symphonia doesn't have easy seeking, so we decode from start
         // For production, implement proper seeking with index
-        let target_frames = (pos * self.current_sample_rate as f64 * self.current_channels as f64) as u64;
+        let target_frames = (pos * self.current_sample_rate as f64) as u64;
         let mut decoded_frames: u64 = 0;
 
         while decoded_frames < target_frames {
