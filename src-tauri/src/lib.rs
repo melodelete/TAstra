@@ -78,6 +78,7 @@ pub fn run() {
             audio::engine::audio_get_output_devices,
             audio::engine::audio_set_output_device,
             audio::engine::audio_set_playback_output_mode,
+            audio::engine::audio_set_native_dsp_settings,
             audio::engine::audio_get_state,
             audio::engine::audio_set_visualizer_settings,
             audio::engine::audio_get_visualizer_settings,

@@ -19,7 +19,9 @@ import { ScopePopout } from "./components/analyzer/ScopePopout";
 import { useAudioEvents } from "./hooks/useAudioEvents";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
 import { useVisualizerStore } from "./stores/visualizerStore";
+import { useAudioStore } from "./stores/useAudioStore";
 import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
+import type { NativeDspSettings } from "./types/audio";
 
 export default function App() {
   const setScanProgress = useStore((s) => s.setScanProgress);
@@ -31,6 +33,12 @@ export default function App() {
   const spectrumSettings = useVisualizerStore((state) => state.settingsByScope.spectrum);
   const setMasterEnabled = useVisualizerStore((state) => state.setMasterEnabled);
   const toggleEditing = useVisualizerStore((state) => state.toggleEditing);
+
+  const outputMode = useAudioStore((state) => state.outputMode);
+  const eqBands = useAudioStore((state) => state.bands);
+  const eqEnabled = useAudioStore((state) => state.enabled);
+  const dspLimiterEnabled = useAudioStore((state) => state.dspLimiterEnabled);
+  const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
 
   useAudioEvents();
   useVisualizerFrames();
@@ -50,6 +58,31 @@ export default function App() {
       },
     }).catch((error: unknown) => console.error("Could not configure analyser", error));
   }, [masterEnabled, spectrumSettings.fftSize, spectrumSettings.smoothing]);
+
+  useEffect(() => {
+    if (outputMode !== "exclusive" || !("__TAURI_INTERNALS__" in window)) return;
+    const settings: NativeDspSettings = {
+      eq_enabled: eqEnabled,
+      preamp_db: dspPreampDb,
+      limiter_enabled: dspLimiterEnabled,
+      bands: eqBands.map((band) => ({
+        index: band.index,
+        enabled: band.enabled,
+        filter_type:
+          band.filterType === "lowShelf"
+            ? "lowshelf"
+            : band.filterType === "highShelf"
+              ? "highshelf"
+              : "peaking",
+        frequency: band.frequency,
+        gain_db: band.gainDb,
+        q: band.q,
+      })),
+    };
+    void invoke("audio_set_native_dsp_settings", { settings }).catch((error: unknown) =>
+      console.error("Could not configure native DSP", error),
+    );
+  }, [dspLimiterEnabled, dspPreampDb, eqBands, eqEnabled, outputMode]);
 
   useEffect(() => {
     let cancelled = false;

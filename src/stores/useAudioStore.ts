@@ -1,7 +1,12 @@
 // Audio store - stub (audio engine removed)
 import { create } from 'zustand';
 import type { AudioDevice, TrackInfo, PlaybackState, EqBand, FilterType, TelemetryPayload, AutoEqProfile, PlaybackOutputMode } from '@/types/audio';
-import { PLAYBACK_OUTPUT_MODE_STORAGE_KEY, normalizePlaybackOutputMode } from '@/types/audio';
+import {
+  EXCLUSIVE_LIMITER_STORAGE_KEY,
+  EXCLUSIVE_PREAMP_STORAGE_KEY,
+  PLAYBACK_OUTPUT_MODE_STORAGE_KEY,
+  normalizePlaybackOutputMode,
+} from '@/types/audio';
 
 interface PlaybackSlice {
   state: PlaybackState;
@@ -50,13 +55,28 @@ interface TelemetrySlice {
 interface PlaybackModeSlice {
   outputMode: PlaybackOutputMode;
   outputModeStatus: string | null;
+  dspLimiterEnabled: boolean;
+  dspPreampDb: number;
   setOutputMode: (mode: PlaybackOutputMode) => void;
   setOutputModeStatus: (status: string | null) => void;
+  setDspLimiterEnabled: (enabled: boolean) => void;
+  setDspPreampDb: (db: number) => void;
 }
 
 function loadOutputMode(): PlaybackOutputMode {
   if (typeof localStorage === 'undefined') return 'standard';
   return normalizePlaybackOutputMode(localStorage.getItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY));
+}
+
+function loadDspLimiterEnabled(): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  return localStorage.getItem(EXCLUSIVE_LIMITER_STORAGE_KEY) !== 'false';
+}
+
+function loadDspPreampDb(): number {
+  if (typeof localStorage === 'undefined') return 0;
+  const value = Number(localStorage.getItem(EXCLUSIVE_PREAMP_STORAGE_KEY));
+  return Number.isFinite(value) ? Math.max(-12, Math.min(12, value)) : 0;
 }
 
 const defaultPlaybackState: PlaybackState = {
@@ -171,6 +191,8 @@ const createTelemetrySlice = (set: any) => ({
 const createPlaybackModeSlice = (set: any) => ({
   outputMode: loadOutputMode(),
   outputModeStatus: null as string | null,
+  dspLimiterEnabled: loadDspLimiterEnabled(),
+  dspPreampDb: loadDspPreampDb(),
   setOutputMode: (mode: PlaybackOutputMode) => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY, mode);
@@ -178,6 +200,19 @@ const createPlaybackModeSlice = (set: any) => ({
     set({ outputMode: mode });
   },
   setOutputModeStatus: (status: string | null) => set({ outputModeStatus: status }),
+  setDspLimiterEnabled: (enabled: boolean) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(EXCLUSIVE_LIMITER_STORAGE_KEY, String(enabled));
+    }
+    set({ dspLimiterEnabled: enabled });
+  },
+  setDspPreampDb: (db: number) => {
+    const clamped = Math.max(-12, Math.min(12, db));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(EXCLUSIVE_PREAMP_STORAGE_KEY, String(clamped));
+    }
+    set({ dspPreampDb: clamped });
+  },
 });
 
 export const useAudioStore = create<

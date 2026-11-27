@@ -31,6 +31,10 @@ interface SettingsSectionProps {
 function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionId }) {
   const outputMode = useAudioStore((state) => state.outputMode);
   const outputModeStatus = useAudioStore((state) => state.outputModeStatus);
+  const dspLimiterEnabled = useAudioStore((state) => state.dspLimiterEnabled);
+  const setDspLimiterEnabled = useAudioStore((state) => state.setDspLimiterEnabled);
+  const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
+  const setDspPreampDb = useAudioStore((state) => state.setDspPreampDb);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
 
@@ -70,7 +74,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             <p className="settings-mode-note">
               {outputMode === "standard"
                 ? "Standard uses the shared system audio path with app volume and DSP."
-                : "Bit-perfect requests unmodified PCM at the source format. App volume and resampling are bypassed."}
+                : outputMode === "exclusive"
+                  ? "Exclusive DSP applies volume, EQ, preamp, and the safety limiter in Rust before output."
+                  : "Bit-perfect requests unmodified PCM at the source format. App volume and resampling are bypassed."}
             </p>
           </div>
           <div className="settings-field-control">
@@ -81,6 +87,7 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               aria-label="Playback Path"
             >
               <option value="standard">Standard</option>
+              <option value="exclusive">Exclusive • DSP</option>
               <option value="bitperfect">Bit-Perfect (Exclusive)</option>
             </select>
             {outputMode === "bitperfect" && (
@@ -88,12 +95,50 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             )}
           </div>
         </div>
-        <p className="settings-mode-note">
-          Bit-perfect opens the device only when it accepts the source rate/channel layout and a wire format that
-          can carry the source exactly. F32 is accepted for 16/24-bit sources; wider integer sources fail closed.
-          It never silently resamples or falls back. This recreation still converts decoded samples through the
-          shared output path, so it never claims verified bit-perfect delivery or exclusive hardware ownership.
-        </p>
+        {outputMode === "exclusive" && (
+          <>
+            <div className="settings-field">
+              <span>
+                <div className="settings-field-label">Safety Limiter</div>
+                <p className="settings-mode-note">Ceiling at -1 dBFS after EQ and preamp.</p>
+              </span>
+              <input
+                type="checkbox"
+                checked={dspLimiterEnabled}
+                onChange={(event) => setDspLimiterEnabled(event.target.checked)}
+                aria-label="Safety Limiter"
+              />
+            </div>
+            <label className="settings-field">
+              <span>
+                <div className="settings-field-label">Preamp</div>
+                <p className="settings-mode-note">{dspPreampDb > 0 ? "+" : ""}{dspPreampDb.toFixed(1)} dB</p>
+              </span>
+              <input
+                type="range"
+                min={-12}
+                max={12}
+                step={0.5}
+                value={dspPreampDb}
+                onChange={(event) => setDspPreampDb(Number(event.target.value))}
+                aria-label="Preamp"
+              />
+            </label>
+            <p className="settings-mode-note">
+              EQ bands come from the EQ panel in the player. Processing runs natively in Rust before the samples
+              reach the output device. ReplayGain normalization and true exclusive device ownership are not
+              implemented, so this path does not claim exclusive hardware ownership.
+            </p>
+          </>
+        )}
+        {outputMode === "bitperfect" && (
+          <p className="settings-mode-note">
+            Bit-perfect opens the device only when it accepts the source rate/channel layout and a wire format that
+            can carry the source exactly. F32 is accepted for 16/24-bit sources; wider integer sources fail closed.
+            It never silently resamples or falls back. This recreation still converts decoded samples through the
+            shared output path, so it never claims verified bit-perfect delivery or exclusive hardware ownership.
+          </p>
+        )}
         {outputModeStatus && (
           <p className="settings-message error" role="alert">{outputModeStatus}</p>
         )}

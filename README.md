@@ -57,6 +57,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Time Tracking (sort of)**
 * **Audio Visualizers**
 * **Bit-Perfect Playback (Expiremental)**
+* **DSP Playback (Experimental)**
 
 ## To-Do
 * **Now Playing Bar**
@@ -70,7 +71,19 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Media Server Support**
 * **Phone Controller**
 * **Lyrics**
-* **DSP Playback**
+* **Stereo Upmix**
+* **Multichannel**
+* **Appearence**
+* **Normalization**
+* **Ratings**
+* **Crossfade**
+* **Sleep Timer**
+* **Keybings (Global)**
+* **Library Graph**
+* **Integrity check**
+* **UI**
+* **True Exclusive**
+* **Final Fixes**
 
 ## License
 This project is licensed under the GNU General Public License v3.0. See LICENSE for the full text.

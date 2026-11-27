@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, State, async_runtime};
 use crate::audio::decoder::DecoderThread;
 use crate::audio::dsp::VisualizerSettings;
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackEvent, PlaybackOutputMode,
-    PlaybackState, SharedAudioState,
+    AudioEngineConfig, DecoderCommand, NativeDspSettings, OutputDevice, PlaybackEvent,
+    PlaybackOutputMode, PlaybackState, SharedAudioState,
 };
 
 /// Audio engine managed by Tauri state
@@ -116,6 +116,15 @@ impl AudioEngine {
         reply_rx
             .await
             .map_err(|_| "Audio decoder stopped before the playback path could change".to_string())?
+    }
+
+    pub async fn set_native_dsp_settings(&self, settings: NativeDspSettings) -> Result<(), String> {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        self.send_command(DecoderCommand::SetNativeDspSettings(settings, reply_tx))
+            .map_err(|e| e.to_string())?;
+        reply_rx
+            .await
+            .map_err(|_| "Audio decoder stopped before native DSP could be configured".to_string())?
     }
 
     pub fn set_visualizer_enabled(&self, enabled: bool) -> Result<(), String> {
@@ -259,6 +268,15 @@ pub async fn audio_set_playback_output_mode(
     mode: PlaybackOutputMode,
 ) -> Result<(), String> {
     engine.set_playback_output_mode(mode).await
+}
+
+/// Tauri command: Configure the processed native DSP path.
+#[tauri::command]
+pub async fn audio_set_native_dsp_settings(
+    engine: State<'_, AudioEngine>,
+    settings: NativeDspSettings,
+) -> Result<(), String> {
+    engine.set_native_dsp_settings(settings).await
 }
 
 /// Tauri command: Get current playback state

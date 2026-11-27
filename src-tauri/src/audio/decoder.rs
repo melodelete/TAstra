@@ -15,9 +15,11 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::default::{get_codecs, get_probe};
 
+use crate::audio::dsp::eq::BiquadFilter;
 use crate::audio::dsp::VisualizerEngine;
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, OutputDevice, PlaybackOutputMode, SharedAudioState,
+    AudioEngineConfig, DecoderCommand, EqFilterType, NativeDspSettings, OutputDevice,
+    PlaybackOutputMode, SharedAudioState,
 };
 
 /// Shared volume control for real-time updates from UI
@@ -75,6 +77,112 @@ impl DecoderThread {
 /// Audio sample buffer for inter-thread communication
 type AudioChunk = Vec<f32>;
 
+/// A small native DSP chain used by the Exclusive • DSP playback path.
+/// It runs on decoded PCM before the samples are handed to the device.
+struct NativeDspProcessor {
+    settings: NativeDspSettings,
+    filters: Vec<Vec<BiquadFilter>>,
+    built_rate: u32,
+    built_channels: u16,
+    dirty: bool,
+}
+
+impl NativeDspProcessor {
+    fn new() -> Self {
+        Self {
+            settings: NativeDspSettings::default(),
+            filters: Vec::new(),
+            built_rate: 0,
+            built_channels: 0,
+            dirty: true,
+        }
+    }
+
+    fn set_settings(&mut self, settings: NativeDspSettings) {
+        self.settings = settings;
+        self.dirty = true;
+    }
+
+    fn ensure_filters(&mut self, sample_rate: u32, channels: usize) {
+        if !self.dirty
+            && self.built_rate == sample_rate
+            && self.built_channels == channels as u16
+        {
+            return;
+        }
+
+        let rate = sample_rate.max(1) as f32;
+        self.filters = (0..channels)
+            .map(|_| {
+                self.settings
+                    .bands
+                    .iter()
+                    .filter(|band| band.enabled)
+                    .map(|band| {
+                        let mut filter = BiquadFilter::new();
+                        match band.filter_type {
+                            EqFilterType::Peaking => {
+                                filter.set_peaking(band.frequency, rate, band.gain_db, band.q)
+                            }
+                            EqFilterType::LowShelf => {
+                                filter.set_low_shelf(band.frequency, rate, band.gain_db, band.q)
+                            }
+                            EqFilterType::HighShelf => {
+                                filter.set_high_shelf(band.frequency, rate, band.gain_db, band.q)
+                            }
+                        }
+                        filter
+                    })
+                    .collect()
+            })
+            .collect();
+        self.built_rate = sample_rate;
+        self.built_channels = channels as u16;
+        self.dirty = false;
+    }
+
+    fn process(&mut self, chunk: &mut [f32], channels: usize, sample_rate: u32, volume: f32) {
+        if chunk.is_empty() || channels == 0 {
+            return;
+        }
+
+        self.ensure_filters(sample_rate, channels);
+        let preamp_gain = 10.0_f32.powf(self.settings.preamp_db.clamp(-24.0, 24.0) / 20.0);
+        let gain = volume.clamp(0.0, 1.0) * preamp_gain;
+        let eq_enabled = self.settings.eq_enabled;
+        let limiter_enabled = self.settings.limiter_enabled;
+
+        for frame in chunk.chunks_exact_mut(channels) {
+            for (channel, sample) in frame.iter_mut().enumerate() {
+                let mut value = *sample * gain;
+                if eq_enabled {
+                    if let Some(filters) = self.filters.get_mut(channel) {
+                        for filter in filters.iter_mut() {
+                            value = filter.process(value);
+                        }
+                    }
+                }
+                if limiter_enabled {
+                    value = soft_limit(value);
+                }
+                *sample = value.clamp(-1.0, 1.0);
+            }
+        }
+    }
+}
+
+/// Soft-knee ceiling approximating Astra's native safety limiter.
+fn soft_limit(value: f32) -> f32 {
+    let ceiling = 0.891; // -1 dBFS
+    let magnitude = value.abs();
+    if magnitude <= ceiling {
+        return value;
+    }
+    let excess = ((magnitude - ceiling) / (1.0 - ceiling)).min(4.0);
+    let limited = ceiling + (1.0 - ceiling) * excess.tanh();
+    if value.is_sign_negative() { -limited } else { limited }
+}
+
 /// Main audio decoder running on a dedicated thread
 struct AudioDecoder {
     config: AudioEngineConfig,
@@ -115,6 +223,9 @@ struct AudioDecoder {
 
     // Playback path selected in Settings > Audio Output
     output_mode: PlaybackOutputMode,
+
+    // Native DSP chain used only by Exclusive • DSP
+    dsp_processor: Arc<Mutex<NativeDspProcessor>>,
 }
 
 impl AudioDecoder {
@@ -148,6 +259,7 @@ impl AudioDecoder {
             resampler: None,
             resample_ratio: 1.0,
             output_mode: PlaybackOutputMode::default(),
+            dsp_processor: Arc::new(Mutex::new(NativeDspProcessor::new())),
         }
     }
 
@@ -211,6 +323,14 @@ impl AudioDecoder {
                 let result = self.set_output_mode(mode).map_err(|error| error.to_string());
                 let _ = reply.send(result);
             }
+            DecoderCommand::SetNativeDspSettings(settings, reply) => {
+                let result = {
+                    let mut processor = self.dsp_processor.lock().unwrap();
+                    processor.set_settings(settings);
+                    Ok::<(), String>(())
+                };
+                let _ = reply.send(result);
+            }
         }
         Ok(())
     }
@@ -230,6 +350,7 @@ impl AudioDecoder {
         self.shared_state.update_state(|state| {
             state.output_mode = mode;
             state.bit_perfect_requested = mode == PlaybackOutputMode::BitPerfect;
+            state.exclusive_dsp_requested = mode == PlaybackOutputMode::Exclusive;
         });
 
         // Re-open the stream for the loaded track so DSP bypass takes effect immediately.
@@ -250,6 +371,7 @@ impl AudioDecoder {
                 self.shared_state.update_state(|state| {
                     state.output_mode = previous_mode;
                     state.bit_perfect_requested = previous_mode == PlaybackOutputMode::BitPerfect;
+                    state.exclusive_dsp_requested = previous_mode == PlaybackOutputMode::Exclusive;
                 });
                 return Err(error);
             }
@@ -372,7 +494,7 @@ impl AudioDecoder {
         let stream_config: cpal::StreamConfig = supported_config.into();
         debug_log!("[AUDIO] Building stream with config: {:?}", stream_config);
 
-        let bypass_volume = self.output_mode == PlaybackOutputMode::BitPerfect;
+        let bypass_volume = self.output_mode != PlaybackOutputMode::Standard;
         let stream = match sample_format {
             cpal::SampleFormat::F32 => self.build_stream::<f32>(&device, &stream_config, channels, bypass_volume),
             cpal::SampleFormat::I16 => self.build_stream::<i16>(&device, &stream_config, channels, bypass_volume),
@@ -604,6 +726,11 @@ impl AudioDecoder {
                     self.config.channels
                 ));
             }
+        } else if self.output_mode == PlaybackOutputMode::Exclusive {
+            // Ensure the stream was built with DSP volume bypass even if the mode
+            // was changed before any track was loaded.
+            let device_id = self.current_device_id.clone();
+            self.init_output_device(device_id)?;
         }
 
         // Setup resampler if needed
@@ -651,6 +778,9 @@ impl AudioDecoder {
             *gen_lock
         };
         let track_generation = self.track_generation.clone();
+        let dsp_processor = self.dsp_processor.clone();
+        let dsp_volume = self.volume.clone();
+        let native_dsp = self.output_mode == PlaybackOutputMode::Exclusive;
 
         // Apply start position if provided
         if let Some(pos) = start_pos {
@@ -1025,7 +1155,14 @@ impl AudioDecoder {
 
                         // Use frames_out for send_len
                         let send_len = frames_out * out_channels;
-                        let chunk = output_buffer[..send_len].to_vec();
+                        let mut chunk = output_buffer[..send_len].to_vec();
+                        if native_dsp {
+                            let volume = *dsp_volume.lock().unwrap();
+                            dsp_processor
+                                .lock()
+                                .unwrap()
+                                .process(&mut chunk, out_channels, out_rate, volume);
+                        }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
                             let max_sample = chunk.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()));
@@ -1064,7 +1201,14 @@ impl AudioDecoder {
 
                         // Push to audio channel (blocking - paces decoder to output rate)
                         let send_len = chunk_frames * out_channels;
-                        let chunk = output_buffer[..send_len].to_vec();
+                        let mut chunk = output_buffer[..send_len].to_vec();
+                        if native_dsp {
+                            let volume = *dsp_volume.lock().unwrap();
+                            dsp_processor
+                                .lock()
+                                .unwrap()
+                                .process(&mut chunk, out_channels, out_rate, volume);
+                        }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
                             let max_sample = chunk.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()));
@@ -1109,7 +1253,14 @@ impl AudioDecoder {
 
                         // Push to audio channel (blocking - paces decoder to output rate)
                         let send_len = chunk_frames * out_channels;
-                        let chunk = output_buffer[..send_len].to_vec();
+                        let mut chunk = output_buffer[..send_len].to_vec();
+                        if native_dsp {
+                            let volume = *dsp_volume.lock().unwrap();
+                            dsp_processor
+                                .lock()
+                                .unwrap()
+                                .process(&mut chunk, out_channels, out_rate, volume);
+                        }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
                             let max_sample = chunk.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()));

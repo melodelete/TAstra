@@ -1,11 +1,29 @@
 // Audio types - removed (audio engine removed)
-export type PlaybackOutputMode = 'standard' | 'bitperfect';
+export type PlaybackOutputMode = 'standard' | 'exclusive' | 'bitperfect';
 
 export const PLAYBACK_OUTPUT_MODE_STORAGE_KEY = 'astra-playback-output-mode-v1';
 export const BIT_PERFECT_WARNING_STORAGE_KEY = 'astra-bitperfect-warning-dismissed-v1';
+export const EXCLUSIVE_LIMITER_STORAGE_KEY = 'astra-exclusive-limiter-enabled-v1';
+export const EXCLUSIVE_PREAMP_STORAGE_KEY = 'astra-exclusive-preamp-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
-  return value === 'bitperfect' ? 'bitperfect' : 'standard';
+  return value === 'bitperfect' || value === 'exclusive' ? value : 'standard';
+}
+
+export interface NativeEqBand {
+  index: number;
+  enabled: boolean;
+  filter_type: 'peaking' | 'lowshelf' | 'highshelf';
+  frequency: number;
+  gain_db: number;
+  q: number;
+}
+
+export interface NativeDspSettings {
+  eq_enabled: boolean;
+  preamp_db: number;
+  limiter_enabled: boolean;
+  bands: NativeEqBand[];
 }
 
 export interface AudioDevice {

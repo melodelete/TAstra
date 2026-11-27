@@ -9,6 +9,7 @@ use crate::audio::dsp::VisualizerFrame;
 #[serde(rename_all = "lowercase")]
 pub enum PlaybackOutputMode {
     Standard,
+    Exclusive,
     BitPerfect,
 }
 
@@ -22,6 +23,7 @@ impl std::fmt::Display for PlaybackOutputMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Standard => write!(f, "standard"),
+            Self::Exclusive => write!(f, "exclusive"),
             Self::BitPerfect => write!(f, "bitperfect"),
         }
     }
@@ -33,8 +35,55 @@ impl std::str::FromStr for PlaybackOutputMode {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "bitperfect" => Ok(Self::BitPerfect),
+            "exclusive" => Ok(Self::Exclusive),
             "standard" => Ok(Self::Standard),
             _ => Err(()),
+        }
+    }
+}
+
+/// EQ filter shapes used by the native DSP playback path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EqFilterType {
+    Peaking,
+    LowShelf,
+    HighShelf,
+}
+
+impl Default for EqFilterType {
+    fn default() -> Self {
+        Self::Peaking
+    }
+}
+
+/// One 20-band EQ band for the native DSP playback path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeEqBand {
+    pub index: u8,
+    pub enabled: bool,
+    pub filter_type: EqFilterType,
+    pub frequency: f32,
+    pub gain_db: f32,
+    pub q: f32,
+}
+
+/// Settings for the processed native playback path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeDspSettings {
+    pub eq_enabled: bool,
+    pub preamp_db: f32,
+    pub limiter_enabled: bool,
+    pub bands: Vec<NativeEqBand>,
+}
+
+impl Default for NativeDspSettings {
+    fn default() -> Self {
+        Self {
+            eq_enabled: true,
+            preamp_db: 0.0,
+            limiter_enabled: true,
+            bands: Vec::new(),
         }
     }
 }
@@ -68,6 +117,7 @@ pub struct PlaybackState {
     pub track_ended: bool,
     pub output_mode: PlaybackOutputMode,
     pub bit_perfect_requested: bool,
+    pub exclusive_dsp_requested: bool,
 }
 
 impl Default for PlaybackState {
@@ -89,6 +139,7 @@ impl Default for PlaybackState {
             track_ended: false,
             output_mode: PlaybackOutputMode::default(),
             bit_perfect_requested: false,
+            exclusive_dsp_requested: false,
         }
     }
 }
@@ -182,4 +233,8 @@ pub enum DecoderCommand {
     QueueNext { path: String },
     SetDevice(String),
     SetOutputMode(PlaybackOutputMode, tokio::sync::oneshot::Sender<Result<(), String>>),
+    SetNativeDspSettings(
+        NativeDspSettings,
+        tokio::sync::oneshot::Sender<Result<(), String>>,
+    ),
 }
