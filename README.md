@@ -62,6 +62,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Ratings**
 * **Queue**
 * **Premade Favorite Playlist**
+* **Lyrics**
 
 ## To-Do
 * **Fullscreen**
@@ -72,7 +73,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Discord RPC**
 * **Media Server Support**
 * **Phone Controller**
-* **Lyrics**
 * **Stereo Upmix**
 * **Multichannel**
 * **Appearence**

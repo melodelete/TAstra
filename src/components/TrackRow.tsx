@@ -1,4 +1,4 @@
-import { MoreHorizontal, Heart, Star, ListPlus, Play } from "lucide-react";
+import { BookOpen, MoreHorizontal, Heart, Star, ListPlus, Play } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { formatTime } from "../components/ui";
 import { useStore } from "../store";
@@ -26,6 +26,8 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
   const setTrackRating = useStore((s) => s.setTrackRating);
   const setTrackFavorite = useStore((s) => s.setTrackFavorite);
   const addTrackToPlaylist = useStore((s) => s.addTrackToPlaylist);
+  const fetchLyrics = useStore((s) => s.fetchLyrics);
+  const setLyricsOpen = useStore((s) => s.setLyricsOpen);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [isHovered, setIsHovered] = useState(false);
@@ -121,6 +123,18 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
               </button>
             ))}
           </div>
+          <button
+            className="track-action-menu-item"
+            onClick={() => {
+              void fetchLyrics(track.path).catch((error: unknown) =>
+                setActionMessage(error instanceof Error ? error.message : String(error)),
+              );
+              setLyricsOpen(true);
+              setActionMessage(`Viewing lyrics for ${title}`);
+            }}
+          >
+            <BookOpen size={13} /> View lyrics
+          </button>
           <button
             className="track-action-menu-item"
             onClick={() => {

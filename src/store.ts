@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   Track, ScanProgress, Album, Playlist,
   TrackPreference, ListeningStats, RecentTrack,
+  LocalLyricsPayload,
 } from "./lib/api";
 import * as api from "./lib/api";
 
@@ -68,8 +69,18 @@ type PlayerStore = {
   preloadTrackArt: (path: string) => Promise<void>;
   preloadArtistArt: (name: string) => Promise<void>;
   fetchLyrics: (path: string) => Promise<void>;
-  lyrics: { embedded: string | null; sidecar: string | null } | null;
+  lyrics: LocalLyricsPayload | null;
+  lyricsPath: string | null;
+  lyricsLoading: boolean;
+  lyricsError: string | null;
+  lyricsOpen: boolean;
+  setLyricsOpen: (open: boolean) => void;
+  toggleLyrics: () => void;
 };
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export const useStore = create<PlayerStore>((set, get) => ({
   tracks: [],
@@ -222,7 +233,28 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const dataUrl = art?.data_url ?? null;
     if (dataUrl) set((st) => ({ artistArt: { ...st.artistArt, [name]: dataUrl } }));
   },
-  fetchLyrics: async (path) => { const l = await api.libraryLyrics(path); set({ lyrics: l }); },
+  fetchLyrics: async (path) => {
+    if (!path.trim()) {
+      set({ lyrics: null, lyricsPath: null, lyricsLoading: false, lyricsError: null });
+      return;
+    }
+    set({ lyrics: null, lyricsPath: path, lyricsLoading: true, lyricsError: null });
+    try {
+      const lyrics = await api.libraryLyrics(path);
+      // Ignore a stale response if the playing/pinned track changed.
+      if (get().lyricsPath !== path) return;
+      set({ lyrics, lyricsLoading: false });
+    } catch (error) {
+      if (get().lyricsPath !== path) return;
+      set({ lyrics: null, lyricsLoading: false, lyricsError: errorMessage(error) });
+    }
+  },
   lyrics: null,
+  lyricsPath: null,
+  lyricsLoading: false,
+  lyricsError: null,
+  lyricsOpen: false,
+  setLyricsOpen: (open) => set({ lyricsOpen: open }),
+  toggleLyrics: () => set((state) => ({ lyricsOpen: !state.lyricsOpen })),
 }));
 

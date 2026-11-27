@@ -124,8 +124,14 @@ export const libraryRecordListenedSeconds = (trackId: number, seconds: number) =
   invoke<void>("library_record_listened_seconds", { trackId, seconds });
 export const libraryListeningStats = () => invoke<ListeningStats>("library_listening_stats", {});
 export const libraryRecentTracks = (limit?: number) => invoke<RecentTrack[]>("library_recent_tracks", { limit });
+/** Lyrics stored beside the audio file or embedded in its tags. */
+export interface LocalLyricsPayload {
+  embedded: string | null;
+  sidecar: string | null;
+}
+
 export const libraryLyrics = (path: string) =>
-  invoke<{ embedded: string | null; sidecar: string | null }>("library_lyrics", { path });
+  invoke<LocalLyricsPayload>("library_lyrics", { path });
 export const libraryTrackArt = (path: string) =>
   invoke<{ mime: string; data_url: string } | null>("library_track_art", { path });
 

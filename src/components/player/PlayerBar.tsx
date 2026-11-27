@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BookOpen,
   Headphones,
   Heart,
   Music2,
@@ -43,6 +44,9 @@ export function PlayerBar() {
   const fetchTrackArt = useStore((store) => store.fetchTrackArt);
   const trackPreferences = useStore((store) => store.trackPreferences);
   const setTrackFavorite = useStore((store) => store.setTrackFavorite);
+  const fetchLyrics = useStore((store) => store.fetchLyrics);
+  const lyricsOpen = useStore((store) => store.lyricsOpen);
+  const toggleLyrics = useStore((store) => store.toggleLyrics);
 
   const {
     play,
@@ -102,6 +106,17 @@ export function PlayerBar() {
       .catch((error: unknown) => console.error('Could not load now playing metadata', error));
     return () => { cancelled = true; };
   }, [trackPath]);
+
+  // Keep local lyrics available for the current track so the panel opens instantly.
+  useEffect(() => {
+    if (!trackPath) {
+      void fetchLyrics('');
+      return;
+    }
+    void fetchLyrics(trackPath).catch((error: unknown) =>
+      console.error('Could not load lyrics', error),
+    );
+  }, [fetchLyrics, trackPath]);
 
   useEffect(() => {
     setScrubPosition(null);
@@ -339,6 +354,16 @@ export function PlayerBar() {
         <Link to="/settings" className="dock-tool-link" title="Equalizer settings" aria-label="Equalizer settings">
           <SlidersHorizontal size={17} />
         </Link>
+        <button
+          type="button"
+          className={`dock-tool-link${lyricsOpen ? ' active' : ''}`}
+          onClick={toggleLyrics}
+          aria-pressed={lyricsOpen}
+          title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+          aria-label={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'}
+        >
+          <BookOpen size={17} />
+        </button>
       </nav>
 
       <div className="dock-format">

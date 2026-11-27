@@ -17,6 +17,7 @@ import { Stats } from "./pages/Stats";
 import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
 import { ScopePopout } from "./components/analyzer/ScopePopout";
 import { NowPlayingBar } from "./components/NowPlayingBar";
+import { LyricsPanel } from "./components/player/LyricsPanel";
 import { useAudioEvents } from "./hooks/useAudioEvents";
 import { useListeningHistory } from "./hooks/useListeningHistory";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
@@ -254,6 +255,7 @@ export default function App() {
               </div>
             </main>
 
+            <LyricsPanel />
             <NowPlayingBar />
           </div>
         </div>

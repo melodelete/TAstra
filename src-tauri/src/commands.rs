@@ -307,10 +307,16 @@ pub struct LyricsPayload {
 
 #[tauri::command]
 pub fn library_lyrics(_state: State<'_, AppState>, path: String) -> Result<LyricsPayload, String> {
-    let meta = read_tags(Path::new(&path)).map_err(|e| e.to_string())?;
+    let file = Path::new(&path);
+    // A sidecar should still work when the audio file has no readable tag
+    // (or no supported metadata at all), so tag errors are not fatal here.
+    let embedded = read_tags(file)
+        .ok()
+        .and_then(|meta| meta.lyrics)
+        .and_then(|(_, text)| (!text.trim().is_empty()).then_some(text));
     Ok(LyricsPayload {
-        embedded: meta.lyrics.map(|(_, text)| text),
-        sidecar: read_lrc_sidecar(Path::new(&path)),
+        embedded,
+        sidecar: read_lrc_sidecar(file),
     })
 }
 

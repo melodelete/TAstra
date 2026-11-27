@@ -155,15 +155,93 @@ fn meta_from_tag(tag: &Tag) -> TrackMeta {
     meta
 }
 
-/// Try reading an LRC sidecar file next to the audio file.
-/// Returns the parsed (timestamped) lyrics text if present.
-pub fn read_lrc_sidecar(path: &Path) -> Option<String> {
-    let mut lrc = path.with_extension("lrc");
-    if !lrc.exists() {
-        // Some taggers use "<name>.lrc" exactly; with_extension handles ".mp3" -> ".lrc".
-        lrc = path.with_file_name(path.file_name()?.to_string_lossy().replace('.', "_") + ".lrc");
+/// Try reading a lyrics sidecar next to the audio file.
+///
+/// XLRC wins over LRC when both exist, matching Astra. The accepted names are
+/// `Track.lrc`, `Track.LRC`, `Track.mp3.lrc`, `Track.xlrc`, and their
+/// case-insensitive equivalents on case-sensitive filesystems.
+pub fn read_lyrics_sidecar(path: &Path) -> Option<(String, &'static str)> {
+    let file_name = path.file_name()?.to_string_lossy().into_owned();
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+
+    let xlrc_candidates = [
+        path.with_extension("xlrc"),
+        path.with_extension("XLRC"),
+        path.with_file_name(format!("{stem}.xlrc")),
+        path.with_file_name(format!("{stem}.XLRC")),
+        path.with_file_name(format!("{file_name}.xlrc")),
+        path.with_file_name(format!("{file_name}.XLRC")),
+    ];
+    let lrc_candidates = [
+        path.with_extension("lrc"),
+        path.with_extension("LRC"),
+        path.with_file_name(format!("{stem}.lrc")),
+        path.with_file_name(format!("{stem}.LRC")),
+        path.with_file_name(format!("{file_name}.lrc")),
+        path.with_file_name(format!("{file_name}.LRC")),
+    ];
+
+    for (candidates, format) in [(&xlrc_candidates[..], "xlrc"), (&lrc_candidates[..], "lrc")] {
+        for candidate in candidates {
+            if let Ok(text) = std::fs::read_to_string(candidate) {
+                if !text.trim().is_empty() {
+                    return Some((text, format));
+                }
+            }
+        }
     }
-    std::fs::read_to_string(&lrc)
-        .ok()
-        .filter(|t| !t.trim().is_empty())
+
+    let stem_lower = stem.to_ascii_lowercase();
+    let expected = [
+        (format!("{stem_lower}.xlrc"), "xlrc"),
+        (format!("{stem_lower}.lrc"), "lrc"),
+    ];
+    if let Some(dir) = path.parent() {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if let Some((_, format)) = expected.iter().find(|(candidate, _)| candidate == &name) {
+                    if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                        if !text.trim().is_empty() {
+                            return Some((text, format));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Backwards-compatible LRC-only sidecar reader.
+pub fn read_lrc_sidecar(path: &Path) -> Option<String> {
+    read_lyrics_sidecar(path).map(|(text, _)| text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn lrc_sidecar_is_found_with_variant_names() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("astra-lyrics-test-{unique}-{}.dir", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let audio = dir.join("Track.MP3");
+        fs::write(&audio, b"not audio")?;
+        fs::write(dir.join("Track.LRC"), "[00:01.00]Hello\n[00:02.00]World\n")?;
+
+        assert_eq!(
+            read_lrc_sidecar(&audio).as_deref(),
+            Some("[00:01.00]Hello\n[00:02.00]World\n")
+        );
+
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 }
