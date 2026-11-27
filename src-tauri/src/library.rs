@@ -492,8 +492,11 @@ impl LibraryDb {
         );
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE track_stats SET listened_seconds = listened_seconds + ?2 WHERE track_id = ?1",
-            params![track_id, seconds],
+            "INSERT INTO track_stats (track_id, play_count, listened_seconds, last_played)
+             VALUES (?1, 0, ?2, ?3)
+             ON CONFLICT(track_id) DO UPDATE SET
+               listened_seconds = track_stats.listened_seconds + excluded.listened_seconds",
+            params![track_id, seconds, Utc::now().to_rfc3339()],
         )?;
         Ok(())
     }

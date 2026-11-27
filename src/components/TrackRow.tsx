@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { formatTime } from "../components/ui";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
+import { useAudioStore } from "@/stores/useAudioStore";
 import type { Track } from "../lib/api";
 
 type TrackRowProps = {
@@ -16,7 +17,7 @@ type TrackRowProps = {
 
 export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, visibleColumns }: TrackRowProps) {
   const setSelectedTrack = useStore((s) => s.setSelectedTrack);
-  const { play } = useAudioControls();
+  const { play, addToQueue } = useAudioControls();
   const playlists = useStore((s) => s.playlists);
   const preference = useStore((s) => s.trackPreferences[track.id]);
   const artUrl = useStore((s) => s.artCache[track.path] ?? null);
@@ -120,7 +121,22 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
           <button
             className="track-action-menu-item"
             onClick={() => {
-              setActionMessage("Queue not available (playback engine removed)");
+              const { queue } = useAudioStore.getState();
+              const queuedTrack = {
+                path: track.path,
+                title: title,
+                artist: track.artist || "",
+                album: track.album || "",
+                duration: track.duration_sec || 0,
+                sampleRate: 0,
+                channels: 0,
+                bitDepth: 0,
+                codec: codec,
+              };
+              // Always append without moving currentIndex. A queued track is
+              // upcoming, not the current one, so TrackEnded can pick it up.
+              addToQueue([queuedTrack]);
+              setActionMessage(`Added to queue (${queue.length + 1} tracks)`);
             }}
           >
             <ListPlus size={13} /> Add to queue

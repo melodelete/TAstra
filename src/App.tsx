@@ -18,6 +18,7 @@ import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
 import { ScopePopout } from "./components/analyzer/ScopePopout";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { useAudioEvents } from "./hooks/useAudioEvents";
+import { useListeningHistory } from "./hooks/useListeningHistory";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
 import { useVisualizerStore } from "./stores/visualizerStore";
 import { useAudioStore } from "./stores/useAudioStore";
@@ -45,6 +46,7 @@ export default function App() {
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
 
   useAudioEvents();
+  useListeningHistory();
   useVisualizerFrames();
 
   const popoutScopeParam = new URLSearchParams(window.location.search).get("scope");

@@ -56,10 +56,13 @@ pub fn run() {
             commands::library_remove_track_from_playlist,
             commands::library_playlist_tracks,
             commands::library_track_preferences,
+            commands::library_favorite_tracks,
+            commands::library_set_track_rating,
             commands::library_set_track_favorite,
             commands::library_record_track_play,
             commands::library_record_listened_seconds,
             commands::library_listening_stats,
+            commands::library_recent_tracks,
             commands::library_lyrics,
             commands::library_track_art,
             // App stats

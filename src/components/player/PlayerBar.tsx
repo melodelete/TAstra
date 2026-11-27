@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { Link } from 'react-router-dom';
 import {
   Headphones,
+  Heart,
   Music2,
   Pause,
   Play,
@@ -40,6 +41,8 @@ export function PlayerBar() {
 
   const artCache = useStore((store) => store.artCache);
   const fetchTrackArt = useStore((store) => store.fetchTrackArt);
+  const trackPreferences = useStore((store) => store.trackPreferences);
+  const setTrackFavorite = useStore((store) => store.setTrackFavorite);
 
   const {
     play,
@@ -51,7 +54,12 @@ export function PlayerBar() {
     previousTrack,
   } = useAudioControls();
 
-  const [libraryMeta, setLibraryMeta] = useState<{ title: string | null; album: string | null; duration: number | null } | null>(null);
+  const [libraryMeta, setLibraryMeta] = useState<{
+    id: number | null;
+    title: string | null;
+    album: string | null;
+    duration: number | null;
+  } | null>(null);
   const [scrubPosition, setScrubPosition] = useState<number | null>(null);
   const scrubPositionRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
@@ -84,6 +92,7 @@ export function PlayerBar() {
       .then((result) => {
         if (!cancelled && result) {
           setLibraryMeta({
+            id: result.id,
             title: result.title,
             album: result.album,
             duration: result.duration_sec,
@@ -160,6 +169,16 @@ export function PlayerBar() {
     void setVolumeLevel(state.volume > 0 ? 0 : lastVolumeRef.current);
   }, [setVolumeLevel, state.volume, volumeBypassed]);
 
+  const libraryTrackId = libraryMeta?.id ?? null;
+  const favorite = libraryTrackId !== null && (trackPreferences[libraryTrackId]?.favorite ?? false);
+
+  const handleToggleFavorite = useCallback(() => {
+    if (libraryTrackId === null) return;
+    void setTrackFavorite(libraryTrackId, !favorite).catch((error: unknown) =>
+      console.error('Could not update favorite', error),
+    );
+  }, [favorite, libraryTrackId, setTrackFavorite]);
+
   const displayTitle = track?.title?.trim()
     || queueTrack?.title?.trim()
     || libraryMeta?.title?.trim()
@@ -207,6 +226,17 @@ export function PlayerBar() {
           <div className="dock-track-title" title={displayTitle}>{displayTitle}</div>
           <div className="dock-track-artist" title={subtitle}>{subtitle}</div>
         </div>
+        <button
+          type="button"
+          className={`dock-favorite${favorite ? ' active' : ''}`}
+          onClick={handleToggleFavorite}
+          disabled={!track || libraryTrackId === null}
+          aria-pressed={favorite}
+          aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
+          title={libraryTrackId === null ? 'Track must be in your library' : favorite ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <Heart size={15} fill={favorite ? 'currentColor' : 'none'} />
+        </button>
       </div>
 
       <div className="dock-controls">

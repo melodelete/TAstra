@@ -59,6 +59,17 @@ export function Home() {
     }
   }, [albums, artCache, preloadTrackArt, homeDataLoaded]);
 
+  // Recent tracks are keyed by their audio path in the shared art cache. The
+  // row's art_path is a sidecar file path, not a cache key, so load by path and
+  // hand the card the same key back.
+  useEffect(() => {
+    if (!homeDataLoaded) return;
+
+    for (const { track } of recentTracks.slice(0, 10)) {
+      if (track.path && !artCache[track.path]) void preloadTrackArt(track.path);
+    }
+  }, [recentTracks, artCache, preloadTrackArt, homeDataLoaded]);
+
   // Prepare data for home sections
   const recentAlbums = useMemo(() =>
     albums.slice(0, 12).map(album => ({
@@ -79,7 +90,7 @@ export function Home() {
       id: `recent-${rt.track.id}`,
       title: rt.track.title || "Unknown title",
       artist: rt.track.artist || "Unknown artist",
-      artworkHash: rt.track.art_path || rt.track.path,
+      artworkHash: rt.track.path || null,
       playback: {
         playing: playingTrackId === rt.track.id,
         pending: false,

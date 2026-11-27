@@ -547,6 +547,12 @@
   transform: scale(1.15);
 }
 
+.dock-favorite:disabled {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+}
+
 /* ─── Controls Section ─── */
 .dock-controls {
   flex: 1;

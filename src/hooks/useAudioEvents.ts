@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useAudioStore } from '@/stores/useAudioStore';
+import { recordTrackPlayByPath } from './useListeningHistory';
 import {
   getVisualizerFrame,
   startVisualizerFrames,
@@ -124,7 +125,10 @@ export function useAudioEvents() {
             const { nextTrack } = useAudioStore.getState();
             const next = nextTrack();
             if (next && mounted) {
-              invoke('audio_play_track', { path: next.path, startPos: 0 });
+              void invoke('audio_play_track', { path: next.path, startPos: 0 });
+              void recordTrackPlayByPath(next.path).catch((error: unknown) =>
+                console.error('Could not record auto-advanced track play', error),
+              );
             }
           }
         });
@@ -220,6 +224,9 @@ export function useAudioControls() {
     try {
       await invoke('audio_play_track', { path, startPos: 0 });
       setPlaying(true);
+      void recordTrackPlayByPath(path).catch((error: unknown) =>
+        console.error('Could not record track play', error),
+      );
       // Track info will be updated via event
     } catch (error) {
       console.error('Failed to play track:', error);

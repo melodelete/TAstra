@@ -59,6 +59,8 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Exclusive DSP Playback**
 * **True Exclusive (Tested Only On MacOS)**
 * **Now Playing Bar**
+* **Ratings**
+* **Queue**
 
 ## To-Do
 * **Fullscreen**
@@ -75,7 +77,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Multichannel**
 * **Appearence**
 * **Normalization**
-* **Ratings**
 * **Crossfade**
 * **Sleep Timer**
 * **Keybings (Global)**
