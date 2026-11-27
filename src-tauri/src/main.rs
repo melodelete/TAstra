@@ -57,6 +57,7 @@ fn main() {
             commands::library_add_track_to_playlist,
             commands::library_remove_track_from_playlist,
             commands::library_playlist_tracks,
+            commands::library_record_playlist_play,
             commands::library_track_preferences,
             commands::library_favorite_tracks,
             commands::library_set_track_rating,

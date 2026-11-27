@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type {
-  Track, ScanProgress, Playlist,
+  Track, ScanProgress, Album, Playlist,
   TrackPreference, ListeningStats, RecentTrack,
 } from "./lib/api";
 import * as api from "./lib/api";
@@ -13,7 +13,7 @@ type PlayerStore = {
   fetchFolders: () => Promise<void>;
   tracks: Track[];
   artists: { name: string; track_count: number }[];
-  albums: { id: number; title: string; artist: string | null; track_count: number; art_path: string | null; track_path: string | null }[];
+  albums: Album[];
   artistArt: Record<string, string>;
   isBrowsingAlbum: boolean;
   selectedArtist: string | null;
@@ -28,9 +28,9 @@ type PlayerStore = {
   favoriteTracks: Track[];
   fetchFavoriteTracks: () => Promise<void>;
   fetchArtists: (limit?: number) => Promise<void>;
-  fetchAlbums: (artist?: string, limit?: number) => Promise<void>;
-  fetchAlbumTracks: (album: string, artist?: string) => Promise<void>;
-  fetchArtistTracks: (artist: string) => Promise<void>;
+  fetchAlbums: (artist?: string, limit?: number, excludeSingles?: boolean) => Promise<void>;
+  fetchAlbumTracks: (album: string, artist?: string) => Promise<Track[]>;
+  fetchArtistTracks: (artist: string) => Promise<Track[]>;
   addFolder: (path: string) => Promise<void>;
   scan: () => Promise<void>;
   playlists: Playlist[];
@@ -38,6 +38,7 @@ type PlayerStore = {
   selectedPlaylistId: number | null;
   loadPlaylists: () => Promise<void>;
   loadPlaylistTracks: (id: number) => Promise<void>;
+  recordPlaylistPlay: (id: number) => Promise<void>;
   createPlaylist: (name: string) => Promise<void>;
   deletePlaylist: (id: number) => Promise<void>;
   addTrackToPlaylist: (playlistId: number, trackId: number) => Promise<void>;
@@ -106,9 +107,9 @@ export const useStore = create<PlayerStore>((set, get) => ({
   folders: [],
   fetchFolders: async () => { const folders = await api.libraryFolders(); set({ folders }); },
   fetchArtists: async (limit) => { const a = await api.libraryArtists(limit); set({ artists: a }); },
-  fetchAlbums: async (artist, limit) => { const al = await api.libraryAlbums(artist ?? undefined, limit); set({ albums: al }); },
-  fetchAlbumTracks: async (album, artist) => { const t = await api.libraryAlbumTracks(album, artist ?? undefined); set({ tracks: t, libraryView: "tracks", isBrowsingAlbum: true }); },
-  fetchArtistTracks: async (artist) => { const t = await api.libraryArtistTracks(artist); set({ tracks: t, libraryView: "tracks", selectedArtist: artist }); },
+  fetchAlbums: async (artist, limit, excludeSingles) => { const al = await api.libraryAlbums(artist ?? undefined, limit, excludeSingles); set({ albums: al }); },
+  fetchAlbumTracks: async (album, artist) => { const t = await api.libraryAlbumTracks(album, artist ?? undefined); set({ tracks: t, libraryView: "tracks", isBrowsingAlbum: true }); return t; },
+  fetchArtistTracks: async (artist) => { const t = await api.libraryArtistTracks(artist); set({ tracks: t, libraryView: "tracks", selectedArtist: artist }); return t; },
   addFolder: async (path) => { await api.libraryAddFolder(path); await get().fetchFolders(); },
   scan: async () => { const p = await api.libraryScan(); set({ scanProgress: p }); },
   playlists: [],
@@ -119,12 +120,19 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const playlistTracks = await api.libraryPlaylistTracks(id);
     set({ selectedPlaylistId: id, playlistTracks });
   },
+  recordPlaylistPlay: async (id) => {
+    await api.libraryRecordPlaylistPlay(id);
+    await get().loadPlaylists();
+  },
   createPlaylist: async (name) => {
     const id = await api.libraryCreatePlaylist(name);
     await get().loadPlaylists();
     await get().loadPlaylistTracks(id);
   },
   deletePlaylist: async (id) => {
+    if (api.BUILTIN_PLAYLIST_IDS.includes(id)) {
+      throw new Error("Built-in playlists cannot be deleted");
+    }
     await api.libraryDeletePlaylist(id);
     await get().loadPlaylists();
     if (get().selectedPlaylistId === id) set({ selectedPlaylistId: null, playlistTracks: [] });
@@ -132,11 +140,19 @@ export const useStore = create<PlayerStore>((set, get) => ({
   addTrackToPlaylist: async (playlistId, trackId) => {
     await api.libraryAddTrackToPlaylist(playlistId, trackId);
     await get().loadPlaylists();
+    if (playlistId === api.FAVORITES_PLAYLIST_ID) {
+      await get().loadTrackPreferences();
+      await get().fetchFavoriteTracks();
+    }
     if (get().selectedPlaylistId === playlistId) await get().loadPlaylistTracks(playlistId);
   },
   removeTrackFromPlaylist: async (playlistId, trackId) => {
     await api.libraryRemoveTrackFromPlaylist(playlistId, trackId);
     await get().loadPlaylists();
+    if (playlistId === api.FAVORITES_PLAYLIST_ID) {
+      await get().loadTrackPreferences();
+      await get().fetchFavoriteTracks();
+    }
     if (get().selectedPlaylistId === playlistId) await get().loadPlaylistTracks(playlistId);
   },
   trackPreferences: {},
@@ -156,6 +172,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   setTrackFavorite: async (trackId, favorite) => {
     await api.librarySetTrackFavorite(trackId, favorite);
     const favoriteTracks = await api.libraryFavoriteTracks();
+    await get().loadPlaylists();
     set((st) => ({
       favoriteTracks,
       trackPreferences: {
@@ -164,7 +181,10 @@ export const useStore = create<PlayerStore>((set, get) => ({
       },
     }));
   },
-  recordTrackPlay: async (trackId) => { await api.libraryRecordTrackPlay(trackId); },
+  recordTrackPlay: async (trackId) => {
+    await api.libraryRecordTrackPlay(trackId);
+    await get().loadPlaylists();
+  },
   recordListenedSeconds: async (trackId, seconds) => { await api.libraryRecordListenedSeconds(trackId, seconds); },
   listeningStats: null,
   loadListeningStats: async () => { const listeningStats = await api.libraryListeningStats(); set({ listeningStats }); },

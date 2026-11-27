@@ -121,10 +121,11 @@ pub fn library_artists(state: State<'_, AppState>) -> Result<Vec<crate::library:
 pub fn library_albums(
     state: State<'_, AppState>,
     artist: Option<String>,
+    exclude_singles: Option<bool>,
 ) -> Result<Vec<crate::library::Album>, String> {
     state
         .db
-        .albums(artist.as_deref())
+        .albums(artist.as_deref(), exclude_singles.unwrap_or(false))
         .map_err(|e| e.to_string())
 }
 
@@ -204,6 +205,17 @@ pub fn library_playlist_tracks(
     state
         .db
         .playlist_tracks(playlist_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_record_playlist_play(
+    state: State<'_, AppState>,
+    playlist_id: i64,
+) -> Result<(), String> {
+    state
+        .db
+        .record_playlist_play(playlist_id)
         .map_err(|error| error.to_string())
 }
 

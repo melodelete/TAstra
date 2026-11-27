@@ -133,6 +133,9 @@
   .sidebar-link:hover { color: #d5d9dd; background: #121518; }
   .sidebar-link.active { color: var(--accent); background: rgba(36, 186, 240, 0.1); }
   .sidebar-link svg { width: 18px; height: 18px; }
+  .sidebar-playlists { display: flex; width: 100%; flex-direction: column; align-items: center; gap: 5px; padding: 10px 0; border-top: 1px solid #1a1d21; }
+  .sidebar-playlist-link { color: #5f666d; }
+  .sidebar-playlist-link.active { color: var(--accent); background: rgba(36, 186, 240, 0.1); }
   .sidebar-bottom { display: flex; width: 100%; justify-content: center; margin-top: auto; padding: 8px 0; border-top: 1px solid #1a1d21; }
   .sidebar-bottom .sidebar-link { color: #74797f; }
 
@@ -2263,6 +2266,12 @@
   border-color: #2a2f35;
 }
 
+.home-refresh.active {
+  color: var(--accent);
+  border-color: rgba(36, 186, 240, 0.4);
+  background: rgba(36, 186, 240, 0.08);
+}
+
 .home-refresh:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -4201,6 +4210,11 @@
   color: var(--accent);
 }
 
+.playlist-card-artwork.is-image {
+  display: block;
+  object-fit: cover;
+}
+
 .playlist-card-info {
   display: flex;
   flex-direction: column;
@@ -4307,6 +4321,11 @@
   justify-content: center;
   color: var(--accent);
   transition: all 0.2s ease;
+}
+
+.playlist-detail-header-artwork.is-image {
+  display: block;
+  object-fit: cover;
 }
 
 .playlist-detail-header.collapsed .playlist-detail-header-artwork {
@@ -4904,14 +4923,37 @@
 
 /* TrackRow compact adjustments for playlist */
 .playlist-track-col-title .track-row.compact {
+  display: flex;
   width: 100%;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
 }
 
-.playlist-track-col-title .track-row.compact .track-row-main {
-  grid-template-columns: 40px 1fr;
+.playlist-track-col-title .track-row.compact .track-title-cell {
+  flex: 1;
+  min-width: 0;
 }
 
-.playlist-track-col-title .track-row.compact .track-row-title {
+.playlist-track-col-title .track-row.compact .track-art {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+  border-radius: 3px;
+}
+
+.playlist-track-col-title .track-row.compact .track-duration-cell {
+  display: flex;
+  width: 20px;
+  flex: 0 0 20px;
+  justify-content: flex-end;
+}
+
+.playlist-track-col-title .track-row.compact .track-duration-value {
+  display: none;
+}
+
+.playlist-track-col-title .track-row.compact .track-title-text {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,14 +1,14 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  BrowserRouter, Routes, Route, NavLink, Link,
+  BrowserRouter, Routes, Route, NavLink, Link, useLocation,
 } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  AudioLines, BarChart3, BookOpen, Grid2X2, ListMusic,
+  AudioLines, BarChart3, BookOpen, Clock, Grid2X2, Heart, History, ListMusic,
   Settings as SettingsIconComponent
 } from "lucide-react";
 import { useStore } from "./store";
-import { appStats, onScanProgress } from "./lib/api";
+import { appStats, onScanProgress, FAVORITES_PLAYLIST_ID } from "./lib/api";
 import { Library } from "./pages/Library";
 import { Settings } from "./pages/Settings";
 import { Home } from "./pages/Home";
@@ -27,6 +27,52 @@ import type { NativeDspSettings } from "./types/audio";
 
 const IS_MAC =
   typeof navigator !== "undefined" && /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
+
+function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
+  const location = useLocation();
+  const playlists = useStore((state) => state.playlists);
+  const selectedPlaylist = new URLSearchParams(location.search).get("playlist");
+
+  // Favorites is always first. The next two slots are actual playlists the
+  // user has played most recently, falling back to any unplayed playlists.
+  const recentPlaylists = useMemo(() => {
+    const played = playlists
+      .filter((playlist) => playlist.id >= 0 && playlist.last_played)
+      .sort((a, b) => (b.last_played ?? "").localeCompare(a.last_played ?? ""));
+    const unplayed = playlists.filter((playlist) => playlist.id >= 0 && !playlist.last_played);
+    return [...played, ...unplayed].slice(0, 2);
+  }, [playlists]);
+
+  const links = [
+    { id: FAVORITES_PLAYLIST_ID, label: "Favorites", icon: <Heart size={18} /> },
+    ...recentPlaylists.map((playlist, index) => ({
+      id: playlist.id,
+      label: playlist.name,
+      icon: index === 0 ? <History size={18} /> : <Clock size={18} />,
+    })),
+  ];
+
+  return (
+    <nav className="sidebar-playlists" aria-label="Playlists">
+      {links.map((link) => {
+        const active = location.pathname === "/playlists" && selectedPlaylist === String(link.id);
+        return (
+          <NavLink
+            key={link.id}
+            to={`/playlists?playlist=${link.id}`}
+            className={() => `sidebar-link sidebar-playlist-link${active ? " active" : ""}${disabled ? " disabled" : ""}`}
+            title={disabled ? "Library scanning in progress" : link.label}
+            aria-label={link.label}
+            aria-disabled={disabled}
+            onClick={disabled ? (event) => event.preventDefault() : undefined}
+          >
+            {link.icon}
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+}
 
 export default function App() {
   const setScanProgress = useStore((s) => s.setScanProgress);
@@ -167,6 +213,7 @@ export default function App() {
                 </NavLink>
               ))}
             </nav>
+            <SidebarPlaylistLinks disabled={isScanning} />
             <div className="sidebar-bottom">
               <NavLink
                 to="/settings"

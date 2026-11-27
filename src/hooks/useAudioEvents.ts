@@ -4,13 +4,16 @@ import { useEffect, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useAudioStore } from '@/stores/useAudioStore';
+import { useStore } from '../store';
+import type { Track } from '../lib/api';
+import { toQueueTracks } from '../lib/queue';
 import { recordTrackPlayByPath } from './useListeningHistory';
 import {
   getVisualizerFrame,
   startVisualizerFrames,
   subscribeVisualizerFrames,
 } from './useVisualizerFrames';
-import type { NativeOutputStatus, TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode } from '@/types/audio';
+import type { NativeOutputStatus, TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode, TrackInfo } from '@/types/audio';
 
 // Tauri command types
 interface PlaybackState {
@@ -233,6 +236,30 @@ export function useAudioControls() {
     }
   };
 
+  /// Replace the queue with a whole list (album, playlist, search result, etc.)
+  /// without starting playback.
+  const queueCollection = (tracks: Track[], startIndex = 0): TrackInfo[] => {
+    const playable = tracks.filter((track) => !!track.path);
+    if (!playable.length) return [];
+
+    const requestedPath = tracks[startIndex]?.path;
+    const start = Math.max(
+      0,
+      requestedPath ? playable.findIndex((track) => track.path === requestedPath) : 0,
+    );
+    const queue = toQueueTracks(playable);
+    setQueue(queue, start);
+    useStore.getState().setSelectedTrack(playable[start]);
+    return queue;
+  };
+
+  /// Queue an entire list and start at the requested item.
+  const playCollection = async (tracks: Track[], startIndex = 0) => {
+    const queue = queueCollection(tracks, startIndex);
+    if (!queue.length) return;
+    await play(queue[useAudioStore.getState().currentIndex].path);
+  };
+
   const playNext = async (path: string) => {
     try {
       await invoke('audio_queue_next_track', { path });
@@ -382,6 +409,8 @@ export function useAudioControls() {
     devices,
     selectedDeviceId,
     play,
+    queueCollection,
+    playCollection,
     playNext,
     pause,
     resume,

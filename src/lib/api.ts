@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+/// Reserved id of the built-in Favorites playlist.
+export const FAVORITES_PLAYLIST_ID = -1;
+export const BUILTIN_PLAYLIST_IDS = [FAVORITES_PLAYLIST_ID];
+
 export type Track = {
   id: number;
   path: string;
@@ -26,7 +30,21 @@ export type ScanProgress = {
   current: string | null;
   finished: boolean;
 };
-export type Playlist = { id: number; name: string; track_count: number };
+export type Album = {
+  id: number;
+  title: string;
+  artist: string | null;
+  track_count: number;
+  art_path: string | null;
+  track_path: string | null;
+};
+export type Playlist = {
+  id: number;
+  name: string;
+  track_count: number;
+  track_path: string | null;
+  last_played: string | null;
+};
 export type TrackPreference = { track_id: number; rating: number; favorite: boolean };
 export type RankedTrack = { track: Track; play_count: number; listened_seconds: number };
 export type RankedArtist = { id: number; name: string; play_count: number; listened_seconds: number; artwork_hash: string | null; available: boolean };
@@ -74,10 +92,8 @@ export const libraryTracks = (args: {
 }) => invoke<Track[]>("library_tracks", args);
 export const libraryTrack = (path: string) => invoke<Track | null>("library_track", { path });
 export const libraryArtists = (limit?: number) => invoke<{ name: string; track_count: number }[]>("library_artists", { limit });
-export const libraryAlbums = (artist?: string | null, limit?: number) =>
-  invoke<{ id: number; title: string; artist: string | null; track_count: number; art_path: string | null; track_path: string | null }[]>(
-    "library_albums", { artist, limit }
-  );
+export const libraryAlbums = (artist?: string | null, limit?: number, excludeSingles?: boolean) =>
+  invoke<Album[]>("library_albums", { artist, limit, excludeSingles });
 export const libraryAlbumTracks = (album: string, artist?: string | null) =>
   invoke<Track[]>("library_album_tracks", { album, artist });
 export const libraryArtistTracks = (artist: string) =>
@@ -93,6 +109,8 @@ export const libraryRemoveTrackFromPlaylist = (playlistId: number, trackId: numb
   invoke<void>("library_remove_track_from_playlist", { playlistId, trackId });
 export const libraryPlaylistTracks = (playlistId: number) =>
   invoke<Track[]>("library_playlist_tracks", { playlistId });
+export const libraryRecordPlaylistPlay = (playlistId: number) =>
+  invoke<void>("library_record_playlist_play", { playlistId });
 export const libraryTrackPreferences = () =>
   invoke<TrackPreference[]>("library_track_preferences", {});
 export const libraryFavoriteTracks = () => invoke<Track[]>("library_favorite_tracks", {});

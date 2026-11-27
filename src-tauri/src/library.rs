@@ -23,6 +23,16 @@ use crate::tags::{TrackMeta, read_tags};
 const EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
 const TRACK_METADATA_VERSION: i64 = 1;
 
+/// Reserved id for the built-in Favorites playlist. It is synthesized from
+/// track preferences rather than stored in `playlists`, so it cannot be
+/// renamed or deleted and always stays current.
+pub const FAVORITES_PLAYLIST_ID: i64 = -1;
+pub const BUILTIN_PLAYLIST_IDS: [i64; 1] = [FAVORITES_PLAYLIST_ID];
+
+fn is_builtin_playlist_name(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("favorites")
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Track {
     pub id: i64,
@@ -63,6 +73,10 @@ pub struct Playlist {
     pub id: i64,
     pub name: String,
     pub track_count: i64,
+    /// Path of the first track, used to show playlist cover art.
+    pub track_path: Option<String>,
+    /// When this playlist was last played, used for sidebar recents.
+    pub last_played: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -135,6 +149,10 @@ impl LibraryDb {
                 position INTEGER NOT NULL,
                 PRIMARY KEY (playlist_id, track_id)
             );
+            CREATE TABLE IF NOT EXISTS playlist_stats (
+                playlist_id INTEGER PRIMARY KEY,
+                last_played TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS track_preferences (
                 track_id INTEGER PRIMARY KEY,
                 rating INTEGER NOT NULL DEFAULT 0,
@@ -147,6 +165,10 @@ impl LibraryDb {
                 last_played TEXT NOT NULL
             );
         ",
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO playlists (id, name, created_at) VALUES (?1, 'Favorites', ?2)",
+            params![FAVORITES_PLAYLIST_ID, Utc::now().to_rfc3339()],
         )?;
         let has_metadata_version = {
             let mut statement = conn.prepare("PRAGMA table_info(tracks)")?;
@@ -261,21 +283,51 @@ impl LibraryDb {
         Ok(rows)
     }
 
-    pub fn albums(&self, artist: Option<&str>) -> anyhow::Result<Vec<Album>> {
+    /// Albums are grouped from each song's `album` metadata, not from the
+    /// per-track artist. Compilation albums with different artists therefore
+    /// stay together and use the album artist (or "Various Artists") as the
+    /// display artist.
+    pub fn albums(&self, artist: Option<&str>, exclude_singles: bool) -> anyhow::Result<Vec<Album>> {
         let conn = self.conn.lock().unwrap();
-        let (sql, params_values): (String, Vec<Box<dyn rusqlite::ToSql>>) =
-            match artist {
-                Some(a) => (
-                    "SELECT MIN(id), album, artist, COUNT(*), MAX(art_path), MIN(path) FROM tracks WHERE album IS NOT NULL AND album != '' AND artist = ? GROUP BY album, artist ORDER BY album"
-                        .to_string(),
-                    vec![Box::new(a.to_string())],
-                ),
-                None => (
-                    "SELECT MIN(id), album, artist, COUNT(*), MAX(art_path), MIN(path) FROM tracks WHERE album IS NOT NULL AND album != '' GROUP BY album, artist ORDER BY artist, album"
-                        .to_string(),
-                    vec![],
-                ),
-            };
+        let artist_filter = if artist.is_some() {
+            "AND (artist = ?1 OR album_artist = ?1)"
+        } else {
+            ""
+        };
+        let single_filter = if exclude_singles {
+            "WHERE is_single = 0"
+        } else {
+            ""
+        };
+        let sql = format!(
+            "WITH album_groups AS (
+                SELECT MIN(id) AS id,
+                       album,
+                       COALESCE(
+                           MAX(NULLIF(album_artist, '')),
+                           CASE WHEN COUNT(DISTINCT NULLIF(artist, '')) > 1
+                                THEN 'Various Artists'
+                                ELSE MAX(NULLIF(artist, ''))
+                           END
+                       ) AS artist,
+                       COUNT(*) AS track_count,
+                       MAX(art_path) AS art_path,
+                       MIN(path) AS track_path,
+                       CASE WHEN COUNT(*) <= 1 AND MAX(COALESCE(track_total, 1)) <= 1
+                            THEN 1 ELSE 0 END AS is_single
+                FROM tracks
+                WHERE album IS NOT NULL AND album != '' {artist_filter}
+                GROUP BY album
+            )
+            SELECT id, album, artist, track_count, art_path, track_path
+            FROM album_groups
+            {single_filter}
+            ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE"
+        );
+        let params_values: Vec<Box<dyn rusqlite::ToSql>> = match artist {
+            Some(a) => vec![Box::new(a.to_string())],
+            None => vec![],
+        };
         let mut stmt = conn.prepare(&sql)?;
         let params_ref: Vec<&dyn rusqlite::ToSql> =
             params_values.iter().map(|p| p.as_ref()).collect();
@@ -329,17 +381,43 @@ impl LibraryDb {
 
     pub fn playlists(&self) -> anyhow::Result<Vec<Playlist>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT p.id, p.name, COUNT(pt.track_id) FROM playlists p
+        let query = format!(
+            "SELECT * FROM (
+                SELECT {favorites} AS id, 'Favorites' AS name,
+                    (SELECT COUNT(*) FROM track_preferences WHERE favorite = 1) AS track_count,
+                    (SELECT t.path FROM track_preferences p
+                     INNER JOIN tracks t ON t.id = p.track_id
+                     WHERE p.favorite = 1
+                     ORDER BY COALESCE(t.title, t.path) COLLATE NOCASE LIMIT 1) AS track_path,
+                    NULL AS last_played
+             UNION ALL
+             SELECT p.id, p.name, COUNT(pt.track_id) AS track_count,
+                    (SELECT t.path FROM playlist_tracks pt2
+                     INNER JOIN tracks t ON t.id = pt2.track_id
+                     WHERE pt2.playlist_id = p.id
+                     ORDER BY pt2.position LIMIT 1) AS track_path,
+                    (SELECT s.last_played FROM playlist_stats s
+                     WHERE s.playlist_id = p.id) AS last_played
+             FROM playlists p
              LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-             GROUP BY p.id ORDER BY p.name COLLATE NOCASE",
-        )?;
+             WHERE p.id >= 0
+             GROUP BY p.id, p.name
+            )
+            ORDER BY CASE WHEN id = {favorites} THEN 0 ELSE 1 END,
+                     CASE WHEN last_played IS NULL THEN 1 ELSE 0 END,
+                     last_played DESC,
+                     name COLLATE NOCASE",
+            favorites = FAVORITES_PLAYLIST_ID,
+        );
+        let mut stmt = conn.prepare(&query)?;
         let rows = stmt
             .query_map([], |row| {
                 Ok(Playlist {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     track_count: row.get(2)?,
+                    track_path: row.get(3)?,
+                    last_played: row.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -349,6 +427,10 @@ impl LibraryDb {
     pub fn create_playlist(&self, name: &str) -> anyhow::Result<i64> {
         let name = name.trim();
         anyhow::ensure!(!name.is_empty(), "playlist name cannot be empty");
+        anyhow::ensure!(
+            !is_builtin_playlist_name(name),
+            "That name is reserved for a built-in playlist"
+        );
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
@@ -358,16 +440,24 @@ impl LibraryDb {
     }
 
     pub fn delete_playlist(&self, id: i64) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !BUILTIN_PLAYLIST_IDS.contains(&id),
+            "built-in playlists cannot be deleted"
+        );
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "DELETE FROM playlist_tracks WHERE playlist_id = ?1",
             params![id],
         )?;
         conn.execute("DELETE FROM playlists WHERE id = ?1", params![id])?;
+        conn.execute("DELETE FROM playlist_stats WHERE playlist_id = ?1", params![id])?;
         Ok(())
     }
 
-    pub fn add_track_to_playlist(&self, playlist_id: i64, track_id: i64) -> anyhow::Result<()> {
+    /// Record that a real playlist was played, so the sidebar can surface the
+    /// most recently played playlists.
+    pub fn record_playlist_play(&self, playlist_id: i64) -> anyhow::Result<()> {
+        anyhow::ensure!(playlist_id >= 0, "built-in playlists have no play history");
         let conn = self.conn.lock().unwrap();
         let playlist_exists: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM playlists WHERE id = ?1)",
@@ -375,12 +465,36 @@ impl LibraryDb {
             |row| row.get(0),
         )?;
         anyhow::ensure!(playlist_exists, "playlist not found");
+        conn.execute(
+            "INSERT INTO playlist_stats (playlist_id, last_played) VALUES (?1, ?2)
+             ON CONFLICT(playlist_id) DO UPDATE SET last_played = excluded.last_played",
+            params![playlist_id, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_track_to_playlist(&self, playlist_id: i64, track_id: i64) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
         let track_exists: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM tracks WHERE id = ?1)",
             params![track_id],
             |row| row.get(0),
         )?;
         anyhow::ensure!(track_exists, "track not found");
+        if playlist_id == FAVORITES_PLAYLIST_ID {
+            conn.execute(
+                "INSERT INTO track_preferences (track_id, rating, favorite) VALUES (?1, 0, 1)
+                 ON CONFLICT(track_id) DO UPDATE SET favorite = 1",
+                params![track_id],
+            )?;
+            return Ok(());
+        }
+        let playlist_exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id = ?1)",
+            params![playlist_id],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(playlist_exists, "playlist not found");
         let position: i64 = conn.query_row(
             "SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_tracks WHERE playlist_id = ?1",
             params![playlist_id],
@@ -399,6 +513,13 @@ impl LibraryDb {
         track_id: i64,
     ) -> anyhow::Result<()> {
         let conn = self.conn.lock().unwrap();
+        if playlist_id == FAVORITES_PLAYLIST_ID {
+            conn.execute(
+                "UPDATE track_preferences SET favorite = 0 WHERE track_id = ?1",
+                params![track_id],
+            )?;
+            return Ok(());
+        }
         conn.execute(
             "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2",
             params![playlist_id, track_id],
@@ -408,6 +529,20 @@ impl LibraryDb {
 
     pub fn playlist_tracks(&self, playlist_id: i64) -> anyhow::Result<Vec<Track>> {
         let conn = self.conn.lock().unwrap();
+        if playlist_id == FAVORITES_PLAYLIST_ID {
+            let mut stmt = conn.prepare(
+                "SELECT t.id, t.path, t.title, t.artist, t.album_artist, t.album, t.genre, t.year,
+                        t.track_no, t.track_total, t.disc_no, t.disc_total, t.duration_sec, t.art_path
+                 FROM track_preferences p
+                 INNER JOIN tracks t ON t.id = p.track_id
+                 WHERE p.favorite = 1
+                 ORDER BY COALESCE(t.title, t.path) COLLATE NOCASE",
+            )?;
+            let rows = stmt
+                .query_map([], |row| track_from_row(row))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            return Ok(rows);
+        }
         let mut stmt = conn.prepare(
             "SELECT t.id, t.path, t.title, t.artist, t.album_artist, t.album, t.genre, t.year,
                     t.track_no, t.track_total, t.disc_no, t.disc_total, t.duration_sec, t.art_path
@@ -1112,17 +1247,46 @@ mod tests {
             )?;
         }
 
-        let playlist_id = db.create_playlist("Favorites")?;
+        let playlists = db.playlists()?;
+        assert_eq!(playlists[0].id, FAVORITES_PLAYLIST_ID);
+        assert_eq!(playlists[0].name, "Favorites");
+        assert_eq!(playlists[0].track_count, 0);
+        assert!(db.delete_playlist(FAVORITES_PLAYLIST_ID).is_err());
+        assert!(db.create_playlist("Favorites").is_err());
+
+        let playlist_id = db.create_playlist("Road Trip")?;
         db.add_track_to_playlist(playlist_id, 1)?;
-        assert_eq!(db.playlists()?[0].track_count, 1);
+        assert!(db
+            .playlists()?
+            .iter()
+            .any(|playlist| playlist.id == playlist_id && playlist.track_count == 1));
         assert_eq!(
             db.playlist_tracks(playlist_id)?[0].title.as_deref(),
             Some("Track")
         );
+
+        db.add_track_to_playlist(FAVORITES_PLAYLIST_ID, 1)?;
+        assert_eq!(db.playlists()?[0].track_count, 1);
+        assert_eq!(
+            db.playlist_tracks(FAVORITES_PLAYLIST_ID)?[0].title.as_deref(),
+            Some("Track")
+        );
+
         db.set_track_rating(1, 5)?;
         db.set_track_favorite(1, true)?;
         db.record_track_play(1)?;
         db.record_listened_seconds(1, 42.5)?;
+
+        let playlists = db.playlists()?;
+        assert_eq!(playlists[1].id, playlist_id);
+        assert_eq!(playlists[1].track_count, 1);
+        assert_eq!(playlists[1].track_path.as_deref(), Some("/music/track.flac"));
+        assert_eq!(playlists[1].last_played, None);
+
+        db.record_playlist_play(playlist_id)?;
+        let playlists = db.playlists()?;
+        assert!(playlists[1].last_played.is_some());
+        assert!(db.record_playlist_play(FAVORITES_PLAYLIST_ID).is_err());
 
         let preferences = db.track_preferences()?;
         assert_eq!(preferences[0].rating, 5);
@@ -1132,6 +1296,49 @@ mod tests {
         assert_eq!(stats.tracks_played, 1);
         assert_eq!(stats.listened_seconds, 42.5);
         assert_eq!(stats.top_tracks[0].track.id, 1);
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn albums_group_by_album_metadata_and_can_hide_singles() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-album-group-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "INSERT INTO tracks (id, path, title, artist, album, track_total) VALUES
+                    (1, '/music/a.flac', 'A', 'Artist One', 'Compilation', 2),
+                    (2, '/music/b.flac', 'B', 'Artist Two', 'Compilation', 2),
+                    (3, '/music/single.flac', 'Single', 'Solo Artist', 'Single', 1);",
+            )?;
+        }
+
+        let albums = db.albums(None, false)?;
+        assert_eq!(albums.len(), 2);
+        let compilation = albums
+            .iter()
+            .find(|album| album.title == "Compilation")
+            .expect("compilation album");
+        assert_eq!(compilation.track_count, 2);
+        assert_eq!(compilation.artist.as_deref(), Some("Various Artists"));
+
+        let albums_without_singles = db.albums(None, true)?;
+        assert_eq!(albums_without_singles.len(), 1);
+        assert_eq!(albums_without_singles[0].title, "Compilation");
+        assert_eq!(db.album_tracks("Compilation", None)?.len(), 2);
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Clock } from "lucide-react";
+import { RefreshCw, Clock, Filter } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
-import type { RecentTrack } from "../lib/api";
+import { libraryAlbumTracks, type RecentTrack } from "../lib/api";
 import { HomeGreetingCard } from "../components/home/HomeGreetingCard";
 import { HomeAlbumSection, HomeSectionHeader } from "../components/home/HomeSection";
 
@@ -21,9 +21,10 @@ export function Home() {
   const loadListeningStats = useStore((state) => state.loadListeningStats);
   const loadRecentTracks = useStore((state) => state.loadRecentTracks);
   const navigate = useNavigate();
-  const { play } = useAudioControls();
+  const { playCollection, queueCollection } = useAudioControls();
 
   const [homeDataLoaded, setHomeDataLoaded] = useState(false);
+  const [hideSingles, setHideSingles] = useState(false);
 
   // Only fetch limited data needed for home page - not all tracks/albums/artists
   useEffect(() => {
@@ -32,7 +33,6 @@ export function Home() {
     const loadHomeData = async () => {
       // Fetch limited data for home page - only what we display
       await fetchTracks({ offset: 0, limit: 50 });
-      await fetchAlbums(undefined, 12); // Only need 12 for display
       
       // Load listening stats for the greeting card (has total duration, etc.)
       await loadListeningStats();
@@ -45,7 +45,12 @@ export function Home() {
     
     loadHomeData();
     return () => { mounted = false; };
-  }, [fetchAlbums, fetchTracks, loadListeningStats, loadRecentTracks]);
+  }, [fetchTracks, loadListeningStats, loadRecentTracks]);
+
+  // Albums are fetched separately so the singles filter can refresh only them.
+  useEffect(() => {
+    void fetchAlbums(undefined, 12, hideSingles);
+  }, [fetchAlbums, hideSingles]);
 
   // Preload cover art ONLY for the albums actually displayed (first 12)
   useEffect(() => {
@@ -133,10 +138,8 @@ export function Home() {
               }
             }}
             onPlay={(id) => {
-              const rt = recentTracks.find((r: RecentTrack) => `recent-${r.track.id}` === id);
-              if (rt?.track.path) {
-                play(rt.track.path);
-              }
+              const index = recentTracks.findIndex((r: RecentTrack) => `recent-${r.track.id}` === id);
+              if (index >= 0) void playCollection(recentTracks.map((r: RecentTrack) => r.track), index);
             }}
             reason={`Played ${new Date(recentTracks[0]?.last_played || '').toLocaleDateString()}`}
             initialRows={2}
@@ -155,24 +158,37 @@ export function Home() {
         <HomeAlbumSection
           header={
             <HomeSectionHeader title="Rediscover">
-              <button className="home-refresh" onClick={() => { void fetchAlbums(); }} aria-label="Refresh albums">
+              <button
+                className="home-refresh"
+                onClick={() => { void fetchAlbums(undefined, 12, hideSingles); }}
+                aria-label="Refresh albums"
+              >
                 <RefreshCw size={12} /> Refresh
+              </button>
+              <button
+                className={`home-refresh${hideSingles ? " active" : ""}`}
+                onClick={() => setHideSingles((value) => !value)}
+                aria-pressed={hideSingles}
+                aria-label={hideSingles ? "Show singles" : "Hide singles"}
+                title={hideSingles ? "Show singles" : "Hide singles"}
+              >
+                <Filter size={12} /> {hideSingles ? "Singles OFF" : "Singles ON"}
               </button>
             </HomeSectionHeader>
           }
           items={recentAlbums}
           onOpen={(id) => {
             const album = albums.find(a => String(a.id) === id);
-            if (album) {
-              void fetchAlbumTracks(album.title, album.artist ?? undefined);
+            if (!album) return;
+            void fetchAlbumTracks(album.title).then((tracks) => {
+              queueCollection(tracks);
               navigate("/library");
-            }
+            });
           }}
           onPlay={(id) => {
             const album = albums.find(a => String(a.id) === id);
-            if (album?.track_path) {
-              play(album.track_path);
-            }
+            if (!album) return;
+            void libraryAlbumTracks(album.title).then((tracks) => playCollection(tracks));
           }}
           reason="Based on your listening history"
           initialRows={2}

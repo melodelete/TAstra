@@ -6,7 +6,7 @@ import {
 import { TrackRow } from "../components/TrackRow";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
-import type { Track } from "../lib/api";
+import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
 
 export function Library() {
   const tracks = useStore((s) => s.tracks);
@@ -35,7 +35,7 @@ export function Library() {
   const playingTrackId = useStore((s) => s.playingTrackId);
   const artCache = useStore((s) => s.artCache);
   const preloadTrackArt = useStore((s) => s.preloadTrackArt);
-  const { play } = useAudioControls();
+  const { playCollection, queueCollection } = useAudioControls();
 
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("title");
@@ -54,7 +54,7 @@ export function Library() {
   }, []);
 
   const load = useCallback(() => {
-    if (libView === "albums") void fetchAlbums();
+    if (libView === "albums") void fetchAlbums(undefined, undefined, !showSingles);
     else if (libView === "artists") void fetchArtists();
     else if (libView === "favorites") void fetchFavoriteTracks();
     // Keep the album's tracks when an album row was clicked instead of
@@ -63,7 +63,7 @@ export function Library() {
       // No artificial cap on library size — fetch every matching track.
       void fetchTracks({ offset: 0, limit: 1000000, query: query || undefined, artist: selectedArtist });
     }
-  }, [libView, query, selectedArtist, fetchAlbums, fetchArtists, fetchFavoriteTracks, fetchTracks, isBrowsingAlbum]);
+  }, [libView, query, selectedArtist, fetchAlbums, fetchArtists, fetchFavoriteTracks, fetchTracks, isBrowsingAlbum, showSingles]);
 
   useEffect(() => {
     load();
@@ -200,32 +200,28 @@ export function Library() {
   }, [artists, runPreloads, preloadArtistArt]);
 
   const selectFirstTrack = (shuffle = false) => {
-    const store = useStore.getState();
-
-    // Determine which track list to use based on current view
-    let trackList: Track[] = [];
+    const startIndex = (length: number) => shuffle ? Math.floor(Math.random() * length) : 0;
 
     if (libraryView === "tracks" || libraryView === "favorites") {
-      trackList = shownTracks;
-    } else if (libraryView === "albums" && albums.length > 0) {
-      // For albums, get tracks from the first album
-      const firstAlbum = albums[shuffle ? Math.floor(Math.random() * albums.length) : 0];
-      // We need to fetch album tracks first
-      void store.fetchAlbumTracks(firstAlbum.title, firstAlbum.artist ?? undefined);
-      return;
-    } else if (libraryView === "artists" && artists.length > 0) {
-      // For artists, get tracks from the first artist
-      const firstArtist = artists[shuffle ? Math.floor(Math.random() * artists.length) : 0];
-      // We need to fetch artist tracks first
-      void store.fetchArtistTracks(firstArtist.name);
+      if (shownTracks.length) void playCollection(shownTracks, startIndex(shownTracks.length));
       return;
     }
-
-    if (!trackList.length) return;
-    const index = shuffle ? Math.floor(Math.random() * trackList.length) : 0;
-    const track = trackList[index];
-    void store.setSelectedTrack(track);
-    if (track.path) play(track.path);
+    if (libraryView === "albums" && albums.length > 0) {
+      const firstAlbum = albums[startIndex(albums.length)];
+      // Fetch every song in the album. Multi-artist albums are grouped by
+      // album metadata, so filtering by the display artist here would drop
+      // tracks.
+      void libraryAlbumTracks(firstAlbum.title).then((tracks) =>
+        playCollection(tracks, startIndex(tracks.length))
+      );
+      return;
+    }
+    if (libraryView === "artists" && artists.length > 0) {
+      const firstArtist = artists[startIndex(artists.length)];
+      void libraryArtistTracks(firstArtist.name).then((tracks) =>
+        playCollection(tracks, startIndex(tracks.length))
+      );
+    }
   };
 
   const isCategoryView = libView === "genres" || libView === "years" || libView === "folders";
@@ -309,7 +305,7 @@ export function Library() {
                   </div>
                 )}
               </div>
-              {(libView === "albums" || libView === "folders") && (
+              {libView === "folders" && (
                 <button
                   className={`library-tool-button${showSingles ? " active" : ""}${isScanning ? " disabled" : ""}`}
                   onClick={isScanning ? undefined : () => setShowSingles(!showSingles)}
@@ -358,6 +354,18 @@ export function Library() {
                   <option value="duration">Track Count</option>
                 </select>
               </label>
+              {libView === "albums" && (
+                <button
+                  className={`library-tool-button${showSingles ? " active" : ""}${isScanning ? " disabled" : ""}`}
+                  onClick={isScanning ? undefined : () => setShowSingles(!showSingles)}
+                  disabled={isScanning}
+                  aria-disabled={isScanning}
+                  aria-pressed={showSingles}
+                  title={isScanning ? "Library scanning in progress" : (showSingles ? "Hide singles" : "Show singles")}
+                >
+                  <Filter size={13} /><span>{showSingles ? "Singles ON" : "Singles OFF"}</span>
+                </button>
+              )}
               <button
                 className="library-play-action"
                 onClick={isScanning ? undefined : () => selectFirstTrack()}
@@ -464,7 +472,14 @@ export function Library() {
                 const isPlaying = playingTrackId === track.id;
                 return (
                   <div key={track.id} style={{ position: "absolute", top: i * ROW_HEIGHT, width: "100%" }}>
-                    <TrackRow track={track} index={i} isSelected={isSelected} isPlaying={isPlaying} visibleColumns={visibleColumns} />
+                    <TrackRow
+                      track={track}
+                      index={i}
+                      isSelected={isSelected}
+                      isPlaying={isPlaying}
+                      visibleColumns={visibleColumns}
+                      onPlay={() => void playCollection(shownTracks, i)}
+                    />
                   </div>
                 );
               })}
@@ -478,7 +493,13 @@ export function Library() {
             {albums.map((album) => {
               const artUrl = artCache[album.track_path ?? ""];
               return (
-                <div key={album.id} className={`album-card${isScanning ? " disabled" : ""}`} onClick={isScanning ? undefined : () => fetchAlbumTracks(album.title, album.artist ?? undefined)}>
+                <div
+                  key={album.id}
+                  className={`album-card${isScanning ? " disabled" : ""}`}
+                  onClick={isScanning ? undefined : () => {
+                    void fetchAlbumTracks(album.title).then((tracks) => queueCollection(tracks));
+                  }}
+                >
                   {artUrl ? (
                     <img src={artUrl} alt="" className="album-art" loading="lazy" />
                   ) : (
@@ -491,7 +512,8 @@ export function Library() {
                       className="album-play-button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!isScanning && album.track_path) play(album.track_path);
+                        if (isScanning) return;
+                        void libraryAlbumTracks(album.title).then((tracks) => playCollection(tracks));
                       }}
                       disabled={isScanning}
                       aria-label={`Play ${album.title}`}
@@ -510,19 +532,14 @@ export function Library() {
           <div className="artist-list">
             {artists.map((artist) => {
               const artUrl = artistArt[artist.name];
-              const handleArtistPlay = async () => {
-                if (isScanning) return;
-                await fetchArtistTracks(artist.name);
-                // After fetching, the view switches to "tracks" with the artist's tracks
-                // The store will have the tracks, so we can play the first one
-                const store = useStore.getState();
-                const artistTracks = store.tracks;
-                if (artistTracks.length > 0 && artistTracks[0].path) {
-                  play(artistTracks[0].path);
-                }
-              };
               return (
-                <div key={artist.name} className={`artist-row${isScanning ? " disabled" : ""}`} onClick={isScanning ? undefined : () => fetchArtistTracks(artist.name)}>
+                <div
+                  key={artist.name}
+                  className={`artist-row${isScanning ? " disabled" : ""}`}
+                  onClick={isScanning ? undefined : () => {
+                    void fetchArtistTracks(artist.name).then((tracks) => queueCollection(tracks));
+                  }}
+                >
                   {artUrl ? (
                     <img src={artUrl} alt="" className="artist-art" loading="lazy" />
                   ) : (
@@ -534,7 +551,8 @@ export function Library() {
                     className="artist-play-button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleArtistPlay();
+                      if (isScanning) return;
+                      void libraryArtistTracks(artist.name).then((tracks) => playCollection(tracks));
                     }}
                     disabled={isScanning}
                     aria-label={`Play ${artist.name}`}

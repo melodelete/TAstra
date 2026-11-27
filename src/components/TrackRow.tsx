@@ -13,9 +13,10 @@ type TrackRowProps = {
   isPlaying?: boolean;
   compact?: boolean;
   visibleColumns?: { artist: boolean; album: boolean; codec: boolean };
+  onPlay?: (track: Track) => void;
 };
 
-export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, visibleColumns }: TrackRowProps) {
+export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, visibleColumns, onPlay }: TrackRowProps) {
   const setSelectedTrack = useStore((s) => s.setSelectedTrack);
   const { play, addToQueue } = useAudioControls();
   const playlists = useStore((s) => s.playlists);
@@ -49,8 +50,10 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
       className={`group track-row ${isSelected ? "selected" : ""} ${isPlaying ? "active" : ""} ${compact ? "compact" : ""}`}
       onClick={(e) => {
         if (e.detail === 2) {
-          // Double-click to play
-          play(track.path);
+          // Double-click to play. Playlist views pass a handler so the whole
+          // playlist becomes the queue and the playlist is marked as played.
+          if (onPlay) onPlay(track);
+          else void play(track.path);
         } else {
           setSelectedTrack(track);
         }
@@ -68,7 +71,7 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
         ) : (
           index + 1
         )}</span>
-        {artUrl && !compact ? (
+        {artUrl ? (
           <img src={artUrl} alt="" className="track-art" />
         ) : (
           <div className="track-art track-art-empty">{title.charAt(0).toUpperCase()}</div>
@@ -82,7 +85,7 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
       {visibleColumns?.album !== false && <span className="track-album-cell">{album}</span>}
       {visibleColumns?.codec !== false && <span className="track-codec-cell">{codec}</span>}
       <span className="track-duration-cell">
-        {duration}
+        <span className="track-duration-value">{duration}</span>
         <button
           onClick={(event) => {
             event.stopPropagation();

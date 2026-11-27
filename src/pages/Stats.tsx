@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Share2, Music2 } from "lucide-react";
 import { useStore } from "../store";
-import type { Track } from "../lib/api";
+import { useAudioControls } from "../hooks/useAudioEvents";
+import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
 
 const RANGE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "7d", label: "7D" },
@@ -118,7 +119,7 @@ function RankingCard<T>({
                   type="button"
                   disabled={!available}
                   onClick={() => onOpen(item)}
-                  title={available ? `Open ${getTitle(item)}` : `${getTitle(item)} is no longer in the library`}
+                  title={available ? `Play ${getTitle(item)}` : `${getTitle(item)} is no longer in the library`}
                 >
                   <span className="stats-ranking-position">{index + 1}</span>
                   <div className="stats-ranking-artwork">
@@ -150,6 +151,7 @@ export function Stats() {
   const artCache = useStore((state) => state.artCache);
   const preloadTrackArt = useStore((state) => state.preloadTrackArt);
   const loadStats = useStore((state) => state.loadListeningStats);
+  const { playCollection } = useAudioControls();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<"7d" | "30d" | "1y" | "all">("30d");
@@ -195,27 +197,25 @@ export function Stats() {
   }, [stats]);
 
   const playableTrackPaths = useMemo(
-    () => stats?.top_tracks.flatMap(({ track }) => track.available && track.path ? [track.path] : []) ?? [],
+    () => stats?.top_tracks.flatMap(({ track }) => track.available !== false && track.path ? [track.path] : []) ?? [],
     [stats]
   );
 
   const handlePlayTrack = ({ track }: { track: Track }) => {
-    if (!track.path) return;
     const index = playableTrackPaths.indexOf(track.path);
     if (index < 0) return;
-    useStore.getState().setSelectedTrack(track);
-    // In a real implementation, this would start playback
+    void playCollection(
+      stats?.top_tracks.map(({ track: item }) => item) ?? [],
+      index,
+    );
   };
 
   const handleOpenArtist = (artist: string) => {
-    // Navigate to library with artist filter
-    useStore.getState().setSelectedArtist?.(artist);
-    useStore.getState().setLibraryView?.("artists");
+    void libraryArtistTracks(artist).then((tracks) => playCollection(tracks));
   };
 
-  const handleOpenAlbum = (_album: string) => {
-    // Navigate to library with album filter
-    useStore.getState().setLibraryView?.("albums");
+  const handleOpenAlbum = (album: string) => {
+    void libraryAlbumTracks(album).then((tracks) => playCollection(tracks));
   };
 
   return (
@@ -349,7 +349,7 @@ export function Stats() {
                   getTitle={({ track }) => track.title || "Unknown"}
                   getSubtitle={({ track }) => `${track.artist || "Unknown"} · ${track.album || "Unknown"}`}
                   getArtworkHash={({ track }) => track.path ? artCache[track.path] : undefined}
-                  getAvailable={({ track }) => track.available}
+                  getAvailable={({ track }) => track.available !== false && !!track.path}
                   getPlays={({ play_count }) => play_count}
                   getSeconds={({ listened_seconds }) => listened_seconds}
                   onOpen={({ track }) => handlePlayTrack({ track })}
@@ -375,7 +375,7 @@ export function Stats() {
                   getTitle={(album: any) => album.name || "Unknown"}
                   getSubtitle={(album: any) => album.artist || "Unknown"}
                   getArtworkHash={(album: any) => album.artwork_hash ?? undefined}
-                  getAvailable={(album: any) => album.available ?? true}
+                  getAvailable={(album: any) => album.available !== false}
                   getPlays={(album: any) => album.play_count ?? 0}
                   getSeconds={(album: any) => album.listened_seconds ?? 0}
                   onOpen={(album: any) => handleOpenAlbum(album.name)}
