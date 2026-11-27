@@ -61,11 +61,11 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Now Playing Bar**
 * **Ratings**
 * **Queue**
+* **Premade Favorite Playlist**
 
 ## To-Do
 * **Fullscreen**
 * **Mini**
-* **Premade Favorite Playlist**
 * **Spatial Audio**
 * **Equalizer**
 * **Scrobbling**

@@ -73,6 +73,12 @@ export function Library() {
     if (scanProgress?.finished) load();
   }, [load, scanProgress?.finished]);
 
+  // Opening an album should show its tracks in disc/track order instead of
+  // the default alphabetical sort.
+  useEffect(() => {
+    if (isBrowsingAlbum) setSortBy("album-order");
+  }, [isBrowsingAlbum]);
+
   const handleScan = async () => {
     setScanError(null);
     try {
@@ -86,11 +92,12 @@ export function Library() {
     if (trackListRef.current) setScrollTop(trackListRef.current.scrollTop);
   };
 
-  const selectView = (view: "tracks" | "albums" | "artists") => {
+  const selectView = (view: "tracks" | "albums" | "artists" | "genres" | "years" | "folders" | "favorites") => {
     setLibraryView(view);
     setCategoryFilter(null);
     setSelectedArtist(null);
-    if (view === "tracks") setIsBrowsingAlbum(false);
+    setSortBy("title");
+    setIsBrowsingAlbum(false);
   };
 
   const categories = useMemo(() => {
@@ -128,6 +135,8 @@ export function Library() {
         return matchesCategory && matchesQuery && matchesSinglesFilter;
       })
       .sort((a, b) => {
+        // Album browse keeps the backend's disc/track/path order.
+        if (sortBy === "album-order") return 0;
         if (sortBy === "duration") return (a.duration_sec ?? 0) - (b.duration_sec ?? 0);
         const aValue = sortBy === "artist" ? a.artist : sortBy === "album" ? a.album : a.title;
         const bValue = sortBy === "artist" ? b.artist : sortBy === "album" ? b.album : b.title;
@@ -243,13 +252,7 @@ export function Library() {
             <button
               key={view}
               className={`library-tab${libView === view ? " active" : ""}${isScanning ? " disabled" : ""}`}
-              onClick={isScanning ? undefined : () => {
-                if (view === "tracks" || view === "albums" || view === "artists") selectView(view);
-                else {
-                  setLibraryView(view);
-                  setCategoryFilter(null);
-                }
-              }}
+              onClick={isScanning ? undefined : () => selectView(view)}
               disabled={isScanning}
               title={isScanning ? "Library scanning in progress" : undefined}
               aria-disabled={isScanning}
@@ -278,6 +281,7 @@ export function Library() {
                   <option value="artist">Artist</option>
                   <option value="album">Album</option>
                   <option value="duration">Length</option>
+                  {isBrowsingAlbum && <option value="album-order">Album order</option>}
                 </select>
               </label>
               <div className="columns-control">

@@ -351,11 +351,11 @@ impl LibraryDb {
         let (sql, params_values): (String, Vec<Box<dyn rusqlite::ToSql>>) =
             match artist {
                 Some(a) => (
-                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? AND artist = ? ORDER BY COALESCE(track_no, 9999), disc_no, title".to_string(),
+                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? AND artist = ? ORDER BY COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE".to_string(),
                     vec![Box::new(album.to_string()), Box::new(a.to_string())],
                 ),
                 None => (
-                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? ORDER BY COALESCE(track_no, 9999), disc_no, title".to_string(),
+                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? ORDER BY COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE".to_string(),
                     vec![Box::new(album.to_string())],
                 ),
             };
@@ -371,7 +371,7 @@ impl LibraryDb {
     pub fn artist_tracks(&self, artist: &str) -> anyhow::Result<Vec<Track>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE artist = ? ORDER BY COALESCE(year, ''), COALESCE(album, ''), COALESCE(track_no, 9999), title",
+            "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE artist = ? ORDER BY COALESCE(year, ''), COALESCE(album, ''), COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE",
         )?;
         let rows = stmt
             .query_map(params![artist], |r| Ok(track_from_row(r)?))?
@@ -1339,6 +1339,55 @@ mod tests {
         assert_eq!(albums_without_singles.len(), 1);
         assert_eq!(albums_without_singles[0].title, "Compilation");
         assert_eq!(db.album_tracks("Compilation", None)?.len(), 2);
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn album_tracks_follow_disc_and_track_order() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-album-order-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "INSERT INTO tracks (id, path, title, artist, album, disc_no, track_no, track_total) VALUES
+                    (1, '/music/album/2-01.flac', 'Disc 2 Track 1', 'Artist', 'Multi Disc', 2, 1, 2),
+                    (2, '/music/album/1-02.flac', 'Disc 1 Track 2', 'Artist', 'Multi Disc', 1, 2, 2),
+                    (3, '/music/album/1-01.flac', 'Disc 1 Track 1', 'Artist', 'Multi Disc', 1, 1, 2),
+                    (4, '/music/album/03 - Untagged.flac', 'Untagged 3', 'Artist', 'Multi Disc', NULL, NULL, NULL),
+                    (5, '/music/album/01 - Untagged.flac', 'Untagged 1', 'Artist', 'Multi Disc', NULL, NULL, NULL);",
+            )?;
+        }
+
+        // Multi-disc albums must not interleave discs, and untagged tracks
+        // should fall back to filename/path order after the numbered discs.
+        let paths: Vec<String> = db
+            .album_tracks("Multi Disc", None)?
+            .into_iter()
+            .map(|track| track.path)
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "/music/album/1-01.flac",
+                "/music/album/1-02.flac",
+                "/music/album/2-01.flac",
+                "/music/album/01 - Untagged.flac",
+                "/music/album/03 - Untagged.flac",
+            ]
+        );
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {
