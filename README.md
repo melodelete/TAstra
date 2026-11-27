@@ -58,9 +58,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Bit-Perfect Playback (Expiremental)**
 * **Exclusive DSP Playback**
 * **True Exclusive (Tested Only On MacOS)**
+* **Now Playing Bar**
 
 ## To-Do
-* **Now Playing Bar**
 * **Fullscreen**
 * **Mini**
 * **Premade Favorite Playlist**

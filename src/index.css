@@ -97,6 +97,7 @@
   .titlebar-stat-value { color: #b8bdc2; }
 
   .app-workspace { display: flex; flex: 1; min-height: 0; }
+  .app-content { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
   .app-sidebar {
     display: flex;
     flex: 0 0 56px;
@@ -366,14 +367,17 @@
 
 .player-dock {
   display: flex;
+  flex: 0 0 96px;
   align-items: center;
   gap: 16px;
   height: 96px;
+  min-height: 96px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   background: linear-gradient(180deg, rgba(10, 12, 14, 0.95) 0%, rgba(5, 6, 7, 0.98) 100%);
   backdrop-filter: blur(20px);
   padding: 0 20px;
   position: relative;
+  z-index: 5;
 }
 
 .player-dock::before {
@@ -392,9 +396,12 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  flex: 0 0 auto;
-  max-width: 380px;
-  min-width: 0;
+  /* Reserve a fixed lane so long or short titles never move the transport
+     buttons. The copy truncates instead of resizing the layout. */
+  flex: 0 0 342px;
+  width: 342px;
+  min-width: 342px;
+  max-width: 342px;
   padding: 8px 0;
 }
 
@@ -618,6 +625,8 @@
   overflow: hidden;
 }
 
+.transport-play .play-icon { transform: translateX(1px); }
+
 .transport-play::before {
   content: "";
   position: absolute;
@@ -691,7 +700,7 @@
   position: relative;
   z-index: 2;
   width: 100%;
-  height: 4px;
+  height: 24px;
   appearance: none;
   border-radius: 2px;
   outline: none;
@@ -1082,7 +1091,10 @@
   }
   
   .dock-track {
-    max-width: 300px;
+    flex-basis: 270px;
+    width: 270px;
+    min-width: 270px;
+    max-width: 270px;
   }
   
   .dock-seek {
@@ -1096,6 +1108,7 @@
 
 @media (max-width: 850px) {
   .player-dock {
+    flex: 0 0 auto;
     flex-wrap: wrap;
     height: auto;
     min-height: 80px;
@@ -1107,7 +1120,9 @@
     order: 1;
     max-width: none;
     width: 100%;
-    flex: 1;
+    flex: 1 1 auto;
+    flex-basis: auto;
+    min-width: 0;
     padding: 4px 0;
   }
   

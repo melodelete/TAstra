@@ -8,6 +8,7 @@ import { useAudioControls } from "../hooks/useAudioEvents";
 import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
 import {
   BIT_PERFECT_WARNING_STORAGE_KEY,
+  type NowPlayingSubtitleMode,
   type PlaybackOutputMode,
 } from "../types/audio";
 
@@ -35,6 +36,8 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   const setDspLimiterEnabled = useAudioStore((state) => state.setDspLimiterEnabled);
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
   const setDspPreampDb = useAudioStore((state) => state.setDspPreampDb);
+  const nowPlayingSubtitle = useAudioStore((state) => state.nowPlayingSubtitle);
+  const setNowPlayingSubtitle = useAudioStore((state) => state.setNowPlayingSubtitle);
   const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
@@ -94,6 +97,26 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             {outputMode === "bitperfect" && (
               <span className="settings-experimental-badge">Experimental</span>
             )}
+          </div>
+        </div>
+        <div className="settings-field">
+          <div>
+            <div className="settings-field-label">Now Playing Subtitle</div>
+            <p className="settings-mode-note">Choose what appears under the track title in the player bar.</p>
+          </div>
+          <div className="settings-field-control">
+            <select
+              className="settings-select"
+              value={nowPlayingSubtitle}
+              onChange={(event) =>
+                setNowPlayingSubtitle(event.target.value as NowPlayingSubtitleMode)
+              }
+              aria-label="Now Playing Subtitle"
+            >
+              <option value="album">Album</option>
+              <option value="file">File name</option>
+              <option value="device">Audio output device</option>
+            </select>
           </div>
         </div>
         {outputMode === "exclusive" && (

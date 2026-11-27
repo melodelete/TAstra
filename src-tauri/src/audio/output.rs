@@ -5,9 +5,8 @@
 //! exclusive mode, or direct ALSA hardware output) before samples are written.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-#[cfg(any(windows, target_os = "linux"))]
-use std::sync::atomic::AtomicBool;
 #[cfg(any(windows, target_os = "linux"))]
 use std::thread::JoinHandle;
 
@@ -140,6 +139,8 @@ pub struct OutputParams {
     pub strict_format: bool,
     pub audio_rx: Receiver<AudioChunk>,
     pub volume: SharedVolume,
+    pub playing: Arc<AtomicBool>,
+    pub flush_epoch: Arc<AtomicU64>,
     pub visualizer: Arc<VisualizerEngine>,
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     pub shared_state: SharedAudioState,
@@ -219,6 +220,8 @@ fn open_shared(params: OutputParams) -> Result<OutputHandle> {
         channels as usize,
         false,
         params.volume,
+        params.playing.clone(),
+        params.flush_epoch.clone(),
         params.visualizer,
     );
     let stream = build_cpal_stream_for_format(&device, &config, sample_format, renderer)?;
@@ -475,6 +478,9 @@ pub struct PcmRenderer {
     channels: usize,
     bypass_volume: bool,
     volume: SharedVolume,
+    playing: Arc<AtomicBool>,
+    flush_epoch: Arc<AtomicU64>,
+    last_epoch: u64,
     visualizer: Arc<VisualizerEngine>,
 }
 
@@ -484,6 +490,8 @@ impl PcmRenderer {
         channels: usize,
         bypass_volume: bool,
         volume: SharedVolume,
+        playing: Arc<AtomicBool>,
+        flush_epoch: Arc<AtomicU64>,
         visualizer: Arc<VisualizerEngine>,
     ) -> Self {
         Self {
@@ -492,13 +500,34 @@ impl PcmRenderer {
             channels: channels.max(1),
             bypass_volume,
             volume,
+            playing,
+            flush_epoch,
+            last_epoch: 0,
             visualizer,
         }
+    }
+
+    fn flush(&mut self) {
+        self.ring.clear();
+        while self.rx.try_recv().is_ok() {}
     }
 
     pub fn render(&mut self, out: &mut [f32]) {
         let needed = (out.len() / self.channels) * self.channels;
         if needed == 0 {
+            return;
+        }
+
+        let epoch = self.flush_epoch.load(Ordering::Acquire);
+        if epoch != self.last_epoch {
+            self.last_epoch = epoch;
+            self.flush();
+        }
+
+        if !self.playing.load(Ordering::Acquire) {
+            self.flush();
+            out[..needed].fill(0.0);
+            self.visualizer.push_samples(&out[..needed]);
             return;
         }
 

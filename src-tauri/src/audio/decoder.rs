@@ -1,8 +1,9 @@
 use std::fs::File;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait};
@@ -10,9 +11,10 @@ use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
 use symphonia::core::audio::{Audio, GenericAudioBufferRef};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoderOptions};
-use symphonia::core::formats::{FormatOptions, FormatReader, Track, probe::Hint};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Track, probe::Hint};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
-use symphonia::core::meta::MetadataOptions;
+use symphonia::core::meta::{MetadataOptions, StandardTag};
+use symphonia::core::units::Time;
 use symphonia::default::{get_codecs, get_probe};
 
 use crate::audio::dsp::eq::BiquadFilter;
@@ -27,7 +29,7 @@ use crate::audio::state::{
 };
 
 const CHUNK_SIZE: usize = 1024; // Frames per callback
-const CHANNEL_BUFFER_SIZE: usize = 64; // Number of chunks to buffer
+const CHANNEL_BUFFER_SIZE: usize = 16; // Keep pause/seek latency low (~0.3s at 48kHz)
 
 // Debug logging macro - only logs in debug builds
 macro_rules! debug_log {
@@ -54,6 +56,110 @@ fn track_duration_seconds(track: &Track, params: &AudioCodecParameters) -> f64 {
         (Some(frames), Some(rate)) if rate > 0 => frames as f64 / rate as f64,
         _ => 0.0,
     }
+}
+
+#[derive(Default)]
+struct TrackMetadata {
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+}
+
+/// Read the container's embedded title/artist/album tags for the player bar.
+fn read_track_metadata(format: &mut dyn FormatReader) -> TrackMetadata {
+    let mut metadata = TrackMetadata::default();
+    let mut metadata_log = format.metadata();
+    let revision = match metadata_log.skip_to_latest() {
+        Some(revision) => revision,
+        None => return metadata,
+    };
+
+    let mut apply_tag = |tag: &symphonia::core::meta::Tag| {
+        let key = tag.raw.key.to_ascii_lowercase();
+        let value = tag.raw.value.to_string();
+        let value = value.trim();
+        if value.is_empty() {
+            return;
+        }
+
+        match &tag.std {
+            Some(StandardTag::TrackTitle(title)) => {
+                metadata.title.get_or_insert_with(|| title.to_string());
+            }
+            Some(StandardTag::Artist(artist)) => {
+                metadata.artist.get_or_insert_with(|| artist.to_string());
+            }
+            Some(StandardTag::Album(album)) => {
+                metadata.album.get_or_insert_with(|| album.to_string());
+            }
+            _ => match key.as_str() {
+                "title" | "tracktitle" | "track_title" | "tit2" => {
+                    metadata.title.get_or_insert_with(|| value.to_string());
+                }
+                "artist" | "albumartist" | "album_artist" | "tpe1" => {
+                    metadata.artist.get_or_insert_with(|| value.to_string());
+                }
+                "album" | "talb" => {
+                    metadata.album.get_or_insert_with(|| value.to_string());
+                }
+                _ => {}
+            },
+        }
+    };
+
+    for tag in &revision.media.tags {
+        apply_tag(tag);
+    }
+    for track_metadata in &revision.per_track {
+        for tag in &track_metadata.metadata.tags {
+            apply_tag(tag);
+        }
+    }
+
+    metadata
+}
+
+/// Move a freshly opened reader to `pos`. Prefer container seek tables, then
+/// fall back to decoding and discarding packets for formats without an index.
+fn seek_format_to(
+    pos: f64,
+    format: &mut dyn FormatReader,
+    track_id: u32,
+    decoder: &mut Box<dyn symphonia::core::codecs::audio::AudioDecoder>,
+    sample_rate: u32,
+) -> Result<u64> {
+    let position = pos.max(0.0);
+    let target_frames = (position * sample_rate as f64).round() as u64;
+
+    for mode in [SeekMode::Accurate, SeekMode::Coarse] {
+        let result = format.seek(
+            mode,
+            SeekTo::Time {
+                time: Time::try_from_secs_f64(position).unwrap_or(Time::ZERO),
+                track_id: Some(track_id),
+            },
+        );
+        if result.is_ok() {
+            decoder.reset();
+            return Ok(target_frames);
+        }
+    }
+
+    let mut decoded_frames = 0u64;
+    while decoded_frames < target_frames {
+        match format.next_packet() {
+            Ok(Some(packet)) if packet.track_id == track_id => {
+                if let Ok(decoded) = decoder.decode(&packet) {
+                    decoded_frames += decoded.frames() as u64;
+                }
+            }
+            Ok(Some(_)) => continue,
+            Ok(None) => break,
+            Err(_) => break,
+        }
+    }
+    decoder.reset();
+    Ok(decoded_frames)
 }
 
 /// Decoder thread handle for communication
@@ -228,7 +334,8 @@ struct AudioDecoder {
     current_codec: String,
 
     // Playback state
-    playing: Arc<Mutex<bool>>,
+    playing: Arc<AtomicBool>,
+    flush_epoch: Arc<AtomicU64>,
     position_frames: u64,
     total_frames: u64,
     volume: SharedVolume,
@@ -272,7 +379,8 @@ impl AudioDecoder {
             current_channels: 2,
             current_bit_depth: 16,
             current_codec: String::new(),
-            playing: Arc::new(Mutex::new(false)),
+            playing: Arc::new(AtomicBool::new(false)),
+            flush_epoch: Arc::new(AtomicU64::new(0)),
             position_frames: 0,
             total_frames: 0,
             volume: Arc::new(Mutex::new(1.0f32)),
@@ -308,7 +416,7 @@ impl AudioDecoder {
             }
 
             // Check if current track ended and we have a next track queued
-            if *self.playing.lock().unwrap() && self.position_frames >= self.total_frames && self.total_frames > 0 {
+            if self.playing.load(Ordering::Acquire) && self.position_frames >= self.total_frames && self.total_frames > 0 {
                 self.handle_track_end();
             }
 
@@ -364,7 +472,7 @@ impl AudioDecoder {
         }
 
         // TAstra stops playback when the output path changes.
-        if *self.playing.lock().unwrap() {
+        if self.playing.load(Ordering::Acquire) {
             self.pause()?;
         }
 
@@ -431,6 +539,8 @@ impl AudioDecoder {
             strict_format: self.output_mode == PlaybackOutputMode::BitPerfect,
             audio_rx,
             volume: self.volume.clone(),
+            playing: self.playing.clone(),
+            flush_epoch: self.flush_epoch.clone(),
             visualizer: self.visualizer.clone(),
             shared_state: self.shared_state.clone(),
         });
@@ -520,6 +630,7 @@ impl AudioDecoder {
             .context("Failed to probe audio format")?;
 
         let mut format = probed;
+        let metadata = read_track_metadata(format.as_mut());
         let track_id = format.tracks()[0].id;
         let params = format.tracks()[0]
             .codec_params
@@ -551,6 +662,11 @@ impl AudioDecoder {
             duration_sec,
             total_frames
         );
+
+        let start_frames = match start_pos {
+            Some(pos) => seek_format_to(pos, format.as_mut(), track_id, &mut decoder, in_rate)?,
+            None => 0,
+        };
 
         // Bit-perfect path: the output stream must match the source exactly.
         // Fail closed (like TAstra) instead of silently resampling or changing format.
@@ -614,7 +730,7 @@ impl AudioDecoder {
         self.current_bit_depth = bits_per_sample;
         self.current_codec = codec_name.clone();
         self.total_frames = total_frames;
-        self.position_frames = 0;
+        self.position_frames = start_frames;
 
         // Stop any currently playing track and increment generation to invalidate old decoder thread
         let my_generation = {
@@ -628,13 +744,9 @@ impl AudioDecoder {
         let dsp_volume = self.volume.clone();
         let native_dsp = self.output_mode == PlaybackOutputMode::Exclusive;
 
-        // Apply start position if provided
-        if let Some(pos) = start_pos {
-            self.seek_internal(pos, &mut *format, track_id, &mut decoder)?;
-        }
-
         // Start new track (for main thread's track-end detection)
-        *self.playing.lock().unwrap() = true;
+        self.playing.store(true, Ordering::Release);
+        self.flush_epoch.fetch_add(1, Ordering::AcqRel);
 
         // Start decoding thread using shared playing flag and generation
         let audio_tx = self.audio_tx.clone();
@@ -647,7 +759,7 @@ impl AudioDecoder {
         let _codec = codec_name.clone();
         let next_track_path = Arc::new(Mutex::new(self.next_track_path.take()));
         let shared_state = self.shared_state.clone();
-        let position_frames = Arc::new(Mutex::new(0u64));
+        let position_frames = Arc::new(Mutex::new(start_frames));
         let _total_frames = total_frames;
         let mut resampler = self.resampler.take();
         let _resample_ratio = self.resample_ratio;
@@ -670,6 +782,7 @@ impl AudioDecoder {
             let mut output_buffer = vec![0.0f32; max_output_frames * out_channels];
             let mut _packets_decoded = 0u64;
             let mut _chunks_sent = 0u64;
+            let mut last_position_emit = Instant::now();
 
             loop {
                 // Check if we should stop - use generation check only (playing flag is shared and causes races)
@@ -677,6 +790,15 @@ impl AudioDecoder {
                 if my_generation != current_gen {
                     eprintln!("[DECODER-THREAD] Generation mismatch: my_gen={}, current_gen={}, stopping decoder thread", my_generation, current_gen);
                     break;
+                }
+
+                // Pause gates the decoder itself. The renderer clears its ring and
+                // emits silence immediately, so audio really stops instead of
+                // draining a buffered queue while only the UI state changes.
+                let is_playing = playing_clone.load(Ordering::Acquire);
+                if !is_playing {
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
                 }
 
                 // Decode next packet
@@ -1140,13 +1262,15 @@ impl AudioDecoder {
                 // Update position
                 *position_frames.lock().unwrap() += frames as u64;
 
-                // Emit position update periodically
-                let pos_frames = *position_frames.lock().unwrap();
-                if pos_frames % (in_rate as u64) == 0 {
-                    let pos_sec = pos_frames as f64 / in_rate as f64;
+                // Emit position on a wall-clock interval. The old frame modulo
+                // check almost never lined up with packet boundaries, so the
+                // progress bar stayed frozen between rare coincidences.
+                if last_position_emit.elapsed() >= Duration::from_millis(100) {
+                    let pos_sec = *position_frames.lock().unwrap() as f64 / in_rate as f64;
                     shared_state.update_state(|state| {
                         state.position_sec = pos_sec;
                     });
+                    last_position_emit = Instant::now();
                 }
             }
 
@@ -1162,13 +1286,14 @@ impl AudioDecoder {
             }
 
             // Track ended
-            *playing_clone.lock().unwrap() = false;
+            playing_clone.store(false, Ordering::Release);
 
             // Check if there's a next track queued
             let next_queued = next_path.is_some();
 
             shared_state.update_state(|state| {
                 state.playing = false;
+                state.position_sec = state.duration_sec;
                 state.track_ended = true;
             });
             shared_state.emit_event(crate::audio::state::PlaybackEvent::TrackEnded { next_queued });
@@ -1177,9 +1302,12 @@ impl AudioDecoder {
         // Update shared state
         self.shared_state.update_state(|state| {
             state.playing = true;
-            state.position_sec = start_pos.unwrap_or(0.0);
+            state.position_sec = start_frames as f64 / in_rate as f64;
             state.duration_sec = duration_sec;
             state.track_path = Some(path);
+            state.track_title = metadata.title.clone();
+            state.track_artist = metadata.artist.clone();
+            state.track_album = metadata.album.clone();
             state.track_sample_rate = in_rate;
             state.track_channels = in_channels;
             state.track_bit_depth = self.current_bit_depth;
@@ -1190,38 +1318,39 @@ impl AudioDecoder {
         Ok(())
     }
 
-    fn seek_internal(&mut self, pos: f64, format: &mut dyn FormatReader, track_id: u32, decoder: &mut Box<dyn symphonia::core::codecs::audio::AudioDecoder>) -> Result<()> {
-        // Symphonia doesn't have easy seeking, so we decode from start
-        // For production, implement proper seeking with index
-        let target_frames = (pos * self.current_sample_rate as f64) as u64;
-        let mut decoded_frames: u64 = 0;
-
-        while decoded_frames < target_frames {
-            match format.next_packet() {
-                Ok(Some(pkt)) if pkt.track_id == track_id => {
-                    if let Ok(decoded) = decoder.decode(&pkt) {
-                        decoded_frames += decoded.frames() as u64;
-                    }
-                }
-                Ok(Some(_)) => continue,
-                Ok(None) => break,
-                Err(_) => break,
-            }
-        }
-        self.position_frames = decoded_frames;
-        Ok(())
-    }
-
     fn seek(&mut self, pos: f64) -> Result<()> {
-        // For now, just update position - real seeking would require decoder restart
-        self.shared_state.update_state(|state| {
-            state.position_sec = pos.clamp(0.0, state.duration_sec);
-        });
+        let mut position = pos.max(0.0);
+        if self.current_duration > 0.0 {
+            position = position.min(self.current_duration);
+        }
+
+        let Some(path) = self.current_path.clone() else {
+            self.shared_state.update_state(|state| {
+                state.position_sec = position;
+                state.track_ended = false;
+            });
+            return Ok(());
+        };
+
+        // Reopen at the requested offset. This owns one authoritative reader and
+        // decoder, so the audio output and the progress bar cannot disagree.
+        let was_playing = self.playing.load(Ordering::Acquire);
+        self.play_track(path, Some(position))?;
+
+        // play_track starts a new track; a seek while paused must stay paused.
+        if !was_playing {
+            self.playing.store(false, Ordering::Release);
+            self.shared_state.update_state(|state| {
+                state.playing = false;
+                state.track_ended = false;
+            });
+        }
+
         Ok(())
     }
 
     fn pause(&mut self) -> Result<()> {
-        *self.playing.lock().unwrap() = false;
+        self.playing.store(false, Ordering::Release);
         self.shared_state.update_state(|state| {
             state.playing = false;
         });
@@ -1229,7 +1358,7 @@ impl AudioDecoder {
     }
 
     fn resume(&mut self) -> Result<()> {
-        *self.playing.lock().unwrap() = true;
+        self.playing.store(true, Ordering::Release);
         self.shared_state.update_state(|state| {
             state.playing = true;
         });
@@ -1254,9 +1383,10 @@ impl AudioDecoder {
             // Start next track seamlessly
             let _ = self.play_track(next_path, None);
         } else {
-            *self.playing.lock().unwrap() = false;
+            self.playing.store(false, Ordering::Release);
             self.shared_state.update_state(|state| {
                 state.playing = false;
+                state.position_sec = state.duration_sec;
                 state.track_ended = true;
             });
             self.shared_state.emit_event(crate::audio::state::PlaybackEvent::TrackEnded { next_queued: false });

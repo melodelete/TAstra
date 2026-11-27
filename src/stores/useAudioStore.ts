@@ -1,10 +1,12 @@
 // Audio store - stub (audio engine removed)
 import { create } from 'zustand';
-import type { AudioDevice, TrackInfo, PlaybackState, EqBand, FilterType, TelemetryPayload, AutoEqProfile, PlaybackOutputMode } from '@/types/audio';
+import type { AudioDevice, TrackInfo, PlaybackState, EqBand, FilterType, TelemetryPayload, AutoEqProfile, PlaybackOutputMode, NowPlayingSubtitleMode } from '@/types/audio';
 import {
   EXCLUSIVE_LIMITER_STORAGE_KEY,
   EXCLUSIVE_PREAMP_STORAGE_KEY,
+  NOW_PLAYING_SUBTITLE_STORAGE_KEY,
   PLAYBACK_OUTPUT_MODE_STORAGE_KEY,
+  normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
 } from '@/types/audio';
 
@@ -63,6 +65,11 @@ interface PlaybackModeSlice {
   setDspPreampDb: (db: number) => void;
 }
 
+interface PlayerDisplaySlice {
+  nowPlayingSubtitle: NowPlayingSubtitleMode;
+  setNowPlayingSubtitle: (mode: NowPlayingSubtitleMode) => void;
+}
+
 function loadOutputMode(): PlaybackOutputMode {
   if (typeof localStorage === 'undefined') return 'standard';
   return normalizePlaybackOutputMode(localStorage.getItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY));
@@ -77,6 +84,11 @@ function loadDspPreampDb(): number {
   if (typeof localStorage === 'undefined') return 0;
   const value = Number(localStorage.getItem(EXCLUSIVE_PREAMP_STORAGE_KEY));
   return Number.isFinite(value) ? Math.max(-12, Math.min(12, value)) : 0;
+}
+
+function loadNowPlayingSubtitle(): NowPlayingSubtitleMode {
+  if (typeof localStorage === 'undefined') return 'album';
+  return normalizeNowPlayingSubtitleMode(localStorage.getItem(NOW_PLAYING_SUBTITLE_STORAGE_KEY));
 }
 
 const defaultPlaybackState: PlaybackState = {
@@ -216,8 +228,18 @@ const createPlaybackModeSlice = (set: any) => ({
   },
 });
 
+const createPlayerDisplaySlice = (set: any) => ({
+  nowPlayingSubtitle: loadNowPlayingSubtitle(),
+  setNowPlayingSubtitle: (mode: NowPlayingSubtitleMode) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(NOW_PLAYING_SUBTITLE_STORAGE_KEY, mode);
+    }
+    set({ nowPlayingSubtitle: mode });
+  },
+});
+
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice
+  PlaybackSlice & QueueSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
@@ -226,6 +248,7 @@ export const useAudioStore = create<
     ...createDeviceSlice(set),
     ...createTelemetrySlice(set),
     ...createPlaybackModeSlice(set),
+    ...createPlayerDisplaySlice(set),
   })
 );
 

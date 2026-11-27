@@ -1,13 +1,19 @@
 // Audio types - removed (audio engine removed)
 export type PlaybackOutputMode = 'standard' | 'exclusive' | 'bitperfect';
+export type NowPlayingSubtitleMode = 'album' | 'file' | 'device';
 
 export const PLAYBACK_OUTPUT_MODE_STORAGE_KEY = 'astra-playback-output-mode-v1';
+export const NOW_PLAYING_SUBTITLE_STORAGE_KEY = 'astra-now-playing-subtitle-v1';
 export const BIT_PERFECT_WARNING_STORAGE_KEY = 'astra-bitperfect-warning-dismissed-v1';
 export const EXCLUSIVE_LIMITER_STORAGE_KEY = 'astra-exclusive-limiter-enabled-v1';
 export const EXCLUSIVE_PREAMP_STORAGE_KEY = 'astra-exclusive-preamp-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
   return value === 'bitperfect' || value === 'exclusive' ? value : 'standard';
+}
+
+export function normalizeNowPlayingSubtitleMode(value: unknown): NowPlayingSubtitleMode {
+  return value === 'file' || value === 'device' ? value : 'album';
 }
 
 export interface NativeEqBand {

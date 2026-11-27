@@ -169,6 +169,8 @@ fn render_loop(
         selected.channels as usize,
         true,
         params.volume,
+        params.playing.clone(),
+        params.flush_epoch.clone(),
         params.visualizer,
     );
     let shared_state = params.shared_state;

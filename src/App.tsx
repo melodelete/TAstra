@@ -16,6 +16,7 @@ import { Playlists } from "./pages/Playlists";
 import { Stats } from "./pages/Stats";
 import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
 import { ScopePopout } from "./components/analyzer/ScopePopout";
+import { NowPlayingBar } from "./components/NowPlayingBar";
 import { useAudioEvents } from "./hooks/useAudioEvents";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
 import { useVisualizerStore } from "./stores/visualizerStore";
@@ -178,30 +179,34 @@ export default function App() {
             </div>
           </aside>
 
-          <main className="app-main">
-            {masterEnabled ? (
-              <div className="analyzer-rack-shell">
-                <AnalyzerRack />
+          <div className="app-content">
+            <main className="app-main">
+              {masterEnabled ? (
+                <div className="analyzer-rack-shell">
+                  <AnalyzerRack />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="analyzer-rack-toggle analyzer-rack-restore-toggle"
+                  onClick={() => setMasterEnabled(true)}
+                >
+                  Show analyzer
+                </button>
+              )}
+              <div className="route-content">
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/library" element={<Library />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="/playlists" element={<Playlists />} />
+                  <Route path="/stats" element={<Stats />} />
+                </Routes>
               </div>
-            ) : (
-              <button
-                type="button"
-                className="analyzer-rack-toggle analyzer-rack-restore-toggle"
-                onClick={() => setMasterEnabled(true)}
-              >
-                Show analyzer
-              </button>
-            )}
-            <div className="route-content">
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/library" element={<Library />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/playlists" element={<Playlists />} />
-                <Route path="/stats" element={<Stats />} />
-              </Routes>
-            </div>
-          </main>
+            </main>
+
+            <NowPlayingBar />
+          </div>
         </div>
       </div>
     </BrowserRouter>

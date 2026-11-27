@@ -20,6 +20,7 @@ interface PlaybackState {
   track_path: string | null;
   track_title: string | null;
   track_artist: string | null;
+  track_album: string | null;
   track_sample_rate: number;
   track_channels: number;
   track_bit_depth: number;
@@ -76,7 +77,7 @@ export function useAudioEvents() {
               path: state.track_path,
               title: state.track_title || '',
               artist: state.track_artist || '',
-              album: '',
+              album: state.track_album || '',
               duration: state.duration_sec,
               sampleRate: state.track_sample_rate,
               channels: state.track_channels,
@@ -102,7 +103,7 @@ export function useAudioEvents() {
                 path: s.track_path,
                 title: s.track_title || '',
                 artist: s.track_artist || '',
-                album: '',
+                album: s.track_album || '',
                 duration: s.duration_sec,
                 sampleRate: s.track_sample_rate,
                 channels: s.track_channels,
@@ -262,10 +263,14 @@ export function useAudioControls() {
   };
 
   const seek = async (position: number) => {
+    // Optimistically move the bar so it cannot snap back while the backend
+    // reopens the reader at the requested offset.
+    const previousPosition = useAudioStore.getState().state.position;
+    setPosition(position);
     try {
       await invoke('audio_seek', { position });
-      setPosition(position);
     } catch (error) {
+      setPosition(previousPosition);
       console.error('Failed to seek:', error);
     }
   };
@@ -345,7 +350,7 @@ export function useAudioControls() {
           path: state.track_path,
           title: state.track_title || '',
           artist: state.track_artist || '',
-          album: '',
+          album: state.track_album || '',
           duration: state.duration_sec,
           sampleRate: state.track_sample_rate,
           channels: state.track_channels,

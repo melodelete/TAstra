@@ -51,6 +51,8 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
         selected.channels as usize,
         true,
         params.volume,
+        params.playing.clone(),
+        params.flush_epoch.clone(),
         params.visualizer,
     );
     let stream = match build_cpal_stream_for_format(
