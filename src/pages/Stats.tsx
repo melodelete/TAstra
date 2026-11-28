@@ -1,14 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Share2, Music2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, Music2, Share2 } from "lucide-react";
 import { useStore } from "../store";
 import { useAudioControls } from "../hooks/useAudioEvents";
-import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
+import {
+  libraryAlbumTracks,
+  libraryArtistTracks,
+  type ActivityBucket,
+  type ListeningStatsDashboard,
+  type RankedAlbum,
+  type RankedArtist,
+  type RankedTrack,
+} from "../lib/api";
 
-const RANGE_OPTIONS: Array<{ value: string; label: string }> = [
+type StatsRange = ListeningStatsDashboard["range"];
+type StatsMetric = ListeningStatsDashboard["ranking_metric"];
+
+const RANGE_OPTIONS: ReadonlyArray<{ value: StatsRange; label: string }> = [
   { value: "7d", label: "7D" },
   { value: "30d", label: "30D" },
   { value: "1y", label: "1Y" },
-  { value: "all", label: "All" }
+  { value: "all", label: "All" },
 ];
 
 function formatCount(value: number, noun: string): string {
@@ -32,16 +43,21 @@ function formatBaseline(timestamp: number): string {
     month: "long",
     day: "numeric",
     hour: "numeric",
-    minute: "2-digit"
+    minute: "2-digit",
   });
 }
 
-function ActivityChart({ buckets, maxSeconds }: { buckets: Array<{ startAt: number; label: string; listened_seconds: number; qualifiedPlays: number }>; maxSeconds: number }) {
+function ActivityChart({ buckets }: { buckets: ActivityBucket[] }) {
+  const maxSeconds = useMemo(
+    () => buckets.reduce((max, bucket) => Math.max(max, bucket.listened_seconds), 0),
+    [buckets],
+  );
+
   return (
     <div className="stats-activity-chart" role="group" aria-label="Listening time activity chart">
       {buckets.map((bucket, index) => {
         const exactTime = formatExactDuration(bucket.listened_seconds);
-        const plays = formatCount(bucket.qualifiedPlays, "play");
+        const plays = formatCount(bucket.qualified_plays, "play");
         const height = maxSeconds > 0 && bucket.listened_seconds > 0
           ? Math.max(2, (bucket.listened_seconds / maxSeconds) * 100)
           : 0;
@@ -50,7 +66,7 @@ function ActivityChart({ buckets, maxSeconds }: { buckets: Array<{ startAt: numb
           : 0;
         const detail = `${bucket.label}: ${exactTime} listening time, ${plays}`;
         return (
-          <div className="stats-bar-column" key={bucket.startAt}>
+          <div className="stats-bar-column" key={`${bucket.start_at}-${bucket.label}`}>
             <button className="stats-bar-target" type="button" aria-label={detail} title={detail}>
               <span className="stats-bar-detail" aria-hidden="true">{exactTime}</span>
               <span
@@ -83,7 +99,7 @@ interface RankingCardProps<T> {
   getKey: (item: T) => string;
   getTitle: (item: T) => string;
   getSubtitle: (item: T) => string;
-  getArtworkHash: (item: T) => string | undefined;
+  getArtwork: (item: T) => string | undefined;
   getAvailable: (item: T) => boolean;
   getPlays: (item: T) => number;
   getSeconds: (item: T) => number;
@@ -97,11 +113,11 @@ function RankingCard<T>({
   getKey,
   getTitle,
   getSubtitle,
-  getArtworkHash,
+  getArtwork,
   getAvailable,
   getPlays,
   getSeconds,
-  onOpen
+  onOpen,
 }: RankingCardProps<T>) {
   return (
     <section className="stats-ranking-card">
@@ -112,6 +128,7 @@ function RankingCard<T>({
         <ol className="stats-ranking-list">
           {items.map((item, index) => {
             const available = getAvailable(item);
+            const artwork = getArtwork(item);
             return (
               <li key={getKey(item)}>
                 <button
@@ -123,8 +140,8 @@ function RankingCard<T>({
                 >
                   <span className="stats-ranking-position">{index + 1}</span>
                   <div className="stats-ranking-artwork">
-                    {getArtworkHash(item) ? (
-                      <img src={getArtworkHash(item)} alt="" />
+                    {artwork ? (
+                      <img src={artwork} alt="" loading="lazy" />
                     ) : (
                       <span className="stats-art-empty"><Music2 size={14} /></span>
                     )}
@@ -147,75 +164,86 @@ function RankingCard<T>({
 }
 
 export function Stats() {
-  const stats = useStore((state) => state.listeningStats);
+  const dashboard = useStore((state) => state.listeningDashboard);
   const artCache = useStore((state) => state.artCache);
   const preloadTrackArt = useStore((state) => state.preloadTrackArt);
-  const loadStats = useStore((state) => state.loadListeningStats);
+  const loadDashboard = useStore((state) => state.loadListeningDashboard);
   const { playCollection } = useAudioControls();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [range, setRange] = useState<"7d" | "30d" | "1y" | "all">("30d");
-  const [metric, setMetric] = useState<"plays" | "time">("plays");
-  const [shareSnapshot, setShareSnapshot] = useState<typeof stats | null>(null);
+  const [range, setRange] = useState<StatsRange>("30d");
+  const [metric, setMetric] = useState<StatsMetric>("plays");
+  const [shareSnapshot, setShareSnapshot] = useState<ListeningStatsDashboard | null>(null);
+  const checkpointTimeout = useRef<number | null>(null);
 
-  const refresh = async () => {
-    setLoading(true);
+  const refresh = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     setError(null);
     try {
-      await loadStats();
+      await loadDashboard(range, metric);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, [loadDashboard, metric, range]);
 
   useEffect(() => {
-    void refresh();
-  }, []);
+    void refresh(true);
+    const interval = window.setInterval(() => void refresh(), 10_000);
+    const handleCheckpoint = () => {
+      if (checkpointTimeout.current !== null) window.clearTimeout(checkpointTimeout.current);
+      checkpointTimeout.current = window.setTimeout(() => {
+        checkpointTimeout.current = null;
+        void refresh();
+      }, 350);
+    };
+    window.addEventListener("astra:listening-history-checkpoint", handleCheckpoint);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("astra:listening-history-checkpoint", handleCheckpoint);
+      if (checkpointTimeout.current !== null) window.clearTimeout(checkpointTimeout.current);
+    };
+  }, [refresh]);
 
-  // Preload cover art for every top-played track so stats artwork renders.
+  const artworkPaths = useMemo(() => {
+    const paths = new Set<string>();
+    const add = (path: string | null | undefined) => {
+      if (path && !artCache[path]) paths.add(path);
+    };
+    dashboard?.top_tracks.forEach(({ track }) => add(track.path));
+    dashboard?.top_artists.forEach((artist) => add(artist.path));
+    dashboard?.top_albums.forEach((album) => add(album.path));
+    return [...paths];
+  }, [artCache, dashboard]);
+
   useEffect(() => {
-    if (!stats?.top_tracks.length) return;
-    for (const { track } of stats.top_tracks) {
-      if (track.path && !artCache[track.path]) void preloadTrackArt(track.path);
-    }
-  }, [stats?.top_tracks, artCache, preloadTrackArt]);
+    for (const path of artworkPaths) void preloadTrackArt(path);
+  }, [artworkPaths, preloadTrackArt]);
 
-  // Compute filtered stats based on range
-  // Note: The backend would ideally filter by range, but for now we show all-time stats
-  // In the reference app, the server provides range-filtered data
-
-  const maxSeconds = useMemo(() => {
-    if (!stats?.activity) return 0;
-    return Math.max(0, ...stats.activity.map((b) => b.listened_seconds));
-  }, [stats?.activity]);
-
-  const hasRangeActivity = useMemo(() => {
-    if (!stats) return false;
-    return stats.listened_seconds > 0 || stats.total_plays > 0;
-  }, [stats]);
-
-  const playableTrackPaths = useMemo(
-    () => stats?.top_tracks.flatMap(({ track }) => track.available !== false && track.path ? [track.path] : []) ?? [],
-    [stats]
+  const playableTracks = useMemo(
+    () => dashboard?.top_tracks.flatMap(({ track }) =>
+      track.path && track.id >= 0 ? [track] : []) ?? [],
+    [dashboard],
   );
 
-  const handlePlayTrack = ({ track }: { track: Track }) => {
-    const index = playableTrackPaths.indexOf(track.path);
+  const hasDetailedHistory = Boolean(dashboard && dashboard.status.started_at > 0);
+  const hasRangeActivity = Boolean(
+    dashboard && (dashboard.summary.listened_seconds > 0 || dashboard.summary.qualified_plays > 0),
+  );
+
+  const handlePlayTrack = (item: RankedTrack) => {
+    const index = playableTracks.findIndex((track) => track.path === item.track.path);
     if (index < 0) return;
-    void playCollection(
-      stats?.top_tracks.map(({ track: item }) => item) ?? [],
-      index,
-    );
+    void playCollection(playableTracks, index);
   };
 
-  const handleOpenArtist = (artist: string) => {
-    void libraryArtistTracks(artist).then((tracks) => playCollection(tracks));
+  const handleOpenArtist = (artist: RankedArtist) => {
+    void libraryArtistTracks(artist.name).then((tracks) => playCollection(tracks));
   };
 
-  const handleOpenAlbum = (album: string) => {
-    void libraryAlbumTracks(album).then((tracks) => playCollection(tracks));
+  const handleOpenAlbum = (album: RankedAlbum) => {
+    void libraryAlbumTracks(album.name).then((tracks) => playCollection(tracks));
   };
 
   return (
@@ -230,9 +258,9 @@ export function Stats() {
           <button
             className="stats-share-button"
             type="button"
-            disabled={!stats || !hasRangeActivity}
-            title={hasRangeActivity ? "Create a shareable listening-stats image" : "Listen to something in this range before sharing"}
-            onClick={() => setShareSnapshot(stats)}
+            disabled={!dashboard || !hasDetailedHistory || !hasRangeActivity}
+            title={hasRangeActivity ? "View a shareable listening-stats summary" : "Listen to something in this range before sharing"}
+            onClick={() => setShareSnapshot(dashboard)}
           >
             <Share2 size={16} /> Share
           </button>
@@ -243,7 +271,7 @@ export function Stats() {
                 type="button"
                 className={range === option.value ? "active" : ""}
                 aria-pressed={range === option.value}
-                onClick={() => setRange(option.value as "7d" | "30d" | "1y" | "all")}
+                onClick={() => setRange(option.value)}
               >
                 {option.label}
               </button>
@@ -256,44 +284,44 @@ export function Stats() {
         <div className="stats-state stats-state-error" role="alert">
           <strong>Listening Stats could not be loaded.</strong>
           <span>{error}</span>
-          <button type="button" onClick={() => void refresh()}>Try Again</button>
+          <button type="button" onClick={() => void refresh(true)}>Try Again</button>
         </div>
       )}
 
-      {!error && loading && !stats && (
+      {!error && loading && !dashboard && (
         <div className="stats-state" role="status">Loading listening history…</div>
       )}
 
-      {!error && stats && !hasRangeActivity && (
+      {!error && dashboard && !hasDetailedHistory && (
         <div className="stats-state">
           <strong>No detailed listening history yet</strong>
           <span>Play something from your library to begin. Existing play counts are intentionally not included here.</span>
         </div>
       )}
 
-      {!error && stats && hasRangeActivity && (
+      {!error && dashboard && hasDetailedHistory && (
         <>
           <p className="stats-baseline">
-            Detailed history since {formatBaseline(stats.started_at || Date.now())}
+            Detailed history since {formatBaseline(dashboard.status.started_at || Date.now())}
             {loading ? <span role="status"> · Refreshing…</span> : null}
           </p>
 
           <section className="stats-summary" aria-label="Listening summary">
             <article>
               <span>Listening Time</span>
-              <strong>{formatExactDuration(stats.listened_seconds)}</strong>
+              <strong>{formatExactDuration(dashboard.summary.listened_seconds)}</strong>
             </article>
             <article>
               <span>Qualified Plays</span>
-              <strong>{stats.total_plays.toLocaleString()}</strong>
+              <strong>{dashboard.summary.qualified_plays.toLocaleString()}</strong>
             </article>
             <article>
               <span>Tracks Played</span>
-              <strong>{stats.tracks_played.toLocaleString()}</strong>
+              <strong>{dashboard.summary.tracks_played.toLocaleString()}</strong>
             </article>
             <article>
               <span>Active Days</span>
-              <strong>{stats.active_days?.toLocaleString() ?? "0"}</strong>
+              <strong>{dashboard.summary.active_days.toLocaleString()}</strong>
             </article>
           </section>
 
@@ -312,7 +340,7 @@ export function Stats() {
                   </div>
                   <span>Focus or hover a bar for exact time.</span>
                 </div>
-                <ActivityChart key={range} buckets={stats.activity} maxSeconds={maxSeconds} />
+                <ActivityChart key={dashboard.range} buckets={dashboard.activity} />
               </section>
 
               <div className="stats-rankings-heading">
@@ -343,42 +371,42 @@ export function Stats() {
               <div className="stats-rankings-grid">
                 <RankingCard
                   title="Top Tracks"
-                  items={stats.top_tracks}
+                  items={dashboard.top_tracks}
                   emptyLabel="No tracks in this range."
-                  getKey={({ track }) => String(track.id)}
+                  getKey={({ track }) => track.path || String(track.id)}
                   getTitle={({ track }) => track.title || "Unknown"}
                   getSubtitle={({ track }) => `${track.artist || "Unknown"} · ${track.album || "Unknown"}`}
-                  getArtworkHash={({ track }) => track.path ? artCache[track.path] : undefined}
-                  getAvailable={({ track }) => track.available !== false && !!track.path}
+                  getArtwork={({ track }) => track.path ? artCache[track.path] : undefined}
+                  getAvailable={({ track }) => !!track.path && track.id >= 0}
                   getPlays={({ play_count }) => play_count}
                   getSeconds={({ listened_seconds }) => listened_seconds}
-                  onOpen={({ track }) => handlePlayTrack({ track })}
+                  onOpen={handlePlayTrack}
                 />
                 <RankingCard
                   title="Top Artists"
-                  items={stats.top_artists ?? []}
+                  items={dashboard.top_artists}
                   emptyLabel="No artists in this range."
-                  getKey={(artist: any) => artist.id}
-                  getTitle={(artist: any) => artist.name || "Unknown"}
+                  getKey={(artist) => artist.id}
+                  getTitle={(artist) => artist.name || "Unknown"}
                   getSubtitle={() => "Artist"}
-                  getArtworkHash={(artist: any) => artist.artwork_hash ?? undefined}
-                  getAvailable={(artist: any) => artist.available ?? true}
-                  getPlays={(artist: any) => artist.play_count ?? 0}
-                  getSeconds={(artist: any) => artist.listened_seconds ?? 0}
-                  onOpen={(artist: any) => handleOpenArtist(artist.name)}
+                  getArtwork={(artist) => artist.path ? artCache[artist.path] : undefined}
+                  getAvailable={(artist) => artist.available}
+                  getPlays={(artist) => artist.play_count}
+                  getSeconds={(artist) => artist.listened_seconds}
+                  onOpen={handleOpenArtist}
                 />
                 <RankingCard
                   title="Top Albums"
-                  items={stats.top_albums ?? []}
+                  items={dashboard.top_albums}
                   emptyLabel="No albums in this range."
-                  getKey={(album: any) => album.id}
-                  getTitle={(album: any) => album.name || "Unknown"}
-                  getSubtitle={(album: any) => album.artist || "Unknown"}
-                  getArtworkHash={(album: any) => album.artwork_hash ?? undefined}
-                  getAvailable={(album: any) => album.available !== false}
-                  getPlays={(album: any) => album.play_count ?? 0}
-                  getSeconds={(album: any) => album.listened_seconds ?? 0}
-                  onOpen={(album: any) => handleOpenAlbum(album.name)}
+                  getKey={(album) => album.id}
+                  getTitle={(album) => album.name || "Unknown"}
+                  getSubtitle={(album) => album.artist || "Unknown"}
+                  getArtwork={(album) => album.path ? artCache[album.path] : undefined}
+                  getAvailable={(album) => album.available}
+                  getPlays={(album) => album.play_count}
+                  getSeconds={(album) => album.listened_seconds}
+                  onOpen={handleOpenAlbum}
                 />
               </div>
             </>
@@ -388,7 +416,7 @@ export function Stats() {
 
       {shareSnapshot && (
         <StatsShareModal
-          isOpen={!!shareSnapshot}
+          isOpen
           snapshot={shareSnapshot}
           onClose={() => setShareSnapshot(null)}
         />
@@ -397,21 +425,36 @@ export function Stats() {
   );
 }
 
-function StatsShareModal({ isOpen, snapshot, onClose }: { isOpen: boolean; snapshot: any; onClose: () => void }) {
+function StatsShareModal({
+  isOpen,
+  snapshot,
+  onClose,
+}: {
+  isOpen: boolean;
+  snapshot: ListeningStatsDashboard | null;
+  onClose: () => void;
+}) {
   if (!isOpen || !snapshot) return null;
 
-  // This is a placeholder - the reference app has a full share modal with canvas rendering
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content" onClick={(event) => event.stopPropagation()}>
         <header className="modal-header">
           <h2>Share Listening Stats</h2>
           <button className="modal-close" onClick={onClose} aria-label="Close">
             <ChevronLeft size={20} />
           </button>
         </header>
-        <div className="modal-body">
-          <p>Share functionality coming soon...</p>
+        <div className="modal-body stats-share-body">
+          <p>
+            {formatCount(snapshot.summary.qualified_plays, "qualified play")} · {formatExactDuration(snapshot.summary.listened_seconds)} listened
+          </p>
+          <p>
+            {formatCount(snapshot.summary.tracks_played, "track")} · {formatCount(snapshot.summary.active_days, "active day")} in the selected range.
+          </p>
+          {snapshot.top_tracks[0] && (
+            <p>Top track: {snapshot.top_tracks[0].track.title || "Unknown"}</p>
+          )}
           <button className="modal-primary" onClick={onClose}>Close</button>
         </div>
       </div>

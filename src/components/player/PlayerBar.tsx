@@ -351,7 +351,7 @@ export function PlayerBar() {
         <Link to="/settings" className="dock-tool-link dock-device" title="Audio output settings" aria-label="Audio output settings">
           <Headphones size={17} />
         </Link>
-        <Link to="/settings" className="dock-tool-link" title="Equalizer settings" aria-label="Equalizer settings">
+        <Link to="/eq" className="dock-tool-link" title="Equalizer" aria-label="Equalizer">
           <SlidersHorizontal size={17} />
         </Link>
         <button

@@ -5,7 +5,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import {
   AudioLines, BarChart3, BookOpen, Clock, Grid2X2, Heart, History, ListMusic,
-  Settings as SettingsIconComponent
+  Settings as SettingsIconComponent, SlidersHorizontal
 } from "lucide-react";
 import { useStore } from "./store";
 import { appStats, onScanProgress, FAVORITES_PLAYLIST_ID } from "./lib/api";
@@ -14,6 +14,7 @@ import { Settings } from "./pages/Settings";
 import { Home } from "./pages/Home";
 import { Playlists } from "./pages/Playlists";
 import { Stats } from "./pages/Stats";
+import { Equalizer } from "./pages/Equalizer";
 import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
 import { ScopePopout } from "./components/analyzer/ScopePopout";
 import { NowPlayingBar } from "./components/NowPlayingBar";
@@ -25,6 +26,7 @@ import { useVisualizerStore } from "./stores/visualizerStore";
 import { useAudioStore } from "./stores/useAudioStore";
 import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
 import type { NativeDspSettings } from "./types/audio";
+import { nativeEqFilterType } from "./types/audio";
 
 const IS_MAC =
   typeof navigator !== "undefined" && /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
@@ -113,7 +115,9 @@ export default function App() {
   }, [masterEnabled, spectrumSettings.fftSize, spectrumSettings.smoothing]);
 
   useEffect(() => {
-    if (outputMode !== "exclusive" || !("__TAURI_INTERNALS__" in window)) return;
+    // Bit-perfect must remain untouched. Every processed path receives the
+    // same native DSP settings; Standard keeps app volume in PcmRenderer.
+    if (outputMode === "bitperfect" || !("__TAURI_INTERNALS__" in window)) return;
     const settings: NativeDspSettings = {
       eq_enabled: eqEnabled,
       preamp_db: dspPreampDb,
@@ -121,12 +125,7 @@ export default function App() {
       bands: eqBands.map((band) => ({
         index: band.index,
         enabled: band.enabled,
-        filter_type:
-          band.filterType === "lowShelf"
-            ? "lowshelf"
-            : band.filterType === "highShelf"
-              ? "highshelf"
-              : "peaking",
+        filter_type: nativeEqFilterType(band.filterType),
         frequency: band.frequency,
         gain_db: band.gainDb,
         q: band.q,
@@ -162,6 +161,7 @@ export default function App() {
     { id: 'home', label: 'Home', icon: <Grid2X2 size={18} /> },
     { id: 'library', label: 'Library', icon: <BookOpen size={18} /> },
     { id: 'playlists', label: 'Playlists', icon: <ListMusic size={18} /> },
+    { id: 'eq', label: 'Equalizer', icon: <SlidersHorizontal size={18} /> },
     { id: 'stats', label: 'Stats', icon: <BarChart3 size={18} /> },
   ];
 
@@ -250,6 +250,7 @@ export default function App() {
                   <Route path="/library" element={<Library />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/playlists" element={<Playlists />} />
+                  <Route path="/eq" element={<Equalizer />} />
                   <Route path="/stats" element={<Stats />} />
                 </Routes>
               </div>

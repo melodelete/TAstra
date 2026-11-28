@@ -253,6 +253,8 @@ impl NativeDspProcessor {
                             EqFilterType::HighShelf => {
                                 filter.set_high_shelf(band.frequency, rate, band.gain_db, band.q)
                             }
+                            EqFilterType::HighPass => filter.set_high_pass(band.frequency, rate, band.q),
+                            EqFilterType::LowPass => filter.set_low_pass(band.frequency, rate, band.q),
                         }
                         filter
                     })
@@ -264,14 +266,28 @@ impl NativeDspProcessor {
         self.dirty = false;
     }
 
-    fn process(&mut self, chunk: &mut [f32], channels: usize, sample_rate: u32, volume: f32) {
+    fn process(
+        &mut self,
+        chunk: &mut [f32],
+        channels: usize,
+        sample_rate: u32,
+        volume: f32,
+        apply_volume: bool,
+        apply_exclusive_dsp: bool,
+    ) {
         if chunk.is_empty() || channels == 0 {
+            return;
+        }
+        // Standard playback is untouched unless the equalizer is enabled.
+        // Exclusive DSP keeps its existing preamp/limiter behavior regardless.
+        if !self.settings.eq_enabled && !apply_exclusive_dsp {
             return;
         }
 
         self.ensure_filters(sample_rate, channels);
-        let preamp_gain = 10.0_f32.powf(self.settings.preamp_db.clamp(-24.0, 24.0) / 20.0);
-        let gain = volume.clamp(0.0, 1.0) * preamp_gain;
+        let preamp_gain = 10.0_f32.powf(self.settings.preamp_db.clamp(-12.0, 12.0) / 20.0);
+        let volume_gain = if apply_volume { volume.clamp(0.0, 1.0) } else { 1.0 };
+        let gain = volume_gain * preamp_gain;
         let eq_enabled = self.settings.eq_enabled;
         let limiter_enabled = self.settings.limiter_enabled;
 
@@ -742,7 +758,10 @@ impl AudioDecoder {
         let track_generation = self.track_generation.clone();
         let dsp_processor = self.dsp_processor.clone();
         let dsp_volume = self.volume.clone();
-        let native_dsp = self.output_mode == PlaybackOutputMode::Exclusive;
+        // Standard and Exclusive are processed paths. Bit-perfect never touches PCM.
+        let native_dsp = self.output_mode != PlaybackOutputMode::BitPerfect;
+        // Exclusive owns volume in this processor; Standard applies it in PcmRenderer.
+        let dsp_applies_volume = self.output_mode == PlaybackOutputMode::Exclusive;
 
         // Start new track (for main thread's track-end detection)
         self.playing.store(true, Ordering::Release);
@@ -1129,7 +1148,7 @@ impl AudioDecoder {
                             dsp_processor
                                 .lock()
                                 .unwrap()
-                                .process(&mut chunk, out_channels, out_rate, volume);
+                                .process(&mut chunk, out_channels, out_rate, volume, dsp_applies_volume, dsp_applies_volume);
                         }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
@@ -1175,7 +1194,7 @@ impl AudioDecoder {
                             dsp_processor
                                 .lock()
                                 .unwrap()
-                                .process(&mut chunk, out_channels, out_rate, volume);
+                                .process(&mut chunk, out_channels, out_rate, volume, dsp_applies_volume, dsp_applies_volume);
                         }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
@@ -1227,7 +1246,7 @@ impl AudioDecoder {
                             dsp_processor
                                 .lock()
                                 .unwrap()
-                                .process(&mut chunk, out_channels, out_rate, volume);
+                                .process(&mut chunk, out_channels, out_rate, volume, dsp_applies_volume, dsp_applies_volume);
                         }
                         // Debug: check sample values
                         if _chunks_sent == 0 || _chunks_sent == 1 {
@@ -1429,4 +1448,58 @@ pub fn list_output_devices() -> Result<Vec<OutputDevice>> {
     }
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(eq_enabled: bool, preamp_db: f32, limiter_enabled: bool) -> NativeDspSettings {
+        NativeDspSettings {
+            eq_enabled,
+            preamp_db,
+            limiter_enabled,
+            bands: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn standard_path_bypasses_pcm_when_eq_is_disabled() {
+        let mut processor = NativeDspProcessor::new();
+        processor.set_settings(settings(false, 6.0, true));
+
+        let mut chunk = vec![0.25_f32; 4];
+        processor.process(&mut chunk, 2, 48_000, 0.4, false, false);
+
+        assert!(chunk.iter().all(|sample| (*sample - 0.25).abs() < f32::EPSILON));
+    }
+
+    #[test]
+    fn standard_path_applies_preamp_without_applying_volume_twice() {
+        let mut processor = NativeDspProcessor::new();
+        processor.set_settings(settings(true, 6.0, false));
+
+        let mut chunk = vec![0.1_f32; 2];
+        processor.process(&mut chunk, 2, 48_000, 0.25, false, false);
+
+        let expected = 0.1 * 10.0_f32.powf(6.0 / 20.0);
+        assert!((chunk[0] - expected).abs() < 1e-5);
+        assert!((chunk[1] - expected).abs() < 1e-5);
+    }
+
+    #[test]
+    fn exclusive_path_applies_volume_and_limiter() {
+        let mut processor = NativeDspProcessor::new();
+        processor.set_settings(settings(false, 0.0, false));
+
+        let mut chunk = vec![0.5_f32; 2];
+        processor.process(&mut chunk, 2, 48_000, 0.5, true, true);
+        assert!((chunk[0] - 0.25).abs() < 1e-5);
+
+        processor.set_settings(settings(false, 0.0, true));
+        let mut chunk = vec![1.0_f32; 2];
+        processor.process(&mut chunk, 2, 48_000, 1.0, true, true);
+        assert!(chunk[0] < 1.0);
+        assert!(chunk[0] > 0.89);
+    }
 }

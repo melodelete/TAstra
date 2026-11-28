@@ -46,20 +46,82 @@ export type Playlist = {
   last_played: string | null;
 };
 export type TrackPreference = { track_id: number; rating: number; favorite: boolean };
-export type RankedTrack = { track: Track; play_count: number; listened_seconds: number };
-export type RankedArtist = { id: number; name: string; play_count: number; listened_seconds: number; artwork_hash: string | null; available: boolean };
-export type RankedAlbum = { id: number; name: string; artist: string; play_count: number; listened_seconds: number; artwork_hash: string | null; available: boolean };
-export type ActivityBucket = { startAt: number; label: string; listened_seconds: number; qualifiedPlays: number };
+export type RankedTrack = { track: Track; play_count: number; listened_seconds: number; last_played: string };
+export type RankedArtist = {
+  id: string;
+  name: string;
+  play_count: number;
+  listened_seconds: number;
+  art_path: string | null;
+  path: string | null;
+  available: boolean;
+};
+export type RankedAlbum = {
+  id: string;
+  name: string;
+  artist: string;
+  play_count: number;
+  listened_seconds: number;
+  art_path: string | null;
+  path: string | null;
+  available: boolean;
+};
+export type ActivityBucket = {
+  start_at: number;
+  label: string;
+  listened_seconds: number;
+  qualified_plays: number;
+};
+/** Compact all-time totals used by the Home greeting. */
 export type ListeningStats = {
   total_plays: number;
   listened_seconds: number;
   tracks_played: number;
+  top_tracks: RankedTrack[];
+};
+export type ListeningHistoryStatus = { generation: number; started_at: number };
+export type ListeningStatsSummary = {
+  listened_seconds: number;
+  qualified_plays: number;
+  tracks_played: number;
   active_days: number;
-  started_at: number;
+};
+export type ListeningStatsDashboard = {
+  status: ListeningHistoryStatus;
+  range: "7d" | "30d" | "1y" | "all";
+  ranking_metric: "plays" | "time";
+  range_start_at: number;
+  range_end_at: number;
+  granularity: "day" | "week" | "month";
+  summary: ListeningStatsSummary;
+  activity: ActivityBucket[];
   top_tracks: RankedTrack[];
   top_artists: RankedArtist[];
   top_albums: RankedAlbum[];
-  activity: ActivityBucket[];
+};
+export type ListeningSessionCheckpoint = {
+  generation: number;
+  session_key: string;
+  segment_key: string;
+  track_path: string;
+  track_title: string | null;
+  track_artist: string | null;
+  track_album: string | null;
+  session_started_at: number;
+  segment_started_at: number;
+  observed_at: number;
+  session_listened_seconds: number;
+  segment_listened_seconds: number;
+  track_duration_seconds: number | null;
+  qualification_eligible: boolean;
+  finalize_segment: boolean;
+  finalize_session: boolean;
+  completed_naturally: boolean;
+};
+export type ListeningCheckpointResult = {
+  qualified_now: boolean;
+  listened_seconds: number;
+  generation: number;
 };
 
 export type RecentTrack = {
@@ -123,6 +185,14 @@ export const libraryRecordTrackPlay = (trackId: number) =>
 export const libraryRecordListenedSeconds = (trackId: number, seconds: number) =>
   invoke<void>("library_record_listened_seconds", { trackId, seconds });
 export const libraryListeningStats = () => invoke<ListeningStats>("library_listening_stats", {});
+export const libraryListeningHistoryStatus = () =>
+  invoke<ListeningHistoryStatus>("library_get_listening_history_status", {});
+export const libraryCheckpointListeningSession = (checkpoint: ListeningSessionCheckpoint) =>
+  invoke<ListeningCheckpointResult>("library_checkpoint_listening_session", { checkpoint });
+export const libraryListeningStatsDashboard = (range: string, metric: "plays" | "time") =>
+  invoke<ListeningStatsDashboard>("library_listening_stats_dashboard", { range, metric });
+export const libraryClearDetailedListeningHistory = () =>
+  invoke<ListeningHistoryStatus>("library_clear_detailed_listening_history", {});
 export const libraryRecentTracks = (limit?: number) => invoke<RecentTrack[]>("library_recent_tracks", { limit });
 /** Lyrics stored beside the audio file or embedded in its tags. */
 export interface LocalLyricsPayload {

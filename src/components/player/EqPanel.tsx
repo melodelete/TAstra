@@ -1,17 +1,16 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SlidersHorizontal,
-  RotateCcw,
-  FileText,
-  ChevronDown,
-  ChevronUp,
+  Download, FileText, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAudioStore } from '@/stores/useAudioStore';
 import { useAudioControls } from '@/hooks/useAudioEvents';
+import {
+  BUILTIN_EQ_PRESETS, EQ_MAX_BANDS, computeCombinedEQMagnitude,
+  serializeEqPreset,
+} from '@/lib/eq';
 import type { EqBand, FilterType } from '@/types/audio';
 
 interface EqPanelProps {
@@ -19,634 +18,431 @@ interface EqPanelProps {
   compact?: boolean;
 }
 
+const FILTER_LABELS: Record<FilterType, string> = {
+  peaking: 'Peaking',
+  lowShelf: 'Low Shelf',
+  highShelf: 'High Shelf',
+  highpass: 'High Pass',
+  lowpass: 'Low Pass',
+};
+
+function formatFrequency(frequency: number): string {
+  return frequency >= 1000 ? `${(frequency / 1000).toFixed(frequency >= 10000 ? 1 : 2)}k` : `${Math.round(frequency)}`;
+}
+
+function frequencyPosition(frequency: number): number {
+  const min = Math.log10(20);
+  const max = Math.log10(20000);
+  return ((Math.log10(Math.max(20, Math.min(20000, frequency))) - min) / (max - min)) * 1000;
+}
+
+function positionFrequency(position: number): number {
+  const min = Math.log10(20);
+  const max = Math.log10(20000);
+  return Math.round(Math.pow(10, min + (Math.max(0, Math.min(1000, position)) / 1000) * (max - min)));
+}
+
+function downloadJson(filename: string, value: unknown): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function EqPanel({ className, compact = false }: EqPanelProps) {
-  const { bands, enabled } = useAudioStore();
-  const { updateEqBand, toggleEq, resetEqualizer, loadAutoEq, getBuiltinProfiles, loadState } = useAudioControls();
-  const [showPresets, setShowPresets] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(!compact);
-  const [customProfileText, setCustomProfileText] = useState('');
-  const [builtinProfiles, setBuiltinProfiles] = useState<Record<string, string>>({});
+  const { bands, enabled, customPresets, activePresetId, dspPreampDb, outputMode } = useAudioStore();
+  const {
+    updateEqBand, toggleEq, setEqPreamp, addEqBand, removeEqBand, applyEqPreset,
+    saveEqPreset, deleteEqPreset, importEqPreset, resetEqualizer, loadAutoEq,
+  } = useAudioControls();
+  const [presetId, setPresetId] = useState(activePresetId ?? '');
+  const [autoEqText, setAutoEqText] = useState('');
+  const [status, setStatus] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bitPerfect = outputMode === 'bitperfect';
 
-  // Load builtin profiles on mount
-  const loadProfiles = useCallback(async () => {
-    const profiles = await getBuiltinProfiles();
-    setBuiltinProfiles(profiles);
-  }, [getBuiltinProfiles]);
-
-  // Initialize
   useEffect(() => {
-    loadProfiles();
-    loadState();
-  }, [loadProfiles, loadState]);
+    setPresetId(activePresetId ?? '');
+  }, [activePresetId]);
 
-  const handleBandUpdate = useCallback((index: number, updates: Partial<EqBand>) => {
-    updateEqBand(index, updates);
-  }, [updateEqBand]);
+  const allPresets = useMemo(() => [...BUILTIN_EQ_PRESETS, ...customPresets], [customPresets]);
+  const selectedPreset = allPresets.find((preset) => preset.id === presetId);
 
-  const handleLoadPreset = useCallback((_name: string, text: string) => {
-    loadAutoEq(text);
-    setShowPresets(false);
-  }, [loadAutoEq]);
+  const handlePreset = (id: string) => {
+    setPresetId(id);
+    const preset = allPresets.find((item) => item.id === id);
+    if (preset) void applyEqPreset(preset);
+  };
 
-  const handleCustomProfile = useCallback(() => {
-    if (customProfileText.trim()) {
-      loadAutoEq(customProfileText);
+  const handleAutoEq = () => {
+    if (!autoEqText.trim()) return;
+    void loadAutoEq(autoEqText, 'Imported AutoEQ.txt').then(() => {
+      setPresetId('');
+      setStatus('AutoEQ profile applied.');
+    });
+  };
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const content = await file.text();
+      if (/\.txt$/i.test(file.name)) {
+        await loadAutoEq(content, file.name);
+      } else {
+        await importEqPreset(content);
+      }
+      setPresetId('');
+      setStatus(`Imported ${file.name}.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not import preset');
     }
-  }, [customProfileText, loadAutoEq]);
+  };
 
   if (compact) {
     return (
-      <div className={cn('eq-panel-compact', className)}>
+      <div className={cn('eq-compact', className)}>
         <button
-          className={cn(
-            'flex items-center gap-2 px-3 py-2 rounded-lg transition-colors',
-            enabled ? 'bg-primary/10 text-primary' : 'hover:bg-accent'
-          )}
-          onClick={() => toggleEq(!enabled)}
-          aria-label={enabled ? 'Disable EQ' : 'Enable EQ'}
+          type="button"
+          className={cn('eq-compact-button', enabled && !bitPerfect && 'active')}
+          onClick={() => void toggleEq(!enabled)}
+          disabled={bitPerfect}
+          title={bitPerfect ? 'EQ is bypassed in bit-perfect mode' : 'Toggle equalizer'}
         >
-          <SlidersHorizontal size={16} />
-          <span className="text-sm font-medium">EQ</span>
-          {enabled && (
-            <span className="px-1.5 py-0.5 text-[10px] font-mono bg-primary/20 text-primary rounded">
-              ON
-            </span>
-          )}
+          <SlidersHorizontal size={16} /> EQ
+          {enabled && !bitPerfect && <span>ON</span>}
         </button>
       </div>
     );
   }
 
   return (
-    <div className={cn('eq-panel bg-background border border-border rounded-xl p-4', className)}>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 rounded-lg text-primary">
-            <SlidersHorizontal size={20} />
-          </div>
-          <div>
-            <h3 className="font-semibold">Parametric EQ</h3>
-            <p className="text-xs text-muted-foreground">20 bands • Real-time processing</p>
-          </div>
+    <div className={cn('eq-editor', className)}>
+      <div className="eq-editor-header">
+        <div>
+          <h2>Equalizer</h2>
+          <p>
+            {bands.length} band{bands.length === 1 ? '' : 's'} · native DSP · 20–20,000 Hz
+          </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 cursor-pointer">
+        <div className="eq-editor-actions">
+          <label className="eq-switch">
             <input
               type="checkbox"
-              checked={enabled}
-              onChange={(e) => toggleEq(e.target.checked)}
-              className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+              checked={enabled && !bitPerfect}
+              disabled={bitPerfect}
+              onChange={(event) => void toggleEq(event.target.checked)}
             />
-            <span className="text-sm font-medium">Enabled</span>
+            <span>Enabled</span>
           </label>
-
-          <button
-            className="tool-btn p-2 rounded-lg hover:bg-accent transition-colors"
-            onClick={() => setShowPresets(!showPresets)}
-            aria-label="Load EQ preset"
-          >
-            <FileText size={16} />
-          </button>
-
-          <button
-            className="tool-btn p-2 rounded-lg hover:bg-accent transition-colors"
-            onClick={resetEqualizer}
-            aria-label="Reset EQ to flat"
-          >
-            <RotateCcw size={16} />
+          <button type="button" className="eq-button" onClick={() => void resetEqualizer()}>
+            <RotateCcw size={14} /> Reset
           </button>
         </div>
       </div>
 
-      {/* Presets Panel */}
-      <AnimatePresence>
-        {showPresets && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="mb-4 overflow-hidden"
+      {bitPerfect && (
+        <p className="eq-notice" role="status">
+          Bit-perfect playback bypasses EQ, preamp, volume, and the limiter. Switch to Standard or Exclusive DSP to use the equalizer.
+        </p>
+      )}
+      {status && <p className="eq-status" role="status">{status}</p>}
+
+      <div className="eq-controls">
+        <label className="eq-field">
+          <span>Preset</span>
+          <select
+            value={presetId}
+            onChange={(event) => handlePreset(event.target.value)}
+            aria-label="EQ preset"
           >
-            <div className="bg-muted/50 rounded-lg p-3">
-              <div className="flex items-center justify-between mb-3">
-                <h4 className="font-medium">EQ Presets</h4>
-                <button
-                  className="text-xs text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowPresets(false)}
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="space-y-2 mb-3">
-                {Object.entries(builtinProfiles).map(([name, text]) => (
-                  <button
-                    key={name}
-                    className="w-full px-3 py-2 text-left text-sm rounded hover:bg-accent transition-colors flex items-center justify-between"
-                    onClick={() => handleLoadPreset(name, text)}
-                  >
-                    <span>{name}</span>
-                    <ChevronDown size={14} className="text-muted-foreground" />
-                  </button>
+            <option value="">Custom</option>
+            <optgroup label="Built-in">
+              {BUILTIN_EQ_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.name}</option>
+              ))}
+            </optgroup>
+            {customPresets.length > 0 && (
+              <optgroup label="My Presets">
+                {customPresets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>{preset.name}</option>
                 ))}
-              </div>
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <div className="eq-preset-actions">
+          <button
+            type="button"
+            className="eq-button"
+            onClick={() => {
+              const name = window.prompt('Save current EQ as preset', selectedPreset?.name ?? 'My EQ');
+              if (name?.trim()) void saveEqPreset(name.trim());
+            }}
+          >
+            Save preset
+          </button>
+          <button
+            type="button"
+            className="eq-button"
+            disabled={!selectedPreset || !customPresets.some((preset) => preset.id === presetId)}
+            onClick={() => presetId && void deleteEqPreset(presetId)}
+            title="Delete selected custom preset"
+          >
+            <Trash2 size={14} />
+          </button>
+          <button type="button" className="eq-button" onClick={() => fileInputRef.current?.click()}>
+            <Upload size={14} /> Import
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.txt,application/json,text/plain"
+            hidden
+            onChange={(event) => void handleImportFile(event.target.files?.[0])}
+          />
+          <button
+            type="button"
+            className="eq-button"
+            onClick={() => downloadJson('tastra-eq-preset.json', serializeEqPreset({
+              name: selectedPreset?.name ?? 'Custom',
+              preampDb: dspPreampDb,
+              bands,
+            }))}
+          >
+            <Download size={14} /> Export
+          </button>
+        </div>
+      </div>
 
-              <div className="border-t border-border pt-3">
-                <label className="block text-xs text-muted-foreground mb-1">
-                  Custom AutoEQ Profile (paste text)
-                </label>
-                <textarea
-                  value={customProfileText}
-                  onChange={(e) => setCustomProfileText(e.target.value)}
-                  placeholder="Paste AutoEQ format text here..."
-                  className="w-full p-2 text-xs font-mono bg-background border border-border rounded focus:ring-1 focus:ring-primary"
-                  rows={4}
-                />
-                <button
-                  className="mt-2 w-full px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity"
-                  onClick={handleCustomProfile}
-                >
-                  Apply Custom Profile
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <label className="eq-preamp">
+        <span>
+          <strong>Preamp</strong>
+          <small>{dspPreampDb > 0 ? '+' : ''}{dspPreampDb.toFixed(1)} dB</small>
+        </span>
+        <input
+          type="range"
+          min={-12}
+          max={12}
+          step={0.5}
+          value={dspPreampDb}
+          disabled={bitPerfect}
+          onChange={(event) => void setEqPreamp(Number(event.target.value))}
+          aria-label="EQ preamp"
+        />
+      </label>
 
-      {/* EQ Bands Grid */}
-      <div className="space-y-3">
-        {bands.map((band, index) => (
+      <FrequencyResponse bands={bands} preampDb={dspPreampDb} enabled={enabled && !bitPerfect} />
+
+      <details className="eq-autoeq">
+        <summary><FileText size={14} /> Import AutoEQ text</summary>
+        <textarea
+          value={autoEqText}
+          onChange={(event) => setAutoEqText(event.target.value)}
+          rows={5}
+          placeholder={'Preamp: -6.2 dB\nFilter 1: ON PK Fc 31 Hz Gain 4.5 dB Q 1.41'}
+          aria-label="AutoEQ profile text"
+        />
+        <button type="button" className="eq-button primary" onClick={handleAutoEq} disabled={!autoEqText.trim()}>
+          Apply AutoEQ
+        </button>
+      </details>
+
+      <div className="eq-bands-header">
+        <h3>Bands</h3>
+        <button
+          type="button"
+          className="eq-button"
+          disabled={bands.length >= EQ_MAX_BANDS}
+          onClick={() => void addEqBand()}
+        >
+          <Plus size={14} /> Add band
+        </button>
+      </div>
+
+      <div className="eq-band-list">
+        {bands.map((band) => (
           <EqBandRow
             key={band.index}
             band={band}
-            index={index}
-            onUpdate={handleBandUpdate}
-            showAdvanced={showAdvanced}
+            onChange={(updates) => void updateEqBand(band.index, updates)}
+            onRemove={() => void removeEqBand(band.index)}
+            canRemove={bands.length > 1}
+            disabled={bitPerfect}
           />
         ))}
       </div>
-
-      {/* Advanced Toggle */}
-      <button
-        className="w-full mt-4 px-3 py-2 text-sm text-muted-foreground hover:text-foreground flex items-center justify-center gap-1"
-        onClick={() => setShowAdvanced(!showAdvanced)}
-      >
-        {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        {showAdvanced ? 'Hide advanced' : 'Show advanced (Q, Filter Type)'}
-      </button>
     </div>
   );
 }
 
 interface EqBandRowProps {
   band: EqBand;
-  index: number;
-  onUpdate: (index: number, updates: Partial<EqBand>) => void;
-  showAdvanced: boolean;
+  onChange: (updates: Partial<EqBand>) => void;
+  onRemove: () => void;
+  canRemove: boolean;
+  disabled: boolean;
 }
 
-function EqBandRow({ band, index, onUpdate, showAdvanced }: EqBandRowProps) {
-  const freqLabel = band.frequency >= 1000
-    ? `${(band.frequency / 1000).toFixed(1)}k`
-    : `${band.frequency}`;
-
-  const filterTypeLabels: Record<FilterType, string> = {
-    peaking: 'PK',
-    lowShelf: 'LS',
-    highShelf: 'HS',
-  };
-
+function EqBandRow({ band, onChange, onRemove, canRemove, disabled }: EqBandRowProps) {
+  const passFilter = band.filterType === 'highpass' || band.filterType === 'lowpass';
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.02 }}
-      className={cn(
-        'eq-band-row p-3 rounded-lg border transition-colors',
-        band.enabled ? 'bg-primary/5 border-primary/20' : 'bg-muted/30'
-      )}
-    >
-      <div className="flex items-center gap-3">
-        {/* Enable Toggle */}
-        <label className="flex items-center gap-2 cursor-pointer">
+    <div className={cn('eq-band', band.enabled && 'active')}>
+      <div className="eq-band-top">
+        <label className="eq-band-enable">
           <input
             type="checkbox"
             checked={band.enabled}
-            onChange={(e) => onUpdate(index, { enabled: e.target.checked })}
-            className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+            disabled={disabled}
+            onChange={(event) => onChange({ enabled: event.target.checked })}
           />
+          <strong>{formatFrequency(band.frequency)} Hz</strong>
         </label>
-
-        {/* Frequency Label */}
-        <div className="w-16 flex items-center">
-          <span className="text-xs font-mono text-muted-foreground">{freqLabel}</span>
-          <span className="text-xs text-muted-foreground ml-1">Hz</span>
-        </div>
-
-        {/* Gain Slider */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs text-muted-foreground">Gain</span>
-            <span className="text-xs font-mono w-10 text-right">
-              {band.gainDb > 0 ? '+' : ''}{band.gainDb.toFixed(1)} dB
-            </span>
-          </div>
+        <button type="button" className="eq-icon-button" onClick={onRemove} disabled={!canRemove || disabled} title="Remove band">
+          <Trash2 size={13} />
+        </button>
+      </div>
+      <div className="eq-band-controls">
+        <label>
+          <span>Frequency</span>
           <input
             type="range"
-            min="-18"
-            max="18"
-            step="0.5"
-            value={band.gainDb}
-            onChange={(e) => onUpdate(index, { gainDb: Number(e.target.value) })}
-            disabled={!band.enabled}
-            className={cn(
-              'w-full h-1.5 appearance-none bg-muted rounded-full',
-              '[&::-webkit-slider-thumb]:appearance-none',
-              '[&::-webkit-slider-thumb]:w-4',
-              '[&::-webkit-slider-thumb]:h-4',
-              '[&::-webkit-slider-thumb]:rounded-full',
-              '[&::-webkit-slider-thumb]:bg-primary',
-              '[&::-moz-range-thumb]:w-4',
-              '[&::-moz-range-thumb]:h-4',
-              '[&::-moz-range-thumb]:rounded-full',
-              '[&::-moz-range-thumb]:bg-primary',
-              'disabled:opacity-50 disabled:cursor-not-allowed'
-            )}
-            aria-label={`Gain ${freqLabel}Hz`}
+            min={0}
+            max={1000}
+            step={1}
+            value={frequencyPosition(band.frequency)}
+            disabled={disabled || !band.enabled}
+            onChange={(event) => onChange({ frequency: positionFrequency(Number(event.target.value)) })}
           />
-        </div>
-
-        {showAdvanced && (
-          <>
-            {/* Filter Type */}
-            <div className="w-24">
-              <label className="text-xs text-muted-foreground block mb-1">Type</label>
-              <select
-                value={band.filterType}
-                onChange={(e) => onUpdate(index, { filterType: e.target.value as FilterType })}
-                disabled={!band.enabled}
-                className="w-full px-2 py-1 text-xs bg-background border border-border rounded focus:ring-1 focus:ring-primary disabled:opacity-50"
-              >
-                <option value="peaking">Peaking</option>
-                <option value="lowShelf">Low Shelf</option>
-                <option value="highShelf">High Shelf</option>
-              </select>
-            </div>
-
-            {/* Q Factor */}
-            <div className="w-24">
-              <label className="text-xs text-muted-foreground block mb-1">Q</label>
-              <input
-                type="range"
-                min="0.1"
-                max="10"
-                step="0.05"
-                value={band.q}
-                onChange={(e) => onUpdate(index, { q: Number(e.target.value) })}
-                disabled={!band.enabled || band.filterType !== 'peaking'}
-                className={cn(
-                  'w-full h-1.5 appearance-none bg-muted rounded-full',
-                  '[&::-webkit-slider-thumb]:appearance-none',
-                  '[&::-webkit-slider-thumb]:w-4',
-                  '[&::-webkit-slider-thumb]:h-4',
-                  '[&::-webkit-slider-thumb]:rounded-full',
-                  '[&::-webkit-slider-thumb]:bg-primary',
-                  'disabled:opacity-50 disabled:cursor-not-allowed'
-                )}
-                aria-label={`Q factor ${freqLabel}Hz`}
-              />
-              <span className="text-xs font-mono text-right block w-full mt-1">
-                {band.q.toFixed(2)}
-              </span>
-            </div>
-          </>
-        )}
-
-        {/* Filter Type Badge (compact) */}
-        {!showAdvanced && band.enabled && (
-          <span className={cn(
-            'px-2 py-0.5 text-[10px] font-mono rounded',
-            band.filterType === 'peaking' && 'bg-blue-500/20 text-blue-400',
-            band.filterType === 'lowShelf' && 'bg-green-500/20 text-green-400',
-            band.filterType === 'highShelf' && 'bg-purple-500/20 text-purple-400'
-          )}>
-            {filterTypeLabels[band.filterType]}
-          </span>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-/* Full-screen EQ Editor for settings page */
-export function FullEqEditor() {
-  const { bands, enabled } = useAudioStore();
-  const { updateEqBand, toggleEq, resetEqualizer, loadAutoEq, getBuiltinProfiles } = useAudioControls();
-  const [builtinProfiles, setBuiltinProfiles] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    getBuiltinProfiles().then(setBuiltinProfiles);
-  }, [getBuiltinProfiles]);
-
-  const handleBandUpdate = useCallback((index: number, updates: Partial<EqBand>) => {
-    updateEqBand(index, updates);
-  }, [updateEqBand]);
-
-  return (
-    <div className="eq-editor h-full p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Parametric Equalizer</h2>
-          <p className="text-muted-foreground">20-band parametric EQ with real-time processing</p>
-        </div>
-        <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => toggleEq(e.target.checked)}
-              className="h-5 w-5 rounded border-border text-primary focus:ring-primary"
-            />
-            <span className="font-medium">Enabled</span>
-          </label>
-          <button
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90"
-            onClick={resetEqualizer}
-          >
-            Reset to Flat
-          </button>
-        </div>
-      </div>
-
-      {/* Visual EQ Curve */}
-      <EqCurveDisplay bands={bands} enabled={enabled} />
-
-      {/* Bands Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {bands.map((band) => (
-          <EqBandCard
-            key={band.index}
-            band={band}
-            onUpdate={handleBandUpdate}
-          />
-        ))}
-      </div>
-
-      {/* Presets */}
-      <div className="border-t border-border pt-6">
-        <h3 className="font-semibold mb-4">Presets</h3>
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(builtinProfiles).map(([name, text]) => (
-            <button
-              key={name}
-              className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-accent transition-colors"
-              onClick={() => loadAutoEq(text)}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface EqBandCardProps {
-  band: EqBand;
-  onUpdate: (index: number, updates: Partial<EqBand>) => void;
-}
-
-function EqBandCard({ band, onUpdate }: EqBandCardProps) {
-  const freqLabel = band.frequency >= 1000
-    ? `${(band.frequency / 1000).toFixed(1)}k`
-    : `${band.frequency}`;
-
-  return (
-    <div className={cn(
-      'p-4 rounded-lg border transition-colors',
-      band.enabled ? 'bg-primary/5 border-primary/20' : 'bg-muted/30'
-    )}>
-      <div className="flex items-center justify-between mb-3">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={band.enabled}
-            onChange={(e) => onUpdate(band.index, { enabled: e.target.checked })}
-            className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-          />
-          <span className="font-mono text-lg font-medium">{freqLabel}</span>
-          <span className="text-xs text-muted-foreground">Hz</span>
+          <small>{Math.round(band.frequency)} Hz</small>
         </label>
-        <span className={cn(
-          'px-2 py-0.5 text-[10px] font-mono rounded',
-          band.filterType === 'peaking' && 'bg-blue-500/20 text-blue-400',
-          band.filterType === 'lowShelf' && 'bg-green-500/20 text-green-400',
-          band.filterType === 'highShelf' && 'bg-purple-500/20 text-purple-400'
-        )}>
-          {band.filterType === 'peaking' ? 'PK' : band.filterType === 'lowShelf' ? 'LS' : 'HS'}
-        </span>
+        <label>
+          <span>Gain</span>
+          <input
+            type="range"
+            min={-12}
+            max={12}
+            step={0.5}
+            value={band.gainDb}
+            disabled={disabled || !band.enabled || passFilter}
+            onChange={(event) => onChange({ gainDb: Number(event.target.value) })}
+          />
+          <small>{band.gainDb > 0 ? '+' : ''}{band.gainDb.toFixed(1)} dB</small>
+        </label>
+        <label>
+          <span>Q</span>
+          <input
+            type="range"
+            min={0.1}
+            max={18}
+            step={0.05}
+            value={band.q}
+            disabled={disabled || !band.enabled}
+            onChange={(event) => onChange({ q: Number(event.target.value) })}
+          />
+          <small>{band.q.toFixed(2)}</small>
+        </label>
+        <label className="eq-band-type">
+          <span>Type</span>
+          <select
+            value={band.filterType}
+            disabled={disabled || !band.enabled}
+            onChange={(event) => onChange({ filterType: event.target.value as FilterType })}
+          >
+            {(Object.keys(FILTER_LABELS) as FilterType[]).map((type) => (
+              <option key={type} value={type}>{FILTER_LABELS[type]}</option>
+            ))}
+          </select>
+        </label>
       </div>
-
-      {/* Gain */}
-      <div className="space-y-2">
-        <div className="flex justify-between text-xs">
-          <span className="text-muted-foreground">Gain</span>
-          <span className="font-mono">{band.gainDb > 0 ? '+' : ''}{band.gainDb.toFixed(1)} dB</span>
-        </div>
-        <input
-          type="range"
-          min="-18"
-          max="18"
-          step="0.5"
-          value={band.gainDb}
-          onChange={(e) => onUpdate(band.index, { gainDb: Number(e.target.value) })}
-          disabled={!band.enabled}
-          className="w-full h-2 appearance-none bg-muted rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary disabled:opacity-50"
-        />
-      </div>
-
-      {/* Advanced Controls */}
-      {band.enabled && (
-        <div className="mt-4 space-y-3 pt-3 border-t border-border">
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1">Filter Type</label>
-            <select
-              value={band.filterType}
-              onChange={(e) => onUpdate(band.index, { filterType: e.target.value as FilterType })}
-              className="w-full px-2 py-1 text-sm bg-background border border-border rounded focus:ring-1 focus:ring-primary"
-            >
-              <option value="peaking">Peaking</option>
-              <option value="lowShelf">Low Shelf</option>
-              <option value="highShelf">High Shelf</option>
-            </select>
-          </div>
-
-          {(band.filterType === 'peaking') && (
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-muted-foreground">Q Factor</span>
-                <span className="font-mono">{band.q.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="0.1"
-                max="10"
-                step="0.05"
-                value={band.q}
-                onChange={(e) => onUpdate(band.index, { q: Number(e.target.value) })}
-                className="w-full h-2 appearance-none bg-muted rounded-full [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary"
-              />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
 
-interface EqCurveDisplayProps {
-  bands: EqBand[];
-  enabled: boolean;
-}
-
-function EqCurveDisplay({ bands, enabled }: EqCurveDisplayProps) {
+function FrequencyResponse({ bands, preampDb, enabled }: { bands: EqBand[]; preampDb: number; enabled: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sampleRate = useAudioStore((state) => state.state.sampleRate || 48000);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const context = canvas.getContext('2d');
+    if (!context) return;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const draw = () => {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * ratio));
+      canvas.height = Math.max(1, Math.floor(rect.height * ratio));
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const width = rect.width;
+      const height = rect.height;
+      const zeroY = height / 2;
+      context.clearRect(0, 0, width, height);
 
-    const drawCurve = () => {
-      const { width, height } = canvas;
-      ctx.clearRect(0, 0, width, height);
+      context.strokeStyle = 'rgba(255,255,255,0.06)';
+      context.lineWidth = 1;
+      for (let index = 0; index <= 10; index += 1) {
+        const x = (index / 10) * width;
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+        context.stroke();
+      }
+      [-12, -6, 0, 6, 12].forEach((db) => {
+        const y = zeroY - (db / 18) * (height / 2);
+        context.beginPath();
+        context.moveTo(0, y);
+        context.lineTo(width, y);
+        context.stroke();
+      });
+
+      context.strokeStyle = 'rgba(255,255,255,0.2)';
+      context.setLineDash([4, 4]);
+      context.beginPath();
+      context.moveTo(0, zeroY);
+      context.lineTo(width, zeroY);
+      context.stroke();
+      context.setLineDash([]);
 
       if (!enabled) return;
-
-      // Frequency response calculation (simplified)
-      const freqs = [20, 31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
-      const response = new Array(freqs.length).fill(0);
-
-      // Calculate combined response
-      bands.filter(b => b.enabled).forEach(band => {
-        for (let i = 0; i < freqs.length; i++) {
-          const f = freqs[i];
-          const f0 = band.frequency;
-          const gain = band.gainDb;
-          const q = band.q;
-
-          let magnitude = 0;
-          if (band.filterType === 'peaking') {
-            const ratio = f / f0;
-            const ratio2 = ratio * ratio;
-            const bandwidth = 1 / q;
-            magnitude = gain * (ratio2 / (ratio2 + ratio * bandwidth + 1));
-          } else if (band.filterType === 'lowShelf') {
-            const ratio = f / f0;
-            magnitude = gain / (1 + ratio * ratio);
-          } else if (band.filterType === 'highShelf') {
-            const ratio = f0 / f;
-            magnitude = gain / (1 + ratio * ratio);
-          }
-
-          response[i] += magnitude;
-        }
-      });
-
-      // Draw grid
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-      ctx.lineWidth = 1;
-      for (let i = 0; i <= 10; i++) {
-        const y = (i / 10) * height;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-      for (let i = 0; i <= 10; i++) {
-        const x = (i / 10) * width;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-
-      // Draw zero line
-      const zeroY = height / 2;
-      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(0, zeroY);
-      ctx.lineTo(width, zeroY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Draw curve
-      const gradient = ctx.createLinearGradient(0, height, 0, 0);
-      gradient.addColorStop(0, 'hsl(220, 100%, 50%)');
-      gradient.addColorStop(0.5, 'hsl(280, 100%, 60%)');
-      gradient.addColorStop(1, 'hsl(340, 100%, 65%)');
-
-      ctx.strokeStyle = gradient;
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      ctx.beginPath();
-      for (let i = 0; i < freqs.length; i++) {
-        const x = (Math.log10(freqs[i]) - Math.log10(20)) / (Math.log10(20000) - Math.log10(20)) * width;
-        const db = Math.max(-18, Math.min(18, response[i]));
+      const gradient = context.createLinearGradient(0, height, 0, 0);
+      gradient.addColorStop(0, '#56bade');
+      gradient.addColorStop(0.5, '#a98cff');
+      gradient.addColorStop(1, '#ff7ab6');
+      context.strokeStyle = gradient;
+      context.lineWidth = 2;
+      context.beginPath();
+      for (let pixel = 0; pixel <= width; pixel += 2) {
+        const frequency = positionFrequency((pixel / Math.max(1, width)) * 1000);
+        const db = Math.max(-18, Math.min(18, preampDb + computeCombinedEQMagnitude(bands, frequency, sampleRate)));
         const y = zeroY - (db / 18) * (height / 2);
-
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (pixel === 0) context.moveTo(pixel, y);
+        else context.lineTo(pixel, y);
       }
-      ctx.stroke();
-
-      // Frequency labels
-      ctx.font = '10px monospace';
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.textAlign = 'center';
-      [20, 100, 1000, 10000, 20000].forEach(f => {
-        const x = (Math.log10(f) - Math.log10(20)) / (Math.log10(20000) - Math.log10(20)) * width;
-        ctx.fillText(f >= 1000 ? `${f/1000}k` : `${f}`, x, height - 4);
-      });
-
-      // dB labels
-      ctx.textAlign = 'right';
-      [-18, -12, -6, 0, 6, 12, 18].forEach(db => {
-        const y = zeroY - (db / 18) * (height / 2);
-        ctx.fillText(`${db > 0 ? '+' : ''}${db}`, 60, y + 3);
-      });
+      context.stroke();
     };
 
-    // Resize handler
-    const resize = () => {
-      const rect = canvas.parentElement?.getBoundingClientRect();
-      if (rect) {
-        canvas.width = rect.width;
-        canvas.height = 200;
-      }
-      drawCurve();
-    };
-
-    resize();
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, [bands, enabled]);
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [bands, enabled, preampDb, sampleRate]);
 
   return (
-    <div className="bg-muted/30 rounded-lg border border-border">
-      <canvas
-        ref={canvasRef}
-        className="w-full h-48"
-        aria-label="EQ frequency response curve"
-      />
+    <div className="eq-response">
+      <canvas ref={canvasRef} aria-label="EQ frequency response" />
+      <div className="eq-response-labels" aria-hidden="true">
+        {[20, 100, 1000, 10000, 20000].map((frequency) => (
+          <span key={frequency}>{frequency >= 1000 ? `${frequency / 1000}k` : frequency}</span>
+        ))}
+      </div>
     </div>
   );
+}
+
+export function FullEqEditor() {
+  return <EqPanel />;
 }

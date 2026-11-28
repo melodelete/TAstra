@@ -7,13 +7,14 @@ import { useAudioStore } from '@/stores/useAudioStore';
 import { useStore } from '../store';
 import type { Track } from '../lib/api';
 import { toQueueTracks } from '../lib/queue';
-import { recordTrackPlayByPath } from './useListeningHistory';
+import { finalizeListeningSession } from './useListeningHistory';
 import {
   getVisualizerFrame,
   startVisualizerFrames,
   subscribeVisualizerFrames,
 } from './useVisualizerFrames';
-import type { NativeOutputStatus, TelemetryPayload, EqBand, AudioDevice, PlaybackOutputMode, TrackInfo } from '@/types/audio';
+import type { NativeOutputStatus, TelemetryPayload, EqBand, EQPreset, AudioDevice, PlaybackOutputMode, TrackInfo } from '@/types/audio';
+import { BUILTIN_EQ_PRESETS, parseAutoEQ } from '@/lib/eq';
 
 // Tauri command types
 interface PlaybackState {
@@ -124,14 +125,15 @@ export function useAudioEvents() {
         const unlistenEvent = await listen<PlaybackEvent>('audio:event', (event: { payload: PlaybackEvent }) => {
           const e = event.payload;
           if (e.type === 'TrackEnded') {
-            // Handle auto-advance
+            // Qualify short tracks only when they finish naturally, before the
+            // next track starts its own listening session.
+            void finalizeListeningSession(true).catch((error: unknown) =>
+              console.error('Could not finalize listening session', error),
+            );
             const { nextTrack } = useAudioStore.getState();
             const next = nextTrack();
             if (next && mounted) {
               void invoke('audio_play_track', { path: next.path, startPos: 0 });
-              void recordTrackPlayByPath(next.path).catch((error: unknown) =>
-                console.error('Could not record auto-advanced track play', error),
-              );
             }
           }
         });
@@ -217,6 +219,16 @@ export function useAudioControls() {
     previousTrack,
     setBand,
     setEnabled: setEqEnabled,
+    setPreampDb,
+    addBand,
+    removeBand,
+    applyPreset,
+    saveCustomPreset,
+    deleteCustomPreset,
+    importPresetFile,
+    importAutoEq,
+    customPresets,
+    activePresetId,
     resetEq,
     setDevices,
     setOutputMode,
@@ -227,9 +239,7 @@ export function useAudioControls() {
     try {
       await invoke('audio_play_track', { path, startPos: 0 });
       setPlaying(true);
-      void recordTrackPlayByPath(path).catch((error: unknown) =>
-        console.error('Could not record track play', error),
-      );
+      // Qualified listening is committed by useListeningHistory, not on start.
       // Track info will be updated via event
     } catch (error) {
       console.error('Failed to play track:', error);
@@ -359,17 +369,44 @@ export function useAudioControls() {
     setEqEnabled(enabled);
   };
 
+  const setEqPreamp = async (db: number) => {
+    setPreampDb(db);
+  };
+
+  const addEqBand = async () => {
+    addBand();
+  };
+
+  const removeEqBand = async (index: number) => {
+    removeBand(index);
+  };
+
+  const applyEqPreset = async (preset: EQPreset) => {
+    applyPreset(preset);
+  };
+
+  const saveEqPreset = async (name: string) => {
+    saveCustomPreset(name);
+  };
+
+  const deleteEqPreset = async (id: string) => {
+    deleteCustomPreset(id);
+  };
+
+  const importEqPreset = async (content: string) => {
+    importPresetFile(content);
+  };
+
   const resetEqualizer = async () => {
     resetEq();
   };
 
-  const loadAutoEq = async (_profileText: string) => {
-    // TODO: Implement
+  const loadAutoEq = async (profileText: string, filename?: string) => {
+    importAutoEq(profileText, filename);
   };
 
-  const getBuiltinProfiles = async () => {
-    return {};
-  };
+  const getBuiltinProfiles = async (): Promise<EQPreset[]> => BUILTIN_EQ_PRESETS;
+  const parseAutoEqPreset = async (text: string, filename?: string) => parseAutoEQ(text, filename);
 
   const loadState = async () => {
     try {
@@ -406,6 +443,8 @@ export function useAudioControls() {
     currentIndex,
     bands,
     eqEnabled,
+    customPresets,
+    activePresetId,
     devices,
     selectedDeviceId,
     play,
@@ -425,8 +464,16 @@ export function useAudioControls() {
     previousTrack,
     updateEqBand,
     toggleEq,
+    setEqPreamp,
+    addEqBand,
+    removeEqBand,
+    applyEqPreset,
+    saveEqPreset,
+    deleteEqPreset,
+    importEqPreset,
     resetEqualizer,
     loadAutoEq,
+    parseAutoEqPreset,
     getBuiltinProfiles,
     loadDevices,
     changeDevice,

@@ -50,6 +50,8 @@ pub enum EqFilterType {
     Peaking,
     LowShelf,
     HighShelf,
+    HighPass,
+    LowPass,
 }
 
 impl Default for EqFilterType {

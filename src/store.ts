@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type {
   Track, ScanProgress, Album, Playlist,
-  TrackPreference, ListeningStats, RecentTrack,
-  LocalLyricsPayload,
+  TrackPreference, ListeningStats, ListeningHistoryStatus, ListeningStatsDashboard,
+  RecentTrack, LocalLyricsPayload,
 } from "./lib/api";
 import * as api from "./lib/api";
 
@@ -52,6 +52,11 @@ type PlayerStore = {
   recordListenedSeconds: (trackId: number, seconds: number) => Promise<void>;
   listeningStats: ListeningStats | null;
   loadListeningStats: () => Promise<void>;
+  listeningStatus: ListeningHistoryStatus | null;
+  listeningDashboard: ListeningStatsDashboard | null;
+  loadListeningHistoryStatus: () => Promise<ListeningHistoryStatus>;
+  loadListeningDashboard: (range: string, metric: "plays" | "time") => Promise<ListeningStatsDashboard>;
+  clearListeningHistory: () => Promise<ListeningHistoryStatus>;
   recentTracks: RecentTrack[];
   loadRecentTracks: (limit?: number) => Promise<void>;
 
@@ -199,6 +204,23 @@ export const useStore = create<PlayerStore>((set, get) => ({
   recordListenedSeconds: async (trackId, seconds) => { await api.libraryRecordListenedSeconds(trackId, seconds); },
   listeningStats: null,
   loadListeningStats: async () => { const listeningStats = await api.libraryListeningStats(); set({ listeningStats }); },
+  listeningStatus: null,
+  listeningDashboard: null,
+  loadListeningHistoryStatus: async () => {
+    const listeningStatus = await api.libraryListeningHistoryStatus();
+    set({ listeningStatus });
+    return listeningStatus;
+  },
+  loadListeningDashboard: async (range, metric) => {
+    const listeningDashboard = await api.libraryListeningStatsDashboard(range, metric);
+    set({ listeningDashboard, listeningStatus: listeningDashboard.status });
+    return listeningDashboard;
+  },
+  clearListeningHistory: async () => {
+    const listeningStatus = await api.libraryClearDetailedListeningHistory();
+    set({ listeningStatus, listeningDashboard: null });
+    return listeningStatus;
+  },
   recentTracks: [] as RecentTrack[],
   loadRecentTracks: async (limit = 10) => { const recentTracks = await api.libraryRecentTracks(limit); set({ recentTracks }); },
 

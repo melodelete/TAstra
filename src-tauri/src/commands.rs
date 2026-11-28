@@ -6,7 +6,11 @@ use serde::Serialize;
 use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, State};
 
-use crate::library::{LibraryDb, ListeningStats, Playlist, RankedTrack, ScanProgress, Track, TrackPreference};
+use crate::library::{
+    ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
+    ListeningStats, ListeningStatsDashboard, LibraryDb, Playlist, RankedTrack, ScanProgress,
+    Track, TrackPreference,
+};
 use crate::tags::{read_lrc_sidecar, read_tags};
 
 #[derive(serde::Serialize)]
@@ -288,6 +292,49 @@ pub fn library_listening_stats(state: State<'_, AppState>) -> Result<ListeningSt
     state
         .db
         .listening_stats()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_get_listening_history_status(
+    state: State<'_, AppState>,
+) -> Result<ListeningHistoryStatus, String> {
+    state
+        .db
+        .listening_history_status()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_checkpoint_listening_session(
+    state: State<'_, AppState>,
+    checkpoint: ListeningSessionCheckpoint,
+) -> Result<ListeningCheckpointResult, String> {
+    state
+        .db
+        .checkpoint_listening_session(checkpoint)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_listening_stats_dashboard(
+    state: State<'_, AppState>,
+    range: Option<String>,
+    metric: Option<String>,
+) -> Result<ListeningStatsDashboard, String> {
+    state
+        .db
+        .listening_stats_dashboard(range, metric)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_clear_detailed_listening_history(
+    state: State<'_, AppState>,
+) -> Result<ListeningHistoryStatus, String> {
+    state
+        .db
+        .clear_detailed_listening_history()
         .map_err(|error| error.to_string())
 }
 

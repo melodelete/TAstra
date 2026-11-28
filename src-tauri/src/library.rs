@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -6,7 +7,7 @@ use std::time::SystemTime;
 
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -22,6 +23,9 @@ use crate::tags::{TrackMeta, read_tags};
 
 const EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
 const TRACK_METADATA_VERSION: i64 = 1;
+const LISTENING_GENERATION_KEY: &str = "listening_history_generation_v1";
+const LISTENING_STARTED_AT_KEY: &str = "listening_history_started_at_v1";
+const RECENT_PLAY_MIN_SECONDS: f64 = 15.0;
 
 /// Reserved id for the built-in Favorites playlist. It is synthesized from
 /// track preferences rather than stored in `playlists`, so it cannot be
@@ -102,6 +106,97 @@ pub struct ListeningStats {
     pub top_tracks: Vec<RankedTrack>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListeningHistoryStatus {
+    pub generation: i64,
+    pub started_at: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ListeningSessionCheckpoint {
+    pub generation: i64,
+    pub session_key: String,
+    pub segment_key: String,
+    pub track_path: String,
+    pub track_title: Option<String>,
+    pub track_artist: Option<String>,
+    pub track_album: Option<String>,
+    pub session_started_at: i64,
+    pub segment_started_at: i64,
+    pub observed_at: i64,
+    pub session_listened_seconds: f64,
+    pub segment_listened_seconds: f64,
+    pub track_duration_seconds: Option<f64>,
+    pub qualification_eligible: bool,
+    #[serde(default)]
+    pub finalize_segment: bool,
+    #[serde(default)]
+    pub finalize_session: bool,
+    #[serde(default)]
+    pub completed_naturally: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ListeningCheckpointResult {
+    pub qualified_now: bool,
+    pub listened_seconds: f64,
+    pub generation: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RankedArtist {
+    pub id: String,
+    pub name: String,
+    pub play_count: i64,
+    pub listened_seconds: f64,
+    pub art_path: Option<String>,
+    pub path: Option<String>,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RankedAlbum {
+    pub id: String,
+    pub name: String,
+    pub artist: String,
+    pub play_count: i64,
+    pub listened_seconds: f64,
+    pub art_path: Option<String>,
+    pub path: Option<String>,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ListeningStatsSummary {
+    pub listened_seconds: f64,
+    pub qualified_plays: i64,
+    pub tracks_played: i64,
+    pub active_days: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ActivityBucket {
+    pub start_at: i64,
+    pub label: String,
+    pub listened_seconds: f64,
+    pub qualified_plays: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ListeningStatsDashboard {
+    pub status: ListeningHistoryStatus,
+    pub range: String,
+    pub ranking_metric: String,
+    pub range_start_at: i64,
+    pub range_end_at: i64,
+    pub granularity: String,
+    pub summary: ListeningStatsSummary,
+    pub activity: Vec<ActivityBucket>,
+    pub top_tracks: Vec<RankedTrack>,
+    pub top_artists: Vec<RankedArtist>,
+    pub top_albums: Vec<RankedAlbum>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ScanProgress {
     pub total: i64,
@@ -113,6 +208,38 @@ pub struct ScanProgress {
 #[derive(Clone)]
 pub struct LibraryDb {
     conn: Arc<std::sync::Mutex<Connection>>,
+}
+
+fn now_ms() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+fn meta_i64(conn: &Connection, key: &str, fallback: i64) -> anyhow::Result<i64> {
+    let value: Option<String> = conn
+        .query_row("SELECT value FROM listening_history_meta WHERE key = ?1", params![key], |row| row.get(0))
+        .optional()?;
+    Ok(value.and_then(|raw| raw.parse().ok()).unwrap_or(fallback))
+}
+
+fn set_meta_i64(conn: &Connection, key: &str, value: i64) -> anyhow::Result<()> {
+    conn.execute(
+        "INSERT INTO listening_history_meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value.to_string()],
+    )?;
+    Ok(())
+}
+
+fn utc_from_ms(ms: i64) -> chrono::DateTime<Utc> {
+    Utc.timestamp_millis_opt(ms).single().unwrap_or_else(Utc::now)
+}
+
+fn local_from_ms(ms: i64) -> chrono::DateTime<Local> {
+    Local.timestamp_millis_opt(ms).single().unwrap_or_else(Local::now)
+}
+
+fn iso_timestamp(ms: i64) -> String {
+    utc_from_ms(ms).to_rfc3339()
 }
 
 impl LibraryDb {
@@ -164,11 +291,48 @@ impl LibraryDb {
                 listened_seconds REAL NOT NULL DEFAULT 0,
                 last_played TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS listening_history_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS listening_sessions (
+                id INTEGER PRIMARY KEY,
+                session_key TEXT UNIQUE NOT NULL,
+                generation INTEGER NOT NULL,
+                track_id INTEGER,
+                track_path TEXT NOT NULL,
+                track_title TEXT,
+                track_artist TEXT,
+                track_album TEXT,
+                started_at INTEGER NOT NULL,
+                last_observed_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                listened_seconds REAL NOT NULL DEFAULT 0,
+                committed_seconds REAL NOT NULL DEFAULT 0,
+                qualified INTEGER NOT NULL DEFAULT 0,
+                completed_naturally INTEGER NOT NULL DEFAULT 0,
+                duration_seconds REAL
+            );
+            CREATE TABLE IF NOT EXISTS listening_segments (
+                id INTEGER PRIMARY KEY,
+                session_key TEXT NOT NULL,
+                segment_key TEXT NOT NULL,
+                started_at INTEGER NOT NULL,
+                observed_at INTEGER NOT NULL,
+                listened_seconds REAL NOT NULL DEFAULT 0,
+                UNIQUE (session_key, segment_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_listening_sessions_observed
+                ON listening_sessions(last_observed_at);
         ",
         )?;
         conn.execute(
             "INSERT OR IGNORE INTO playlists (id, name, created_at) VALUES (?1, 'Favorites', ?2)",
             params![FAVORITES_PLAYLIST_ID, Utc::now().to_rfc3339()],
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO listening_history_meta (key, value) VALUES (?1, '1')",
+            params![LISTENING_GENERATION_KEY],
         )?;
         let has_metadata_version = {
             let mut statement = conn.prepare("PRAGMA table_info(tracks)")?;
@@ -666,6 +830,565 @@ impl LibraryDb {
             listened_seconds,
             tracks_played,
             top_tracks,
+        })
+    }
+
+    pub fn listening_history_status(&self) -> anyhow::Result<ListeningHistoryStatus> {
+        let conn = self.conn.lock().unwrap();
+        Ok(ListeningHistoryStatus {
+            generation: meta_i64(&conn, LISTENING_GENERATION_KEY, 1)?,
+            started_at: meta_i64(&conn, LISTENING_STARTED_AT_KEY, 0)?,
+        })
+    }
+
+    /// Store a pause-aware checkpoint for one listening session. Compact play
+    /// counts and listened seconds are updated only from the delta reported by
+    /// the frontend, and a session can qualify at most once.
+    pub fn checkpoint_listening_session(
+        &self,
+        checkpoint: ListeningSessionCheckpoint,
+    ) -> anyhow::Result<ListeningCheckpointResult> {
+        anyhow::ensure!(
+            checkpoint.session_listened_seconds.is_finite()
+                && checkpoint.session_listened_seconds >= 0.0,
+            "listened seconds must be a finite, non-negative number"
+        );
+        anyhow::ensure!(!checkpoint.session_key.trim().is_empty(), "session key is required");
+        anyhow::ensure!(!checkpoint.track_path.trim().is_empty(), "track path is required");
+
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn.transaction()?;
+        let current_generation = meta_i64(&transaction, LISTENING_GENERATION_KEY, 1)?;
+        anyhow::ensure!(
+            checkpoint.generation == current_generation,
+            "listening history was reset; restart playback to continue tracking"
+        );
+
+        let track_id: Option<i64> = transaction
+            .query_row(
+                "SELECT id FROM tracks WHERE path = ?1",
+                params![checkpoint.track_path],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let observed_at = checkpoint.observed_at.max(checkpoint.session_started_at);
+        let listened = checkpoint.session_listened_seconds;
+
+        // The Stats baseline starts with the first recorded session, not with
+        // the database itself, so old play counts are never guessed as time.
+        let baseline_exists: Option<String> = transaction
+            .query_row(
+                "SELECT value FROM listening_history_meta WHERE key = ?1",
+                params![LISTENING_STARTED_AT_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if baseline_exists.is_none() {
+            set_meta_i64(
+                &transaction,
+                LISTENING_STARTED_AT_KEY,
+                checkpoint.session_started_at,
+            )?;
+        }
+
+        transaction.execute(
+            "INSERT INTO listening_sessions (
+                session_key, generation, track_id, track_path, track_title, track_artist,
+                track_album, started_at, last_observed_at, listened_seconds, committed_seconds,
+                qualified, completed_naturally, duration_seconds
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, 0, ?11)
+             ON CONFLICT(session_key) DO UPDATE SET
+                last_observed_at = MAX(listening_sessions.last_observed_at, excluded.last_observed_at),
+                listened_seconds = MAX(listening_sessions.listened_seconds, excluded.listened_seconds),
+                duration_seconds = COALESCE(excluded.duration_seconds, listening_sessions.duration_seconds),
+                track_title = COALESCE(listening_sessions.track_title, excluded.track_title),
+                track_artist = COALESCE(listening_sessions.track_artist, excluded.track_artist),
+                track_album = COALESCE(listening_sessions.track_album, excluded.track_album)",
+            params![
+                checkpoint.session_key,
+                current_generation,
+                track_id,
+                checkpoint.track_path,
+                checkpoint.track_title,
+                checkpoint.track_artist,
+                checkpoint.track_album,
+                checkpoint.session_started_at,
+                observed_at,
+                listened,
+                checkpoint.track_duration_seconds,
+            ],
+        )?;
+
+        let (committed, was_qualified): (f64, i64) = transaction.query_row(
+            "SELECT committed_seconds, qualified FROM listening_sessions WHERE session_key = ?1",
+            params![checkpoint.session_key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+
+        let delta = (listened - committed).max(0.0);
+        if delta > 0.0 {
+            if let Some(track_id) = track_id {
+                transaction.execute(
+                    "INSERT INTO track_stats (track_id, play_count, listened_seconds, last_played)
+                     VALUES (?1, 0, ?2, ?3)
+                     ON CONFLICT(track_id) DO UPDATE SET
+                       listened_seconds = track_stats.listened_seconds + excluded.listened_seconds",
+                    params![track_id, delta, iso_timestamp(observed_at)],
+                )?;
+            }
+            transaction.execute(
+                "UPDATE listening_sessions SET committed_seconds = ?2 WHERE session_key = ?1",
+                params![checkpoint.session_key, listened],
+            )?;
+        }
+
+        let duration = checkpoint.track_duration_seconds;
+        let short_track = duration.is_some_and(|value| value < RECENT_PLAY_MIN_SECONDS);
+        let threshold = duration
+            .map(|value| value.min(RECENT_PLAY_MIN_SECONDS).max(0.0))
+            .unwrap_or(RECENT_PLAY_MIN_SECONDS);
+        let qualifies = checkpoint.qualification_eligible
+            && was_qualified == 0
+            && if short_track {
+                checkpoint.completed_naturally
+            } else {
+                listened + 1e-6 >= threshold
+            };
+
+        if qualifies {
+            transaction.execute(
+                "UPDATE listening_sessions
+                 SET qualified = 1, completed_naturally = MAX(completed_naturally, ?2)
+                 WHERE session_key = ?1",
+                params![
+                    checkpoint.session_key,
+                    if checkpoint.completed_naturally { 1_i64 } else { 0_i64 },
+                ],
+            )?;
+            if let Some(track_id) = track_id {
+                transaction.execute(
+                    "INSERT INTO track_stats (track_id, play_count, listened_seconds, last_played)
+                     VALUES (?1, 1, 0, ?2)
+                     ON CONFLICT(track_id) DO UPDATE SET
+                       play_count = track_stats.play_count + 1,
+                       last_played = excluded.last_played",
+                    params![track_id, iso_timestamp(observed_at)],
+                )?;
+            }
+        }
+
+        if checkpoint.finalize_segment {
+            transaction.execute(
+                "INSERT INTO listening_segments (
+                    session_key, segment_key, started_at, observed_at, listened_seconds
+                 ) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(session_key, segment_key) DO UPDATE SET
+                   observed_at = excluded.observed_at,
+                   listened_seconds = excluded.listened_seconds",
+                params![
+                    checkpoint.session_key,
+                    checkpoint.segment_key,
+                    checkpoint.segment_started_at,
+                    observed_at,
+                    checkpoint.segment_listened_seconds.max(0.0),
+                ],
+            )?;
+        }
+
+        if checkpoint.finalize_session {
+            transaction.execute(
+                "UPDATE listening_sessions
+                 SET ended_at = ?2, completed_naturally = MAX(completed_naturally, ?3)
+                 WHERE session_key = ?1",
+                params![
+                    checkpoint.session_key,
+                    observed_at,
+                    if checkpoint.completed_naturally { 1_i64 } else { 0_i64 },
+                ],
+            )?;
+        }
+
+        transaction.commit()?;
+        Ok(ListeningCheckpointResult {
+            qualified_now: qualifies,
+            listened_seconds: listened,
+            generation: current_generation,
+        })
+    }
+
+    /// Remove detailed sessions while preserving compact play counts, recents,
+    /// and last-played values. Rotating the generation invalidates in-flight
+    /// frontend sessions so they cannot write into the cleared history.
+    pub fn clear_detailed_listening_history(&self) -> anyhow::Result<ListeningHistoryStatus> {
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn.transaction()?;
+        transaction.execute("DELETE FROM listening_segments", [])?;
+        transaction.execute("DELETE FROM listening_sessions", [])?;
+        let current = meta_i64(&transaction, LISTENING_GENERATION_KEY, 1)?;
+        let generation = current + 1;
+        set_meta_i64(&transaction, LISTENING_GENERATION_KEY, generation)?;
+        transaction.execute(
+            "DELETE FROM listening_history_meta WHERE key = ?1",
+            params![LISTENING_STARTED_AT_KEY],
+        )?;
+        transaction.commit()?;
+        Ok(ListeningHistoryStatus {
+            generation,
+            started_at: 0,
+        })
+    }
+
+    fn activity_buckets(&self, range: &str, start_ms: i64, end_ms: i64) -> Vec<ActivityBucket> {
+        let end_local = local_from_ms(end_ms);
+        let today = end_local.date_naive();
+        let day_start = |date: NaiveDate| -> i64 {
+            date.and_hms_opt(0, 0, 0)
+                .and_then(|value| Local.from_local_datetime(&value).single())
+                .map(|value| value.timestamp_millis())
+                .unwrap_or(start_ms)
+        };
+
+        match range {
+            "7d" | "30d" => {
+                let days = if range == "7d" { 7 } else { 30 };
+                (0..days)
+                    .rev()
+                    .map(|offset| {
+                        let date = today - Duration::days(offset);
+                        let start = day_start(date);
+                        ActivityBucket {
+                            start_at: start,
+                            label: date.format("%m/%d").to_string(),
+                            listened_seconds: 0.0,
+                            qualified_plays: 0,
+                        }
+                    })
+                    .collect()
+            }
+            "1y" => (0..52)
+                .rev()
+                .map(|offset| {
+                    let week = today - Duration::weeks(offset);
+                    let date = week - Duration::days(week.weekday().num_days_from_monday() as i64);
+                    ActivityBucket {
+                        start_at: day_start(date),
+                        label: date.format("%m/%d").to_string(),
+                        listened_seconds: 0.0,
+                        qualified_plays: 0,
+                    }
+                })
+                .collect(),
+            _ => {
+                let mut buckets = Vec::new();
+                let start_date = local_from_ms(start_ms).date_naive();
+                let mut cursor = NaiveDate::from_ymd_opt(start_date.year(), start_date.month(), 1)
+                    .unwrap_or(start_date);
+                let end_month = NaiveDate::from_ymd_opt(end_local.year(), end_local.month(), 1)
+                    .unwrap_or(today);
+                while cursor <= end_month {
+                    let next = if cursor.month() == 12 {
+                        NaiveDate::from_ymd_opt(cursor.year() + 1, 1, 1)
+                    } else {
+                        NaiveDate::from_ymd_opt(cursor.year(), cursor.month() + 1, 1)
+                    }
+                    .unwrap_or(end_month);
+                    buckets.push(ActivityBucket {
+                        start_at: day_start(cursor),
+                        label: cursor.format("%b %Y").to_string(),
+                        listened_seconds: 0.0,
+                        qualified_plays: 0,
+                    });
+                    if next <= cursor {
+                        break;
+                    }
+                    cursor = next;
+                }
+                buckets
+            }
+        }
+    }
+
+    pub fn listening_stats_dashboard(
+        &self,
+        range: Option<String>,
+        ranking_metric: Option<String>,
+    ) -> anyhow::Result<ListeningStatsDashboard> {
+        let range = match range.as_deref() {
+            Some("7d") => "7d",
+            Some("1y") => "1y",
+            Some("all") => "all",
+            _ => "30d",
+        }
+        .to_string();
+        let ranking_metric = if ranking_metric.as_deref() == Some("time") {
+            "time"
+        } else {
+            "plays"
+        }
+        .to_string();
+        let status = self.listening_history_status()?;
+        let end_at = now_ms();
+        let day_ms = 86_400_000_i64;
+        let start_at = match range.as_str() {
+            "7d" => end_at - 6 * day_ms,
+            "30d" => end_at - 29 * day_ms,
+            "1y" => end_at - 364 * day_ms,
+            _ => status.started_at.min(end_at),
+        };
+        let granularity = match range.as_str() {
+            "7d" | "30d" => "day",
+            "1y" => "week",
+            _ => "month",
+        };
+        let mut activity = self.activity_buckets(&range, start_at, end_at);
+
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT s.track_id, s.track_path, s.track_title, s.track_artist, s.track_album,
+                    s.last_observed_at, s.listened_seconds, s.qualified,
+                    t.artist, t.album, t.art_path
+             FROM listening_sessions s
+             LEFT JOIN tracks t ON t.id = s.track_id
+             WHERE s.last_observed_at >= ?1 AND s.listened_seconds > 0",
+        )?;
+        let rows = statement
+            .query_map(params![start_at], |row| {
+                Ok((
+                    row.get::<_, Option<i64>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, f64>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        struct TrackAggregate {
+            track: Track,
+            plays: i64,
+            seconds: f64,
+            last_played: i64,
+        }
+        #[derive(Default)]
+        struct NameAggregate {
+            plays: i64,
+            seconds: f64,
+            art_path: Option<String>,
+            path: Option<String>,
+            available: bool,
+        }
+
+        let mut track_aggregates: HashMap<String, TrackAggregate> = HashMap::new();
+        let mut artist_aggregates: HashMap<String, NameAggregate> = HashMap::new();
+        let mut album_aggregates: HashMap<String, (String, String, NameAggregate)> = HashMap::new();
+        let mut active_days = HashSet::new();
+        let mut summary_seconds = 0.0;
+        let mut summary_plays = 0_i64;
+        let mut ranked_paths = HashSet::new();
+
+        for (
+            db_id,
+            path,
+            snapshot_title,
+            snapshot_artist,
+            snapshot_album,
+            observed_at,
+            seconds,
+            qualified,
+            current_artist,
+            current_album,
+            art_path,
+        ) in rows
+        {
+            let artist = current_artist.or(snapshot_artist).unwrap_or_else(|| "Unknown".to_string());
+            let album = current_album.or(snapshot_album).unwrap_or_else(|| "Unknown".to_string());
+            let title = snapshot_title.unwrap_or_else(|| {
+                Path::new(&path)
+                    .file_stem()
+                    .map(|value| value.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Unknown".to_string())
+            });
+            let available = db_id.is_some();
+
+            summary_seconds += seconds;
+            summary_plays += qualified;
+            ranked_paths.insert(path.clone());
+            active_days.insert(local_from_ms(observed_at).format("%Y-%m-%d").to_string());
+
+            if let Some(index) = activity
+                .iter()
+                .rposition(|bucket| observed_at >= bucket.start_at)
+            {
+                activity[index].listened_seconds += seconds;
+                activity[index].qualified_plays += qualified;
+            }
+
+            let entry = track_aggregates
+                .entry(path.clone())
+                .or_insert_with(|| TrackAggregate {
+                    track: Track {
+                        id: db_id.unwrap_or(-1),
+                        path: path.clone(),
+                        title: Some(title.clone()),
+                        artist: Some(artist.clone()),
+                        album_artist: None,
+                        album: Some(album.clone()),
+                        genre: None,
+                        year: None,
+                        track_no: None,
+                        track_total: None,
+                        disc_no: None,
+                        disc_total: None,
+                        duration_sec: None,
+                        art_path: art_path.clone(),
+                        has_lyrics: false,
+                    },
+                    plays: 0,
+                    seconds: 0.0,
+                    last_played: observed_at,
+                });
+            entry.plays += qualified;
+            entry.seconds += seconds;
+            entry.last_played = entry.last_played.max(observed_at);
+
+            let artist_entry = artist_aggregates.entry(artist.clone()).or_default();
+            artist_entry.plays += qualified;
+            artist_entry.seconds += seconds;
+            artist_entry.available |= available;
+            if artist_entry.art_path.is_none() {
+                artist_entry.art_path = art_path.clone();
+            }
+            if artist_entry.path.is_none() {
+                artist_entry.path = Some(path.clone());
+            }
+
+            let album_key = format!("{}\u{0}{}", artist, album);
+            let album_entry = album_aggregates
+                .entry(album_key.clone())
+                .or_insert_with(|| {
+                    (
+                        album_key.clone(),
+                        album.clone(),
+                        NameAggregate::default(),
+                    )
+                });
+            album_entry.2.plays += qualified;
+            album_entry.2.seconds += seconds;
+            album_entry.2.available |= available;
+            if album_entry.2.art_path.is_none() {
+                album_entry.2.art_path = art_path.clone();
+            }
+            if album_entry.2.path.is_none() {
+                album_entry.2.path = Some(path.clone());
+            }
+        }
+
+        let by_time = ranking_metric == "time";
+        let mut top_tracks: Vec<RankedTrack> = track_aggregates
+            .into_values()
+            .map(|entry| RankedTrack {
+                track: entry.track,
+                play_count: entry.plays,
+                listened_seconds: entry.seconds,
+                last_played: iso_timestamp(entry.last_played),
+            })
+            .collect();
+        top_tracks.sort_by(|a, b| {
+            if by_time {
+                b.listened_seconds
+                    .partial_cmp(&a.listened_seconds)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.play_count.cmp(&a.play_count))
+            } else {
+                b.play_count.cmp(&a.play_count).then_with(|| {
+                    b.listened_seconds
+                        .partial_cmp(&a.listened_seconds)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            }
+        });
+        top_tracks.truncate(10);
+
+        let mut top_artists: Vec<RankedArtist> = artist_aggregates
+            .into_iter()
+            .map(|(name, entry)| RankedArtist {
+                id: name.clone(),
+                name,
+                play_count: entry.plays,
+                listened_seconds: entry.seconds,
+                art_path: entry.art_path,
+                path: entry.path,
+                available: entry.available,
+            })
+            .collect();
+        top_artists.sort_by(|a, b| {
+            if by_time {
+                b.listened_seconds
+                    .partial_cmp(&a.listened_seconds)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.play_count.cmp(&a.play_count))
+            } else {
+                b.play_count.cmp(&a.play_count).then_with(|| {
+                    b.listened_seconds
+                        .partial_cmp(&a.listened_seconds)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            }
+        });
+        top_artists.truncate(10);
+
+        let mut top_albums: Vec<RankedAlbum> = album_aggregates
+            .into_values()
+            .map(|(id, album, entry)| RankedAlbum {
+                id,
+                name: album.clone(),
+                artist: album.split('\u{0}').next().unwrap_or("Unknown").to_string(),
+                play_count: entry.plays,
+                listened_seconds: entry.seconds,
+                art_path: entry.art_path,
+                path: entry.path,
+                available: entry.available,
+            })
+            .collect();
+        top_albums.sort_by(|a, b| {
+            if by_time {
+                b.listened_seconds
+                    .partial_cmp(&a.listened_seconds)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.play_count.cmp(&a.play_count))
+            } else {
+                b.play_count.cmp(&a.play_count).then_with(|| {
+                    b.listened_seconds
+                        .partial_cmp(&a.listened_seconds)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            }
+        });
+        top_albums.truncate(10);
+
+        Ok(ListeningStatsDashboard {
+            status,
+            range,
+            ranking_metric,
+            range_start_at: start_at,
+            range_end_at: end_at,
+            granularity: granularity.to_string(),
+            summary: ListeningStatsSummary {
+                listened_seconds: summary_seconds,
+                qualified_plays: summary_plays,
+                tracks_played: ranked_paths.len() as i64,
+                active_days: active_days.len() as i64,
+            },
+            activity,
+            top_tracks,
+            top_artists,
+            top_albums,
         })
     }
 
@@ -1296,6 +2019,133 @@ mod tests {
         assert_eq!(stats.tracks_played, 1);
         assert_eq!(stats.listened_seconds, 42.5);
         assert_eq!(stats.top_tracks[0].track.id, 1);
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn detailed_listening_history_qualifies_and_dashboard_filters() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-listening-history-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "INSERT INTO tracks (id, path, title, artist, album, duration_sec) VALUES
+                    (1, '/music/long.flac', 'Long', 'Artist', 'Album', 180),
+                    (2, '/music/short.flac', 'Short', 'Artist', 'Album', 8);",
+            )?;
+        }
+
+        let status = db.listening_history_status()?;
+        assert_eq!(status.started_at, 0);
+        let checkpoint = |index: i64,
+                          track_path: &str,
+                          title: &str,
+                          duration: f64,
+                          listened: f64,
+                          natural: bool| ListeningSessionCheckpoint {
+            generation: status.generation,
+            session_key: format!("session-{index}"),
+            segment_key: format!("segment-{index}"),
+            track_path: track_path.to_string(),
+            track_title: Some(title.to_string()),
+            track_artist: Some("Artist".to_string()),
+            track_album: Some("Album".to_string()),
+            session_started_at: now_ms() - (listened * 1000.0) as i64,
+            segment_started_at: now_ms() - (listened * 1000.0) as i64,
+            observed_at: now_ms(),
+            session_listened_seconds: listened,
+            segment_listened_seconds: listened,
+            track_duration_seconds: Some(duration),
+            qualification_eligible: true,
+            finalize_segment: true,
+            finalize_session: natural,
+            completed_naturally: natural,
+        };
+
+        let early = db.checkpoint_listening_session(checkpoint(
+            1,
+            "/music/long.flac",
+            "Long",
+            180.0,
+            14.9,
+            false,
+        ))?;
+        assert!(!early.qualified_now);
+        assert!(db.listening_history_status()?.started_at > 0);
+        let qualified = db.checkpoint_listening_session(checkpoint(
+            1,
+            "/music/long.flac",
+            "Long",
+            180.0,
+            15.1,
+            false,
+        ))?;
+        assert!(qualified.qualified_now);
+        let repeat = db.checkpoint_listening_session(checkpoint(
+            1,
+            "/music/long.flac",
+            "Long",
+            180.0,
+            15.1,
+            false,
+        ))?;
+        assert!(!repeat.qualified_now);
+
+        let short = db.checkpoint_listening_session(checkpoint(
+            2,
+            "/music/short.flac",
+            "Short",
+            8.0,
+            7.0,
+            true,
+        ))?;
+        assert!(short.qualified_now);
+
+        let dashboard = db.listening_stats_dashboard(
+            Some("all".to_string()),
+            Some("plays".to_string()),
+        )?;
+        assert_eq!(dashboard.summary.qualified_plays, 2);
+        assert_eq!(dashboard.summary.tracks_played, 2);
+        assert_eq!(dashboard.summary.active_days, 1);
+        assert_eq!(dashboard.top_tracks.len(), 2);
+        assert_eq!(dashboard.top_tracks[0].track.id, 1);
+        assert!((dashboard.summary.listened_seconds - 22.1).abs() < 0.01);
+
+        let compact = db.listening_stats()?;
+        assert_eq!(compact.total_plays, 2);
+        assert!((compact.listened_seconds - 22.1).abs() < 0.01);
+
+        let cleared = db.clear_detailed_listening_history()?;
+        assert_eq!(cleared.generation, status.generation + 1);
+        assert_eq!(cleared.started_at, 0);
+        assert_eq!(db.listening_history_status()?.started_at, 0);
+        let compact_after_clear = db.listening_stats()?;
+        assert_eq!(compact_after_clear.total_plays, 2);
+        assert!((compact_after_clear.listened_seconds - 22.1).abs() < 0.01);
+        assert!(db
+            .checkpoint_listening_session(checkpoint(
+                3,
+                "/music/long.flac",
+                "Long",
+                180.0,
+                1.0,
+                false,
+            ))
+            .is_err());
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {

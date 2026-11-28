@@ -80,6 +80,34 @@ impl BiquadFilter {
         self.reset();
     }
 
+    pub fn set_high_pass(&mut self, frequency: f32, sample_rate: f32, q: f32) {
+        let omega = 2.0 * PI * frequency / sample_rate.max(1.0);
+        let cos_omega = omega.cos();
+        let alpha = omega.sin() / (2.0 * q.max(0.0001));
+        let a0 = 1.0 + alpha;
+
+        self.b0 = ((1.0 + cos_omega) / 2.0) / a0;
+        self.b1 = -(1.0 + cos_omega) / a0;
+        self.b2 = ((1.0 + cos_omega) / 2.0) / a0;
+        self.a1 = (-2.0 * cos_omega) / a0;
+        self.a2 = (1.0 - alpha) / a0;
+        self.reset();
+    }
+
+    pub fn set_low_pass(&mut self, frequency: f32, sample_rate: f32, q: f32) {
+        let omega = 2.0 * PI * frequency / sample_rate.max(1.0);
+        let cos_omega = omega.cos();
+        let alpha = omega.sin() / (2.0 * q.max(0.0001));
+        let a0 = 1.0 + alpha;
+
+        self.b0 = ((1.0 - cos_omega) / 2.0) / a0;
+        self.b1 = (1.0 - cos_omega) / a0;
+        self.b2 = ((1.0 - cos_omega) / 2.0) / a0;
+        self.a1 = (-2.0 * cos_omega) / a0;
+        self.a2 = (1.0 - alpha) / a0;
+        self.reset();
+    }
+
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
         let output = self.b0 * input + self.b1 * self.x1 + self.b2 * self.x2

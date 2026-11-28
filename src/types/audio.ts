@@ -7,6 +7,9 @@ export const NOW_PLAYING_SUBTITLE_STORAGE_KEY = 'astra-now-playing-subtitle-v1';
 export const BIT_PERFECT_WARNING_STORAGE_KEY = 'astra-bitperfect-warning-dismissed-v1';
 export const EXCLUSIVE_LIMITER_STORAGE_KEY = 'astra-exclusive-limiter-enabled-v1';
 export const EXCLUSIVE_PREAMP_STORAGE_KEY = 'astra-exclusive-preamp-v1';
+export const EQ_CUSTOM_PRESETS_STORAGE_KEY = 'astra-eq-custom-presets';
+export const EQ_DEVICE_PROFILES_STORAGE_KEY = 'astra-eq-device-profiles-v1';
+export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
   return value === 'bitperfect' || value === 'exclusive' ? value : 'standard';
@@ -19,7 +22,7 @@ export function normalizeNowPlayingSubtitleMode(value: unknown): NowPlayingSubti
 export interface NativeEqBand {
   index: number;
   enabled: boolean;
-  filter_type: 'peaking' | 'lowshelf' | 'highshelf';
+  filter_type: 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
   frequency: number;
   gain_db: number;
   q: number;
@@ -80,7 +83,7 @@ export interface PlaybackState {
   nativeStatus: NativeOutputStatus | null;
 }
 
-export type FilterType = 'peaking' | 'lowShelf' | 'highShelf';
+export type FilterType = 'peaking' | 'lowShelf' | 'highShelf' | 'highpass' | 'lowpass';
 
 export interface EqBand {
   index: number;
@@ -89,6 +92,21 @@ export interface EqBand {
   frequency: number;
   gainDb: number;
   q: number;
+}
+
+export interface EQPreset {
+  id: string;
+  name: string;
+  preampDb: number;
+  bands: EqBand[];
+}
+
+export interface EQDeviceProfile {
+  presetId: string | null;
+  enabled: boolean;
+  preampDb: number;
+  bands: EqBand[];
+  updatedAt: number;
 }
 
 export interface TelemetryPayload {
@@ -111,6 +129,16 @@ export interface AutoEqBand {
   q: number;
 }
 
+export function nativeEqFilterType(filterType: FilterType): NativeEqBand['filter_type'] {
+  switch (filterType) {
+    case 'lowShelf': return 'lowshelf';
+    case 'highShelf': return 'highshelf';
+    case 'highpass': return 'highpass';
+    case 'lowpass': return 'lowpass';
+    default: return 'peaking';
+  }
+}
+
 export interface AudioSampleRateChangedEvent {
   sampleRate: number;
   device: string;
@@ -129,18 +157,12 @@ export interface SetEqBandArgs {
   q: number;
 }
 
-export const DEFAULT_EQ_FREQUENCIES = [
-  31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
-  32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384,
-];
-
 export function createDefaultEqBands(): EqBand[] {
-  return DEFAULT_EQ_FREQUENCIES.map((freq, index) => ({
-    index,
-    enabled: false,
-    filterType: 'peaking' as FilterType,
-    frequency: freq,
-    gainDb: 0,
-    q: 1.0,
-  }));
+  return [
+    { index: 0, enabled: true, filterType: 'lowShelf', frequency: 60, gainDb: 0, q: 0.707 },
+    { index: 1, enabled: true, filterType: 'peaking', frequency: 250, gainDb: 0, q: 1 },
+    { index: 2, enabled: true, filterType: 'peaking', frequency: 1000, gainDb: 0, q: 1 },
+    { index: 3, enabled: true, filterType: 'peaking', frequency: 4000, gainDb: 0, q: 1 },
+    { index: 4, enabled: true, filterType: 'highShelf', frequency: 12000, gainDb: 0, q: 0.707 },
+  ];
 }
