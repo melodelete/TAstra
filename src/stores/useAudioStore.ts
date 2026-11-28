@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type {
   AudioDevice, TrackInfo, PlaybackState, EqBand, EQPreset, EQDeviceProfile,
   TelemetryPayload, AutoEqProfile, PlaybackOutputMode, NowPlayingSubtitleMode,
+  RepeatMode,
 } from '@/types/audio';
 import {
   EQ_CUSTOM_PRESETS_STORAGE_KEY,
@@ -11,8 +12,11 @@ import {
   EXCLUSIVE_PREAMP_STORAGE_KEY,
   NOW_PLAYING_SUBTITLE_STORAGE_KEY,
   PLAYBACK_OUTPUT_MODE_STORAGE_KEY,
+  REPEAT_MODE_STORAGE_KEY,
+  SHUFFLE_STORAGE_KEY,
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
+  normalizeRepeatMode,
 } from '@/types/audio';
 import {
   EQ_MAX_BANDS,
@@ -44,6 +48,13 @@ interface QueueSlice {
   setQueue: (tracks: TrackInfo[], startIndex?: number) => void;
   nextTrack: () => TrackInfo | null;
   previousTrack: () => TrackInfo | null;
+}
+
+interface QueuePreferencesSlice {
+  shuffle: boolean;
+  repeat: RepeatMode;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
 }
 
 interface EqSlice {
@@ -122,6 +133,16 @@ function loadDspPreampDb(): number {
 function loadNowPlayingSubtitle(): NowPlayingSubtitleMode {
   if (!localStorageAvailable()) return 'album';
   return normalizeNowPlayingSubtitleMode(localStorage.getItem(NOW_PLAYING_SUBTITLE_STORAGE_KEY));
+}
+
+function loadShuffle(): boolean {
+  if (!localStorageAvailable()) return false;
+  return localStorage.getItem(SHUFFLE_STORAGE_KEY) === 'true';
+}
+
+function loadRepeat(): RepeatMode {
+  if (!localStorageAvailable()) return 'none';
+  return normalizeRepeatMode(localStorage.getItem(REPEAT_MODE_STORAGE_KEY));
 }
 
 function loadCustomPresets(): EQPreset[] {
@@ -235,21 +256,55 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
   setQueue: (tracks: TrackInfo[], startIndex = 0) =>
     set({ queue: tracks, currentIndex: startIndex }),
   nextTrack: () => {
-    const { queue, currentIndex } = get();
-    if (currentIndex + 1 < queue.length) {
-      set({ currentIndex: currentIndex + 1 });
-      return queue[currentIndex + 1];
+    const { queue, currentIndex, repeat, shuffle } = get();
+    if (!queue.length || currentIndex < 0) return null;
+
+    if (repeat === 'one') return queue[currentIndex] ?? null;
+
+    let nextIndex = -1;
+    if (shuffle && queue.length > 1) {
+      while (nextIndex < 0 || nextIndex === currentIndex) {
+        nextIndex = Math.floor(Math.random() * queue.length);
+      }
+    } else if (currentIndex + 1 < queue.length) {
+      nextIndex = currentIndex + 1;
+    } else if (repeat === 'all') {
+      nextIndex = 0;
     }
-    return null;
+
+    if (nextIndex < 0) return null;
+    set({ currentIndex: nextIndex });
+    return queue[nextIndex];
   },
   previousTrack: () => {
-    const { queue, currentIndex } = get();
+    const { queue, currentIndex, repeat } = get();
+    if (!queue.length || currentIndex < 0) return null;
     if (currentIndex > 0) {
       set({ currentIndex: currentIndex - 1 });
       return queue[currentIndex - 1];
     }
+    if (repeat === 'all' && queue.length > 1) {
+      set({ currentIndex: queue.length - 1 });
+      return queue[queue.length - 1];
+    }
     return null;
   },
+});
+
+const createQueuePreferencesSlice = (set: StoreSetter) => ({
+  shuffle: loadShuffle(),
+  repeat: loadRepeat(),
+  toggleShuffle: () => set((state: any) => {
+    const shuffle = !state.shuffle;
+    if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
+    return { shuffle };
+  }),
+  cycleRepeat: () => set((state: any) => {
+    const order: RepeatMode[] = ['none', 'all', 'one'];
+    const repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
+    if (localStorageAvailable()) localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
+    return { repeat };
+  }),
 });
 
 const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
@@ -453,11 +508,12 @@ const createPlayerDisplaySlice = (set: StoreSetter) => ({
 });
 
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice
+  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
     ...createQueueSlice(set, get),
+    ...createQueuePreferencesSlice(set),
     ...createEqSlice(set, get),
     ...createDeviceSlice(set, get),
     ...createTelemetrySlice(set),
@@ -484,6 +540,8 @@ export const useAudioActions = () => useAudioStore((state) => ({
   setQueue: state.setQueue,
   nextTrack: state.nextTrack,
   previousTrack: state.previousTrack,
+  toggleShuffle: state.toggleShuffle,
+  cycleRepeat: state.cycleRepeat,
   setEqBand: state.setBand,
   setEqEnabled: state.setEnabled,
   setEqPreamp: state.setPreampDb,

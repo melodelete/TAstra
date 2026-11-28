@@ -6,6 +6,7 @@ import {
   BookOpen,
   Headphones,
   Heart,
+  Maximize2,
   Music2,
   Pause,
   Play,
@@ -18,6 +19,7 @@ import {
 import { useAudioControls } from '@/hooks/useAudioEvents';
 import { libraryTrack } from '@/lib/api';
 import { useAudioStore } from '@/stores/useAudioStore';
+import { useFullscreenStore } from '@/stores/useFullscreenStore';
 import { useStore } from '@/store';
 
 function formatTime(seconds: number): string {
@@ -36,7 +38,10 @@ export function PlayerBar() {
   const queue = useAudioStore((store) => store.queue);
   const currentIndex = useAudioStore((store) => store.currentIndex);
   const outputMode = useAudioStore((store) => store.outputMode);
+  const shuffle = useAudioStore((store) => store.shuffle);
+  const repeat = useAudioStore((store) => store.repeat);
   const nowPlayingSubtitle = useAudioStore((store) => store.nowPlayingSubtitle);
+  const openFullscreen = useFullscreenStore((store) => store.setOpen);
   const devices = useAudioStore((store) => store.devices);
   const selectedDeviceId = useAudioStore((store) => store.selectedDeviceId);
 
@@ -230,13 +235,20 @@ export function PlayerBar() {
   return (
     <footer className="player-dock" data-empty={track ? undefined : ''}>
       <div className="dock-track">
-        <div className="dock-art-wrapper">
+        <button
+          type="button"
+          className="dock-art-wrapper"
+          onClick={() => openFullscreen(true)}
+          aria-label="Open fullscreen player"
+          title="Open fullscreen player"
+        >
           {artUrl ? (
             <img className="dock-art" src={artUrl} alt="" loading="lazy" />
           ) : (
             <div className="dock-art-empty"><Music2 size={22} /></div>
           )}
-        </div>
+          <span className="dock-art-expand" aria-hidden="true"><Maximize2 size={14} /></span>
+        </button>
         <div className="dock-track-copy">
           <div className="dock-track-title" title={displayTitle}>{displayTitle}</div>
           <div className="dock-track-artist" title={subtitle}>{subtitle}</div>
@@ -260,7 +272,7 @@ export function PlayerBar() {
             type="button"
             className="transport-btn transport-prev"
             onClick={handlePrevious}
-            disabled={queue.length === 0 || currentIndex <= 0}
+            disabled={queue.length === 0 || (currentIndex <= 0 && repeat !== 'all')}
             aria-label="Previous track"
             title="Previous track"
           >
@@ -280,7 +292,7 @@ export function PlayerBar() {
             type="button"
             className="transport-btn transport-next"
             onClick={handleNext}
-            disabled={queue.length === 0 || currentIndex >= queue.length - 1}
+            disabled={queue.length === 0 || (currentIndex >= queue.length - 1 && !shuffle && repeat === 'none')}
             aria-label="Next track"
             title="Next track"
           >
