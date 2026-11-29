@@ -90,6 +90,27 @@ export interface PlaybackState {
   nativeStatus: NativeOutputStatus | null;
 }
 
+export interface MediaQueueEntry {
+  id: string;
+  path: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration_sec: number;
+}
+
+export interface MediaContext {
+  queue: MediaQueueEntry[];
+  current_index: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
+}
+
+export interface MediaCommand {
+  action: string;
+  value?: number | string | boolean | null;
+}
+
 export type FilterType = 'peaking' | 'lowShelf' | 'highShelf' | 'highpass' | 'lowpass';
 
 export interface EqBand {

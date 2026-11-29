@@ -53,6 +53,11 @@ impl AudioEngine {
         self.shared_state.get_state()
     }
 
+    /// Shared state handle for read-only observers such as Now Playing.
+    pub fn shared_state(&self) -> Arc<SharedAudioState> {
+        self.shared_state.clone()
+    }
+
     fn subscribe(&self) -> tokio::sync::broadcast::Receiver<PlaybackEvent> {
         self.event_tx.subscribe()
     }

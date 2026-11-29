@@ -21,6 +21,7 @@ import { NowPlayingBar } from "./components/NowPlayingBar";
 import { LyricsPanel } from "./components/player/LyricsPanel";
 import { FullscreenMode } from "./components/player/FullscreenMode";
 import { useAudioEvents } from "./hooks/useAudioEvents";
+import { useMediaSession } from "./hooks/useMediaSession";
 import { useListeningHistory } from "./hooks/useListeningHistory";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
 import { useVisualizerStore } from "./stores/visualizerStore";
@@ -96,6 +97,7 @@ export default function App() {
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
 
   useAudioEvents();
+  useMediaSession();
   useListeningHistory();
   useVisualizerFrames();
 

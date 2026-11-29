@@ -54,7 +54,9 @@ interface QueuePreferencesSlice {
   shuffle: boolean;
   repeat: RepeatMode;
   toggleShuffle: () => void;
+  setShuffle: (enabled: boolean) => void;
   cycleRepeat: () => void;
+  setRepeat: (mode: RepeatMode) => void;
 }
 
 interface EqSlice {
@@ -299,12 +301,22 @@ const createQueuePreferencesSlice = (set: StoreSetter) => ({
     if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
     return { shuffle };
   }),
+  setShuffle: (enabled: boolean) => {
+    const shuffle = !!enabled;
+    if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
+    set({ shuffle });
+  },
   cycleRepeat: () => set((state: any) => {
     const order: RepeatMode[] = ['none', 'all', 'one'];
     const repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
     if (localStorageAvailable()) localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
     return { repeat };
   }),
+  setRepeat: (mode: RepeatMode) => {
+    const repeat = normalizeRepeatMode(mode);
+    if (localStorageAvailable()) localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
+    set({ repeat });
+  },
 });
 
 const createEqSlice = (set: StoreSetter, get: StoreGetter) => {

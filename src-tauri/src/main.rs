@@ -3,12 +3,14 @@
 mod audio;
 mod commands;
 mod library;
+mod media;
 mod network;
 mod tags;
 
 use audio::AudioEngine;
 use commands::AppState;
 use library::LibraryDb;
+use media::MediaSession;
 use tauri::Manager;
 
 fn main() {
@@ -35,6 +37,14 @@ fn main() {
             // Start the audio event emitter
             let engine = app.state::<AudioEngine>();
             engine.start_event_emitter(app.handle().clone());
+
+            // Register OS Now Playing / media keys on the main run loop.
+            let session = MediaSession::new(app.handle().clone());
+            let main_session = session.clone();
+            app.handle()
+                .run_on_main_thread(move || main_session.attach())?;
+            session.start_publisher(engine.shared_state());
+            app.manage(session);
 
             Ok(())
         })
@@ -93,6 +103,9 @@ fn main() {
             audio::engine::audio_set_visualizer_settings,
             audio::engine::audio_get_visualizer_settings,
             audio::engine::audio_set_visualizer_enabled,
+            // OS Now Playing / media keys
+            media::media_update_context,
+            media::media_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

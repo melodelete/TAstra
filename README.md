@@ -65,6 +65,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Lyrics**
 * **Equalizer**
 * **Fullscreen**
+* **System Now Playing / Media Keys**
 
 ## To-Do
 * **Mini**

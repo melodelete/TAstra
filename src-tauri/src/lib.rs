@@ -3,9 +3,11 @@ mod library;
 mod network;
 mod tags;
 mod commands;
+mod media;
 
 use audio::AudioEngine;
 use commands::AppState;
+use media::MediaSession;
 use library::LibraryDb;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -33,6 +35,15 @@ pub fn run() {
             // Start the audio event emitter
             let engine = app.state::<AudioEngine>();
             engine.start_event_emitter(app.handle().clone());
+
+            // Now Playing must attach on the main run loop (macOS
+            // MPRemoteCommandCenter), while publishing can run on Tokio.
+            let session = MediaSession::new(app.handle().clone());
+            let main_session = session.clone();
+            app.handle()
+                .run_on_main_thread(move || main_session.attach())?;
+            session.start_publisher(engine.shared_state());
+            app.manage(session);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -91,6 +102,9 @@ pub fn run() {
             audio::engine::audio_set_visualizer_settings,
             audio::engine::audio_get_visualizer_settings,
             audio::engine::audio_set_visualizer_enabled,
+            // OS Now Playing / media keys
+            media::media_update_context,
+            media::media_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

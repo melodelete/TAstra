@@ -52,6 +52,9 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
 
+# OS Now Playing / media key integration (MPNowPlayingInfoCenter, SMTC, MPRIS)
+playwire = "2.1.0"
+url = "2"
 
 # Optional network features (off by default)
 reqwest = { version = "0.12", features = ["json"], optional = true }
