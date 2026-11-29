@@ -6,10 +6,14 @@ import {
   BookOpen,
   Headphones,
   Heart,
+  ListMusic,
   Maximize2,
   Music2,
   Pause,
   Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -61,6 +65,12 @@ export function PlayerBar() {
     setVolume: setVolumeLevel,
     nextTrack,
     previousTrack,
+    removeFromQueue,
+    setCurrentIndex,
+    reorderQueue,
+    clearQueue,
+    toggleShuffle,
+    cycleRepeat,
   } = useAudioControls();
 
   const [libraryMeta, setLibraryMeta] = useState<{
@@ -70,6 +80,7 @@ export function PlayerBar() {
     duration: number | null;
   } | null>(null);
   const [scrubPosition, setScrubPosition] = useState<number | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
   const scrubPositionRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
   const lastVolumeRef = useRef(state.volume || 1);
@@ -159,6 +170,20 @@ export function PlayerBar() {
     if (next) void play(next.path);
   }, [nextTrack, play]);
 
+  const handleSelectQueueTrack = useCallback((index: number) => {
+    const selected = setCurrentIndex(index);
+    if (selected) void play(selected.path);
+  }, [play, setCurrentIndex]);
+
+  useEffect(() => {
+    if (!queueOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setQueueOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [queueOpen]);
+
   const updateScrub = useCallback((value: number) => {
     scrubPositionRef.current = value;
     setScrubPosition(value);
@@ -231,6 +256,8 @@ export function PlayerBar() {
   const formatLabel = track
     ? `${track.sampleRate / 1000}kHz / ${track.bitDepth}-bit / ${track.channels}ch`
     : '—';
+  const playedTracks = currentIndex >= 0 ? queue.slice(0, currentIndex) : [];
+  const upcomingTracks = currentIndex >= 0 ? queue.slice(currentIndex + 1) : queue;
 
   return (
     <footer className="player-dock" data-empty={track ? undefined : ''}>
@@ -270,11 +297,23 @@ export function PlayerBar() {
         <div className="transport-controls">
           <button
             type="button"
+            className={`transport-btn transport-shuffle${shuffle ? ' active' : ''}`}
+            onClick={toggleShuffle}
+            disabled={queue.length === 0}
+            aria-label={shuffle ? 'Shuffle on' : 'Shuffle off'}
+            aria-pressed={shuffle}
+            title={shuffle ? 'Shuffle on (S)' : 'Shuffle off (S)'}
+          >
+            <Shuffle size={16} />
+          </button>
+          <button
+            type="button"
             className="transport-btn transport-prev"
             onClick={handlePrevious}
-            disabled={queue.length === 0 || (currentIndex <= 0 && repeat !== 'all')}
+            disabled={queue.length === 0 ||
+              (state.position <= 3 && currentIndex <= 0 && repeat !== 'all')}
             aria-label="Previous track"
-            title="Previous track"
+            title={state.position > 3 ? 'Restart current track' : 'Previous track'}
           >
             <SkipBack size={18} />
           </button>
@@ -297,6 +336,17 @@ export function PlayerBar() {
             title="Next track"
           >
             <SkipForward size={18} />
+          </button>
+          <button
+            type="button"
+            className={`transport-btn transport-repeat${repeat !== 'none' ? ' active' : ''}`}
+            onClick={cycleRepeat}
+            disabled={queue.length === 0}
+            aria-label={repeat === 'none' ? 'Repeat off' : `Repeat ${repeat}`}
+            aria-pressed={repeat !== 'none'}
+            title={repeat === 'none' ? 'Repeat off (R)' : `Repeat ${repeat} (R)`}
+          >
+            {repeat === 'one' ? <Repeat1 size={16} /> : <Repeat size={16} />}
           </button>
         </div>
 
@@ -329,6 +379,16 @@ export function PlayerBar() {
       </div>
 
       <nav className="dock-tools" aria-label="Player tools">
+        <button
+          type="button"
+          className={`dock-tool-link${queueOpen ? ' active' : ''}`}
+          onClick={() => setQueueOpen((open) => !open)}
+          aria-expanded={queueOpen}
+          aria-label={queueOpen ? 'Hide queue' : 'Show queue'}
+          title={queueOpen ? 'Hide queue' : 'Show queue'}
+        >
+          <ListMusic size={17} />
+        </button>
         <div className="dock-volume">
           <button
             type="button"
@@ -382,6 +442,119 @@ export function PlayerBar() {
         <span className="dock-format-label">Format</span>
         <span className="dock-format-value">{formatLabel}</span>
       </div>
+
+      {queueOpen && (
+        <aside className="queue-popover" role="dialog" aria-label="Queue">
+          <header className="queue-popover-header">
+            <div>
+              <strong>Queue</strong>
+              <span>{queue.length} track{queue.length === 1 ? '' : 's'}</span>
+            </div>
+            <button
+              type="button"
+              className="queue-popover-clear"
+              onClick={clearQueue}
+              disabled={!queue.length}
+            >
+              Clear
+            </button>
+          </header>
+
+          <div className="queue-popover-body">
+            {currentIndex >= 0 && queue[currentIndex] && (
+              <section className="queue-section">
+                <h4>Now Playing</h4>
+                <div className="queue-row is-current">
+                  <span className="queue-row-index" aria-hidden="true">♪</span>
+                  <span className="queue-row-copy">
+                    <strong title={queue[currentIndex].title || queue[currentIndex].path}>
+                      {queue[currentIndex].title || fileName(queue[currentIndex].path)}
+                    </strong>
+                    <span>{queue[currentIndex].artist || 'Unknown artist'}</span>
+                  </span>
+                </div>
+              </section>
+            )}
+
+            <section className="queue-section">
+              <h4>
+                Up Next
+                {shuffle && upcomingTracks.length > 0 && (
+                  <span className="queue-shuffle-label">Shuffled</span>
+                )}
+              </h4>
+              {upcomingTracks.length === 0 ? (
+                <p className="queue-empty">Nothing else in the queue.</p>
+              ) : upcomingTracks.map((entry, offset) => {
+                const index = currentIndex >= 0 ? currentIndex + 1 + offset : offset;
+                return (
+                  <div className="queue-row" key={entry.queueId ?? `${entry.path}-${index}`}>
+                    <button
+                      type="button"
+                      className="queue-row-index queue-row-play"
+                      onClick={() => handleSelectQueueTrack(index)}
+                      aria-label={`Play ${entry.title || fileName(entry.path)}`}
+                      title="Play now"
+                    >
+                      {offset + 1}
+                    </button>
+                    <span className="queue-row-copy">
+                      <strong title={entry.title || entry.path}>{entry.title || fileName(entry.path)}</strong>
+                      <span>
+                        {entry.artist || 'Unknown artist'}
+                        {entry.manual && <em className="queue-manual-label">Queued by you</em>}
+                      </span>
+                    </span>
+                    <span className="queue-row-actions">
+                      <button
+                        type="button"
+                        onClick={() => reorderQueue(index, index - 1)}
+                        disabled={offset === 0}
+                        aria-label={`Move ${entry.title || 'track'} up`}
+                        title="Move up"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reorderQueue(index, index + 1)}
+                        disabled={offset === upcomingTracks.length - 1}
+                        aria-label={`Move ${entry.title || 'track'} down`}
+                        title="Move down"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFromQueue(index)}
+                        aria-label={`Remove ${entry.title || 'track'} from queue`}
+                        title="Remove"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </section>
+
+            {playedTracks.length > 0 && (
+              <section className="queue-section">
+                <h4>Previously Played</h4>
+                {playedTracks.map((entry, index) => (
+                  <div className="queue-row is-played" key={entry.queueId ?? `${entry.path}-${index}`}>
+                    <span className="queue-row-index" aria-hidden="true">·</span>
+                    <span className="queue-row-copy">
+                      <strong title={entry.title || entry.path}>{entry.title || fileName(entry.path)}</strong>
+                      <span>{entry.artist || 'Unknown artist'}</span>
+                    </span>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        </aside>
+      )}
     </footer>
   );
 }

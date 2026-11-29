@@ -131,7 +131,7 @@ export function useAudioEvents() {
               console.error('Could not finalize listening session', error),
             );
             const { nextTrack } = useAudioStore.getState();
-            const next = nextTrack();
+            const next = nextTrack('natural');
             if (next && mounted) {
               void invoke('audio_play_track', { path: next.path, startPos: 0 });
             }
@@ -215,8 +215,16 @@ export function useAudioControls() {
     removeFromQueue,
     clearQueue,
     setQueue,
+    setCurrentIndex,
+    reorderQueue,
     nextTrack,
     previousTrack,
+    toggleShuffle,
+    setShuffle,
+    cycleRepeat,
+    setRepeat,
+    shuffle,
+    repeat,
     setBand,
     setEnabled: setEqEnabled,
     setPreampDb,
@@ -248,7 +256,11 @@ export function useAudioControls() {
 
   /// Replace the queue with a whole list (album, playlist, search result, etc.)
   /// without starting playback.
-  const queueCollection = (tracks: Track[], startIndex = 0): TrackInfo[] => {
+  const queueCollection = (
+    tracks: Track[],
+    startIndex = 0,
+    options?: { shuffleStart?: boolean },
+  ): TrackInfo[] => {
     const playable = tracks.filter((track) => !!track.path);
     if (!playable.length) return [];
 
@@ -258,16 +270,27 @@ export function useAudioControls() {
       requestedPath ? playable.findIndex((track) => track.path === requestedPath) : 0,
     );
     const queue = toQueueTracks(playable);
-    setQueue(queue, start);
+    setQueue(queue, start, options);
     useStore.getState().setSelectedTrack(playable[start]);
     return queue;
   };
 
-  /// Queue an entire list and start at the requested item.
-  const playCollection = async (tracks: Track[], startIndex = 0) => {
-    const queue = queueCollection(tracks, startIndex);
+  /// Queue an entire list and start at the requested item. A collection Play
+  /// (no explicit index) starts at a random track when shuffle is enabled.
+  const playCollection = async (
+    tracks: Track[],
+    startIndex?: number,
+    options?: { shuffleStart?: boolean },
+  ) => {
+    const queue = queueCollection(
+      tracks,
+      startIndex ?? 0,
+      { shuffleStart: options?.shuffleStart ?? startIndex === undefined },
+    );
     if (!queue.length) return;
-    await play(queue[useAudioStore.getState().currentIndex].path);
+    const audio = useAudioStore.getState();
+    const current = audio.queue[audio.currentIndex];
+    if (current) await play(current.path);
   };
 
   const playNext = async (path: string) => {
@@ -447,6 +470,8 @@ export function useAudioControls() {
     activePresetId,
     devices,
     selectedDeviceId,
+    shuffle,
+    repeat,
     play,
     queueCollection,
     playCollection,
@@ -460,8 +485,14 @@ export function useAudioControls() {
     removeFromQueue,
     clearQueue,
     setQueue,
+    setCurrentIndex,
+    reorderQueue,
     nextTrack,
     previousTrack,
+    toggleShuffle,
+    setShuffle,
+    cycleRepeat,
+    setRepeat,
     updateEqBand,
     toggleEq,
     setEqPreamp,

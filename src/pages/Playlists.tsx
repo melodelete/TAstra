@@ -448,7 +448,7 @@ export function Playlists() {
         : await libraryPlaylistTracks(playlistId);
       if (!tracks.length) return;
       const startIndex = Math.min(Math.max(trackIndex, 0), tracks.length - 1);
-      await playCollection(tracks, startIndex);
+      await playCollection(tracks, startIndex, { shuffleStart: startIndex === 0 });
       if (playlistId !== FAVORITES_PLAYLIST_ID) {
         await recordPlaylistPlay(playlistId);
       }

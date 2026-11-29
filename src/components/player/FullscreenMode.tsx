@@ -202,18 +202,16 @@ function NextCue() {
   const queue = useAudioStore((store) => store.queue);
   const currentIndex = useAudioStore((store) => store.currentIndex);
   const repeat = useAudioStore((store) => store.repeat);
-  const shuffle = useAudioStore((store) => store.shuffle);
   const playing = useAudioStore((store) => store.state.playing);
   const position = useAudioStore((store) => store.state.position);
   const duration = useAudioStore((store) => store.state.duration);
   const artCache = useStore((store) => store.artCache);
 
   const next = useMemo(() => {
-    // A shuffled next pick is resolved at transition time, so don't announce one.
-    if (shuffle || repeat === 'one' || currentIndex < 0 || queue.length < 2) return null;
+    if (repeat === 'one' || currentIndex < 0 || queue.length < 2) return null;
     if (currentIndex + 1 < queue.length) return queue[currentIndex + 1];
     return repeat === 'all' ? queue[0] : null;
-  }, [currentIndex, queue, repeat, shuffle]);
+  }, [currentIndex, queue, repeat]);
 
   if (!next) return null;
 
@@ -431,7 +429,8 @@ function FullscreenContent() {
   const hasNext = queue.length > 0 && (
     shuffle || repeat !== 'none' || currentIndex < queue.length - 1
   );
-  const hasPrevious = queue.length > 0 && (currentIndex > 0 || repeat === 'all');
+  const hasPrevious = queue.length > 0 &&
+    (state.position > 3 || currentIndex > 0 || repeat === 'all');
 
   return (
     <div className="fullscreen-overlay" role="dialog" aria-modal="true" aria-label="Fullscreen player">
@@ -557,6 +556,7 @@ function FullscreenContent() {
                   className={`fullscreen-control-btn${repeat !== 'none' ? ' active' : ''}`}
                   onClick={cycleRepeat}
                   disabled={queue.length === 0}
+                  aria-pressed={repeat !== 'none'}
                   aria-label={repeat === 'none' ? 'Repeat off' : `Repeat ${repeat}`}
                   title={repeat === 'none' ? 'Repeat off' : `Repeat ${repeat}`}
                 >

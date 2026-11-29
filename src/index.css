@@ -1099,6 +1099,220 @@
   white-space: nowrap;
 }
 
+/* Queue / Up Next popover */
+.queue-popover {
+  position: absolute;
+  right: 20px;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  width: min(420px, calc(100vw - 40px));
+  max-height: min(560px, calc(100vh - 130px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(12, 15, 18, 0.97);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(22px);
+}
+
+.queue-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.queue-popover-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.queue-popover-header strong {
+  color: #e8ebee;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.queue-popover-header span {
+  color: rgba(133, 139, 145, 0.9);
+  font-size: 10px;
+}
+
+.queue-popover-clear {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: rgba(184, 189, 194, 0.9);
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.queue-popover-clear:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.queue-popover-clear:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.queue-popover-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px 12px;
+}
+
+.queue-section + .queue-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.queue-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 6px 8px;
+  color: rgba(94, 98, 103, 0.95);
+  font: 600 9px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.queue-shuffle-label {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: rgba(36, 186, 240, 0.14);
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+
+.queue-empty {
+  margin: 0;
+  padding: 8px 6px;
+  color: rgba(133, 139, 145, 0.85);
+  font-size: 11px;
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 6px;
+  border-radius: 7px;
+}
+
+.queue-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.queue-row.is-current {
+  background: rgba(36, 186, 240, 0.09);
+}
+
+.queue-row.is-played {
+  opacity: 0.55;
+}
+
+.queue-row-index {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  color: rgba(133, 139, 145, 0.9);
+  background: transparent;
+  font: 500 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+button.queue-row-index {
+  cursor: pointer;
+}
+
+button.queue-row-index:hover {
+  color: var(--accent);
+  background: rgba(36, 186, 240, 0.12);
+}
+
+.queue-row-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.queue-row-copy strong,
+.queue-row-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-row-copy strong {
+  color: #d9dde0;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.queue-row-copy > span {
+  color: rgba(133, 139, 145, 0.9);
+  font-size: 9px;
+}
+
+.queue-manual-label {
+  margin-left: 6px;
+  color: var(--accent);
+  font-style: normal;
+}
+
+.queue-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.queue-row:hover .queue-row-actions,
+.queue-row:focus-within .queue-row-actions {
+  opacity: 1;
+}
+
+.queue-row-actions button {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  color: rgba(154, 160, 166, 0.9);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.queue-row-actions button:hover:not(:disabled) {
+  color: var(--accent);
+  background: rgba(36, 186, 240, 0.12);
+}
+
+.queue-row-actions button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
 /* Responsive adjustments */
 @media (max-width: 1200px) {
   .player-dock {

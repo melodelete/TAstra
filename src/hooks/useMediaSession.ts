@@ -137,8 +137,8 @@ async function handleCommand(command: MediaCommand): Promise<void> {
       if (typeof command.value !== 'string') break;
       const index = audio.queue.findIndex((track, i) => mediaTrackId(track.path, i) === command.value);
       if (index < 0) break;
-      audio.setQueue(audio.queue, index);
-      await playPath(audio.queue[index].path);
+      const selected = audio.setCurrentIndex(index);
+      if (selected) await playPath(selected.path);
       break;
     }
     case 'raise':

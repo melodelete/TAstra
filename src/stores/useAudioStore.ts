@@ -39,14 +39,32 @@ interface PlaybackSlice {
   setSampleRate: (sampleRate: number) => void;
 }
 
+export interface QueueEntry extends TrackInfo {
+  queueId: string;
+  /** Added explicitly from a row/collection Queue action. */
+  manual: boolean;
+  /** Moved by the user in Up Next, so shuffle must not reorder it. */
+  orderLocked: boolean;
+}
+
+export type QueueAdvanceReason = 'manual' | 'natural';
+
 interface QueueSlice {
-  queue: TrackInfo[];
+  queue: QueueEntry[];
+  /** Underlying collection order, before shuffle or manual reordering. */
+  baseQueue: QueueEntry[];
   currentIndex: number;
   addToQueue: (tracks: TrackInfo[]) => void;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
-  setQueue: (tracks: TrackInfo[], startIndex?: number) => void;
-  nextTrack: () => TrackInfo | null;
+  setQueue: (
+    tracks: TrackInfo[],
+    startIndex?: number,
+    options?: { shuffleStart?: boolean },
+  ) => void;
+  setCurrentIndex: (index: number) => TrackInfo | null;
+  reorderQueue: (from: number, to: number) => void;
+  nextTrack: (reason?: QueueAdvanceReason) => TrackInfo | null;
   previousTrack: () => TrackInfo | null;
 }
 
@@ -210,6 +228,69 @@ const defaultPlaybackState: PlaybackState = {
 type StoreSetter = (partial: Record<string, unknown> | ((state: any) => Record<string, unknown>)) => void;
 type StoreGetter = () => any;
 
+let queueIdCounter = 0;
+
+function createQueueEntry(track: TrackInfo, manual = false): QueueEntry {
+  queueIdCounter += 1;
+  return {
+    ...track,
+    queueId: `q-${Date.now().toString(36)}-${queueIdCounter.toString(36)}`,
+    manual,
+    orderLocked: false,
+  };
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+
+function isPinned(entry: QueueEntry): boolean {
+  return entry.manual || entry.orderLocked;
+}
+
+function buildPass(baseQueue: QueueEntry[], shuffle: boolean): QueueEntry[] {
+  const pinned = baseQueue.filter(isPinned);
+  const collection = baseQueue.filter((entry) => !isPinned(entry));
+  if (!shuffle || collection.length < 2) return [...baseQueue];
+  // A new shuffled pass may start anywhere, not always at the top.
+  const randomOrder = shuffled(collection);
+  return [...randomOrder, ...pinned];
+}
+
+function rebuildForShuffle(state: any, enabled: boolean): Record<string, unknown> {
+  const queue = state.queue as QueueEntry[];
+  const baseQueue = state.baseQueue as QueueEntry[];
+  if (!queue.length || state.currentIndex < 0) {
+    return {
+      queue: enabled ? buildPass(baseQueue, true) : [...baseQueue],
+      currentIndex: state.currentIndex,
+    };
+  }
+
+  const currentIndex = state.currentIndex as number;
+  const history = queue.slice(0, currentIndex + 1);
+  const heard = new Set(history.map((entry) => entry.queueId));
+  const remaining = baseQueue.filter((entry) => !heard.has(entry.queueId));
+  // Keep entries that were introduced without going through setQueue.
+  for (const entry of queue.slice(currentIndex + 1)) {
+    if (!remaining.some((item) => item.queueId === entry.queueId)) remaining.push(entry);
+  }
+
+  const tail = enabled
+    ? [
+        ...shuffled(remaining.filter((entry) => !isPinned(entry))),
+        ...remaining.filter(isPinned),
+      ]
+    : remaining;
+
+  return { queue: [...history, ...tail], currentIndex };
+}
+
 function saveProfile(set: StoreSetter, get: StoreGetter): void {
   if (restoringDeviceProfile) return;
   const state = get();
@@ -245,47 +326,143 @@ const createPlaybackSlice = (set: StoreSetter) => ({
 });
 
 const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
-  queue: [] as TrackInfo[],
+  queue: [] as QueueEntry[],
+  baseQueue: [] as QueueEntry[],
   currentIndex: -1,
-  addToQueue: (tracks: TrackInfo[]) =>
-    set((state: any) => ({ queue: [...state.queue, ...tracks] })),
-  removeFromQueue: (index: number) =>
-    set((state: any) => ({
-      queue: state.queue.filter((_: any, i: number) => i !== index),
+  addToQueue: (tracks: TrackInfo[]) => set((state: any) => {
+    const additions = tracks
+      .filter((track) => !!track.path)
+      .map((track) => createQueueEntry(track, true));
+    if (!additions.length) return {};
+    return {
+      queue: [...state.queue, ...additions],
+      baseQueue: [...state.baseQueue, ...additions],
+    };
+  }),
+  removeFromQueue: (index: number) => set((state: any) => {
+    const queue = state.queue as QueueEntry[];
+    const removed = queue[index];
+    if (!removed) return {};
+    return {
+      queue: queue.filter((_: QueueEntry, i: number) => i !== index),
+      baseQueue: (state.baseQueue as QueueEntry[]).filter(
+        (entry) => entry.queueId !== removed.queueId,
+      ),
       currentIndex: index <= state.currentIndex ? state.currentIndex - 1 : state.currentIndex,
-    })),
-  clearQueue: () => set({ queue: [], currentIndex: -1 }),
-  setQueue: (tracks: TrackInfo[], startIndex = 0) =>
-    set({ queue: tracks, currentIndex: startIndex }),
-  nextTrack: () => {
-    const { queue, currentIndex, repeat, shuffle } = get();
-    if (!queue.length || currentIndex < 0) return null;
+    };
+  }),
+  clearQueue: () => set({ queue: [], baseQueue: [], currentIndex: -1 }),
+  setQueue: (
+    tracks: TrackInfo[],
+    startIndex = 0,
+    options?: { shuffleStart?: boolean },
+  ) => set((state: any) => {
+    const collection = tracks
+      .filter((track) => !!track.path)
+      .map((track) => createQueueEntry(track));
+    if (!collection.length) return {};
 
-    if (repeat === 'one') return queue[currentIndex] ?? null;
+    // Explicitly queued tracks survive a new collection so they can interrupt
+    // or follow it, as they do in the desktop player.
+    const manual = (state.baseQueue as QueueEntry[]).filter((entry) => entry.manual);
+    const baseQueue = [...collection, ...manual];
+    const shuffle = !!state.shuffle;
 
-    let nextIndex = -1;
-    if (shuffle && queue.length > 1) {
-      while (nextIndex < 0 || nextIndex === currentIndex) {
-        nextIndex = Math.floor(Math.random() * queue.length);
-      }
-    } else if (currentIndex + 1 < queue.length) {
-      nextIndex = currentIndex + 1;
-    } else if (repeat === 'all') {
-      nextIndex = 0;
+    if (!shuffle) {
+      const start = Math.max(0, Math.min(startIndex, collection.length - 1));
+      return { queue: baseQueue, baseQueue, currentIndex: start };
     }
 
-    if (nextIndex < 0) return null;
-    set({ currentIndex: nextIndex });
-    return queue[nextIndex];
+    const shuffleStart = options?.shuffleStart ?? startIndex === 0;
+    if (shuffleStart && collection.length > 1) {
+      const randomOrder = shuffled(collection);
+      return {
+        queue: [...randomOrder, ...manual],
+        baseQueue,
+        currentIndex: 0,
+      };
+    }
+
+    const start = Math.max(0, Math.min(startIndex, collection.length - 1));
+    const first = collection[start];
+    const rest = collection.filter((entry) => entry.queueId !== first.queueId);
+    return {
+      queue: [first, ...shuffled(rest), ...manual],
+      baseQueue,
+      currentIndex: 0,
+    };
+  }),
+  setCurrentIndex: (index: number) => {
+    const { queue } = get();
+    if (index < 0 || index >= queue.length) return null;
+    set({ currentIndex: index });
+    return queue[index];
+  },
+  reorderQueue: (from: number, to: number) => set((state: any) => {
+    const queue = state.queue as QueueEntry[];
+    const currentIndex = state.currentIndex as number;
+    if (
+      from <= currentIndex || to <= currentIndex ||
+      from < 0 || to < 0 || from >= queue.length || to >= queue.length ||
+      from === to
+    ) return {};
+
+    const reordered = [...queue];
+    const [moved] = reordered.splice(from, 1);
+    reordered.splice(to, 0, moved);
+    // A manual Up Next order wins even while shuffle is enabled.
+    const nextQueue = [
+      ...reordered.slice(0, currentIndex + 1),
+      ...reordered.slice(currentIndex + 1).map((entry) => ({ ...entry, orderLocked: true })),
+    ];
+    const ids = new Set(nextQueue.map((entry) => entry.queueId));
+    return {
+      queue: nextQueue,
+      baseQueue: [
+        ...nextQueue,
+        ...(state.baseQueue as QueueEntry[]).filter((entry) => !ids.has(entry.queueId)),
+      ],
+    };
+  }),
+  nextTrack: (reason: QueueAdvanceReason = 'manual') => {
+    const state = get();
+    const queue = state.queue as QueueEntry[];
+    const currentIndex = state.currentIndex as number;
+    if (!queue.length || currentIndex < 0) return null;
+
+    // Repeat One repeats at the natural end; manual Next still advances.
+    if (reason === 'natural' && state.repeat === 'one') return queue[currentIndex] ?? null;
+
+    if (currentIndex + 1 < queue.length) {
+      set({ currentIndex: currentIndex + 1 });
+      return queue[currentIndex + 1];
+    }
+
+    if (state.repeat === 'all') {
+      const baseQueue = (state.baseQueue.length ? state.baseQueue : queue) as QueueEntry[];
+      const nextQueue = buildPass(baseQueue, !!state.shuffle);
+      set({ queue: nextQueue, baseQueue, currentIndex: 0 });
+      return nextQueue[0] ?? null;
+    }
+
+    return null;
   },
   previousTrack: () => {
-    const { queue, currentIndex, repeat } = get();
+    const state = get();
+    const queue = state.queue as QueueEntry[];
+    const currentIndex = state.currentIndex as number;
     if (!queue.length || currentIndex < 0) return null;
+
+    if (state.state.position > 3) {
+      set({ state: { ...state.state, position: 0 } });
+      return queue[currentIndex] ?? null;
+    }
+
     if (currentIndex > 0) {
       set({ currentIndex: currentIndex - 1 });
       return queue[currentIndex - 1];
     }
-    if (repeat === 'all' && queue.length > 1) {
+    if (state.repeat === 'all' && queue.length > 1) {
       set({ currentIndex: queue.length - 1 });
       return queue[queue.length - 1];
     }
@@ -299,13 +476,14 @@ const createQueuePreferencesSlice = (set: StoreSetter) => ({
   toggleShuffle: () => set((state: any) => {
     const shuffle = !state.shuffle;
     if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
-    return { shuffle };
+    return { ...rebuildForShuffle(state, shuffle), shuffle };
   }),
-  setShuffle: (enabled: boolean) => {
+  setShuffle: (enabled: boolean) => set((state: any) => {
     const shuffle = !!enabled;
     if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
-    set({ shuffle });
-  },
+    if (shuffle === state.shuffle) return { shuffle };
+    return { ...rebuildForShuffle(state, shuffle), shuffle };
+  }),
   cycleRepeat: () => set((state: any) => {
     const order: RepeatMode[] = ['none', 'all', 'one'];
     const repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
@@ -550,10 +728,14 @@ export const useAudioActions = () => useAudioStore((state) => ({
   removeFromQueue: state.removeFromQueue,
   clearQueue: state.clearQueue,
   setQueue: state.setQueue,
+  setCurrentIndex: state.setCurrentIndex,
+  reorderQueue: state.reorderQueue,
   nextTrack: state.nextTrack,
   previousTrack: state.previousTrack,
   toggleShuffle: state.toggleShuffle,
+  setShuffle: state.setShuffle,
   cycleRepeat: state.cycleRepeat,
+  setRepeat: state.setRepeat,
   setEqBand: state.setBand,
   setEqEnabled: state.setEnabled,
   setEqPreamp: state.setPreampDb,
