@@ -1,12 +1,77 @@
-import { useEffect, useState, useCallback, useMemo, useRef, type CSSProperties } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, type ChangeEvent, type CSSProperties } from "react";
 import {
   Search, RefreshCw, Music, Play, Disc3, Users,
-  ArrowDownWideNarrow, Columns3, Shuffle, Filter
+  ArrowDownWideNarrow, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
 import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
+import { toQueueTracks } from "../lib/queue";
+
+function uniqueValues(values: (string | null | undefined)[]): string[] {
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => !!value))];
+}
+
+function collectionYears(tracks: Track[]): string | null {
+  const years = uniqueValues(tracks.map((track) => track.year))
+    .filter((year) => /^\d{4}$/.test(year))
+    .sort();
+  if (!years.length) return null;
+  return years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
+}
+
+function collectionDuration(tracks: Track[]): string | null {
+  const seconds = tracks.reduce((total, track) => total + Math.max(0, track.duration_sec ?? 0), 0);
+  if (seconds < 60) return null;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours && minutes) return `${hours} hr ${minutes} min`;
+  if (hours) return `${hours} hr`;
+  return `${minutes} min`;
+}
+
+function resizeArtistImage(file: File, maxSize = 512): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read image"));
+    reader.onload = () => {
+      const source = String(reader.result);
+      const image = new Image();
+      image.onerror = () => reject(new Error("Could not decode image"));
+      image.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(1, image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) {
+          resolve(source);
+          return;
+        }
+        context.fillStyle = "#0a0c0f";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.86));
+      };
+      image.src = source;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function cssPixels(value: string): number {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function detailCollapseDistance(element: HTMLElement | null): number {
+  if (!element) return 74;
+  const style = window.getComputedStyle(element);
+  const expanded = cssPixels(style.getPropertyValue("--library-detail-header-expanded-height"));
+  const collapsed = cssPixels(style.getPropertyValue("--library-detail-header-collapsed-height"));
+  return Math.max(0, (expanded || 132) - (collapsed || 58));
+}
 
 export function Library() {
   const tracks = useStore((s) => s.tracks);
@@ -23,9 +88,14 @@ export function Library() {
   const setLibraryView = useStore((s) => s.setLibraryView);
   const isBrowsingAlbum = useStore((s) => s.isBrowsingAlbum);
   const setIsBrowsingAlbum = useStore((s) => s.setIsBrowsingAlbum);
+  const selectedArtist = useStore((s) => s.selectedArtist);
+  const setSelectedArtist = useStore((s) => s.setSelectedArtist);
   const albums = useStore((s) => s.albums);
   const artists = useStore((s) => s.artists);
   const artistArt = useStore((s) => s.artistArt);
+  const artistArtOverrides = useStore((s) => s.artistArtOverrides);
+  const setArtistArtOverride = useStore((s) => s.setArtistArtOverride);
+  const clearArtistArtOverride = useStore((s) => s.clearArtistArtOverride);
   const preloadArtistArt = useStore((s) => s.preloadArtistArt);
   const fetchAlbums = useStore((s) => s.fetchAlbums);
   const fetchArtists = useStore((s) => s.fetchArtists);
@@ -35,33 +105,63 @@ export function Library() {
   const playingTrackId = useStore((s) => s.playingTrackId);
   const artCache = useStore((s) => s.artCache);
   const preloadTrackArt = useStore((s) => s.preloadTrackArt);
-  const { playCollection, queueCollection } = useAudioControls();
+  const { playCollection, queueCollection, addToQueue, setShuffle } = useAudioControls();
 
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("title");
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState({ artist: true, album: true, codec: true });
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [showSingles, setShowSingles] = useState(true);
   const trackListRef = useRef<HTMLDivElement>(null);
+  const detailHeaderRef = useRef<HTMLElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [containerHeight, setContainerHeight] = useState(0);
+  const [detailCollapsed, setDetailCollapsed] = useState(false);
+  const [queueNotice, setQueueNotice] = useState("");
+  const [artistImageMenuOpen, setArtistImageMenuOpen] = useState(false);
+  const [artistImageBusy, setArtistImageBusy] = useState(false);
+  const artistImageControlRef = useRef<HTMLDivElement>(null);
+  const artistImageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (trackListRef.current) setContainerHeight(trackListRef.current.clientHeight);
   }, []);
 
+  useEffect(() => {
+    if (!queueNotice) return;
+    const timer = window.setTimeout(() => setQueueNotice(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [queueNotice]);
+
+  useEffect(() => {
+    if (!artistImageMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (artistImageControlRef.current && !artistImageControlRef.current.contains(event.target as Node)) {
+        setArtistImageMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setArtistImageMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [artistImageMenuOpen]);
+
   const load = useCallback(() => {
     if (libView === "albums") void fetchAlbums(undefined, undefined, !showSingles);
     else if (libView === "artists") void fetchArtists();
     else if (libView === "favorites") void fetchFavoriteTracks();
-    // Keep the album's tracks when an album row was clicked instead of
-    // refetching the whole library.
-    else if (!isBrowsingAlbum) {
+    // Keep the album's/artist's tracks when a card was opened instead of
+    // refetching the whole library over the top of them.
+    else if (!isBrowsingAlbum && !selectedArtist) {
       // No artificial cap on library size — fetch every matching track.
-      void fetchTracks({ offset: 0, limit: 1000000, query: query || undefined, artist: selectedArtist });
+      void fetchTracks({ offset: 0, limit: 1000000, query: query || undefined });
     }
   }, [libView, query, selectedArtist, fetchAlbums, fetchArtists, fetchFavoriteTracks, fetchTracks, isBrowsingAlbum, showSingles]);
 
@@ -79,6 +179,96 @@ export function Library() {
     if (isBrowsingAlbum) setSortBy("album-order");
   }, [isBrowsingAlbum]);
 
+  const detail = useMemo(() => {
+    if (isBrowsingAlbum) {
+      const first = tracks[0];
+      const title = first?.album || "Unknown Album";
+      const album = albums.find((entry) => entry.title === title);
+      const credits = uniqueValues(tracks.map((track) => track.artist));
+      const subtitle = first?.album_artist ||
+        (credits.length > 1 ? "Various Artists" : credits[0]) ||
+        "Unknown artist";
+      const artPath = album?.track_path ||
+        tracks.find((track) => artCache[track.path])?.path ||
+        first?.path ||
+        "";
+      return {
+        kind: "album" as const,
+        eyebrow: "ALBUM",
+        title,
+        subtitle,
+        meta: [collectionYears(tracks), `${tracks.length} tracks`, collectionDuration(tracks)]
+          .filter((part): part is string => !!part),
+        artwork: artPath ? artCache[artPath] : null,
+      };
+    }
+    if (selectedArtist) {
+      const artistAlbums = uniqueValues(tracks.map((track) => track.album))
+        .filter((name) => name.toLowerCase() !== "unknown album");
+      const artPath = tracks.find((track) => artCache[track.path])?.path || "";
+      return {
+        kind: "artist" as const,
+        eyebrow: "ARTIST",
+        title: selectedArtist,
+        subtitle: null,
+        meta: [
+          artistAlbums.length ? `${artistAlbums.length} albums` : null,
+          `${tracks.length} tracks`,
+          collectionDuration(tracks),
+        ].filter((part): part is string => !!part),
+        artwork: artistArtOverrides[selectedArtist] || artistArt[selectedArtist] || (artPath ? artCache[artPath] : null),
+      };
+    }
+    return null;
+  }, [albums, artCache, artistArt, artistArtOverrides, isBrowsingAlbum, selectedArtist, tracks]);
+
+  useEffect(() => {
+    setDetailCollapsed(false);
+    setArtistImageMenuOpen(false);
+    if (trackListRef.current) trackListRef.current.scrollTop = 0;
+    setScrollTop(0);
+  }, [detail?.kind, detail?.title]);
+
+  const closeDetail = () => selectView(detail?.kind === "album" ? "albums" : "artists");
+
+  const handleDetailPlay = () => {
+    if (tracks.length) void playCollection(tracks);
+  };
+
+  const handleDetailShuffle = () => {
+    setShuffle(true);
+    if (tracks.length) void playCollection(tracks, undefined, { shuffleStart: true });
+  };
+
+  const handleDetailQueue = () => {
+    if (!tracks.length) return;
+    addToQueue(toQueueTracks(tracks));
+    setQueueNotice(`Added ${tracks.length} track${tracks.length === 1 ? "" : "s"} to queue`);
+  };
+
+  const canResetArtistImage = detail?.kind === "artist" && !!artistArtOverrides[detail.title];
+
+  const handleArtistImageFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || detail?.kind !== "artist") return;
+    setArtistImageBusy(true);
+    try {
+      setArtistArtOverride(detail.title, await resizeArtistImage(file));
+      setArtistImageMenuOpen(false);
+    } catch (error) {
+      console.error("Could not set artist image", error);
+    } finally {
+      setArtistImageBusy(false);
+    }
+  };
+
+  const handleArtistImageReset = () => {
+    if (detail?.kind !== "artist") return;
+    clearArtistArtOverride(detail.title);
+    setArtistImageMenuOpen(false);
+  };
+
   const handleScan = async () => {
     setScanError(null);
     try {
@@ -89,7 +279,16 @@ export function Library() {
   };
 
   const handleLibraryScroll = () => {
-    if (trackListRef.current) setScrollTop(trackListRef.current.scrollTop);
+    const container = trackListRef.current;
+    if (!container) return;
+    setScrollTop(container.scrollTop);
+    if (!detail) return;
+    const distance = detailCollapseDistance(detailHeaderRef.current);
+    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    setDetailCollapsed((collapsed) => {
+      if (collapsed) return container.scrollTop > 8;
+      return container.scrollTop > 40 && maxScrollTop - distance > 8;
+    });
   };
 
   const selectView = (view: "tracks" | "albums" | "artists" | "genres" | "years" | "folders" | "favorites") => {
@@ -245,7 +444,170 @@ export function Library() {
 
   return (
     <div className="library-page">
-      <header className="library-heading">
+      {detail && (
+        <div className="library-detail-toolbar">
+          <div className="library-detail-toolbar-left">
+            <button
+              type="button"
+              className="library-detail-back"
+              onClick={closeDetail}
+              disabled={isScanning}
+              aria-label={`Back to ${detail.kind === "album" ? "albums" : "artists"}`}
+              title={isScanning ? "Library scanning in progress" : `Back to ${detail.kind === "album" ? "albums" : "artists"}`}
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <div className="library-detail-breadcrumb" aria-label={`Library, ${detail.eyebrow.toLowerCase()} detail`}>
+              <span>Library</span>
+              <span className="library-detail-breadcrumb-separator">/</span>
+              <span>{detail.eyebrow}</span>
+            </div>
+          </div>
+          <div className="library-detail-toolbar-right">
+            <div className="library-search">
+              <Search size={13} />
+              <input
+                placeholder="Search tracks..."
+                value={query}
+                onChange={(event) => !isScanning && setQuery(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && !isScanning && load()}
+                disabled={isScanning}
+                aria-label="Search tracks"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleScan}
+              className="library-action"
+              disabled={isScanning}
+              title={isScanning ? "Refreshing library" : "Refresh library and metadata"}
+            >
+              <RefreshCw size={14} className={isScanning ? "animate-spin" : ""} />
+            </button>
+          </div>
+        </div>
+      )}
+      {detail ? (
+        <header
+          ref={detailHeaderRef}
+          className={`library-detail-header${detailCollapsed ? " is-collapsed" : ""}`}
+          style={{ "--library-detail-art": detail.artwork ? `url("${detail.artwork}")` : "none" } as CSSProperties}
+        >
+          {detail.artwork && <div className="library-detail-hero-backdrop" aria-hidden="true" />}
+          {detail.kind === "artist" ? (
+            <div className="library-detail-artwork-control" ref={artistImageControlRef}>
+              <div className={`library-detail-artwork is-artist${detail.artwork ? " is-image" : ""}`}>
+                {detail.artwork ? (
+                  <img src={detail.artwork} alt="" />
+                ) : (
+                  detail.title.charAt(0).toUpperCase()
+                )}
+              </div>
+              <button
+                type="button"
+                className="library-detail-artist-edit"
+                onClick={() => setArtistImageMenuOpen((open) => !open)}
+                disabled={artistImageBusy || isScanning}
+                aria-haspopup="menu"
+                aria-expanded={artistImageMenuOpen}
+                aria-label="Edit artist image"
+                title="Edit artist image"
+              >
+                <Pencil size={11} />
+              </button>
+              {artistImageMenuOpen && (
+                <div className="library-detail-artist-image-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => artistImageInputRef.current?.click()}
+                    disabled={artistImageBusy}
+                  >
+                    Change image
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleArtistImageReset}
+                    disabled={artistImageBusy || !canResetArtistImage}
+                  >
+                    Reset image
+                  </button>
+                </div>
+              )}
+              <input
+                ref={artistImageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                onChange={(event) => void handleArtistImageFile(event)}
+                hidden
+              />
+            </div>
+          ) : (
+            <div className={`library-detail-artwork${detail.artwork ? " is-image" : ""}`}>
+              {detail.artwork ? <img src={detail.artwork} alt="" /> : "♫"}
+            </div>
+          )}
+          <div className="library-detail-copy">
+            <div className="library-detail-eyebrow-row">
+              <span className="library-detail-eyebrow">{detail.eyebrow}</span>
+            </div>
+            <h2 title={detail.title}>{detail.title}</h2>
+            <div className="library-detail-meta-row">
+              <span className="library-detail-meta">
+                {detail.subtitle && (
+                  <>
+                    {detail.subtitle !== "Various Artists" ? (
+                      <button
+                        type="button"
+                        className="artist-name-link-inline"
+                        onClick={() => void fetchArtistTracks(detail.subtitle!)}
+                      >
+                        {detail.subtitle}
+                      </button>
+                    ) : (
+                      detail.subtitle
+                    )}
+                    {" · "}
+                  </>
+                )}
+                {detail.meta.join(" · ")}
+              </span>
+            </div>
+          </div>
+          <div className="library-detail-header-actions">
+            <button
+              type="button"
+              className="library-detail-action is-play"
+              onClick={handleDetailPlay}
+              disabled={!tracks.length || isScanning}
+              title={isScanning ? "Library scanning in progress" : `Play ${detail.title}`}
+            >
+              <Play size={14} fill="currentColor" /><span>Play</span>
+            </button>
+            <button
+              type="button"
+              className="library-detail-action"
+              onClick={handleDetailShuffle}
+              disabled={!tracks.length || isScanning}
+              title="Shuffle and play"
+            >
+              <Shuffle size={14} /><span>Shuffle</span>
+            </button>
+            <button
+              type="button"
+              className="library-detail-action"
+              onClick={handleDetailQueue}
+              disabled={!tracks.length || isScanning}
+              title="Add all tracks to queue"
+            >
+              <ListPlus size={14} /><span>Queue</span>
+            </button>
+          </div>
+          {queueNotice && <span className="library-detail-notice" role="status">{queueNotice}</span>}
+        </header>
+      ) : (
+        <header className="library-heading">
         <div className="library-tabs">
           <span className="library-heading-label">LIBRARY</span>
           {(["tracks", "albums", "artists", "genres", "years", "folders", "favorites"] as const).map((view) => (
@@ -407,6 +769,7 @@ export function Library() {
           </button>
         </div>
       </header>
+      )}
 
       {scanError && <p className="library-folder-message error" role="alert">{scanError}</p>}
       {isScanning && (
@@ -448,17 +811,6 @@ export function Library() {
                 title={isScanning ? "Library scanning in progress" : undefined}
               >
                 ← {libView.toUpperCase()} / {categoryFilter}
-              </button>
-            )}
-            {selectedArtist && (
-              <button
-                className={`category-back${isScanning ? " disabled" : ""}`}
-                onClick={isScanning ? undefined : () => setSelectedArtist(null)}
-                disabled={isScanning}
-                aria-disabled={isScanning}
-                title={isScanning ? "Library scanning in progress" : undefined}
-              >
-                ← ARTIST / {selectedArtist}
               </button>
             )}
             <div className="track-table-heading">
@@ -535,7 +887,7 @@ export function Library() {
         {libView === "artists" && artists.length > 0 && (
           <div className="artist-list">
             {artists.map((artist) => {
-              const artUrl = artistArt[artist.name];
+              const artUrl = artistArtOverrides[artist.name] || artistArt[artist.name];
               return (
                 <div
                   key={artist.name}

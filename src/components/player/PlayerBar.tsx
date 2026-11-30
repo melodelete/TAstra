@@ -253,9 +253,6 @@ export function PlayerBar() {
     ? Math.min(100, Math.max(0, (shownPosition / duration) * 100))
     : 0;
   const volumePercent = Math.round(state.volume * 100);
-  const formatLabel = track
-    ? `${track.sampleRate / 1000}kHz / ${track.bitDepth}-bit / ${track.channels}ch`
-    : '—';
   const playedTracks = currentIndex >= 0 ? queue.slice(0, currentIndex) : [];
   const upcomingTracks = currentIndex >= 0 ? queue.slice(currentIndex + 1) : queue;
 
@@ -437,11 +434,6 @@ export function PlayerBar() {
           <BookOpen size={17} />
         </button>
       </nav>
-
-      <div className="dock-format">
-        <span className="dock-format-label">Format</span>
-        <span className="dock-format-value">{formatLabel}</span>
-      </div>
 
       {queueOpen && (
         <aside className="queue-popover" role="dialog" aria-label="Queue">

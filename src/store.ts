@@ -16,6 +16,9 @@ type PlayerStore = {
   artists: { name: string; track_count: number }[];
   albums: Album[];
   artistArt: Record<string, string>;
+  artistArtOverrides: Record<string, string>;
+  setArtistArtOverride: (name: string, dataUrl: string) => void;
+  clearArtistArtOverride: (name: string) => void;
   isBrowsingAlbum: boolean;
   selectedArtist: string | null;
   libraryView: LibraryView;
@@ -87,10 +90,49 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const ARTIST_ART_OVERRIDES_KEY = "astra-artist-art-overrides";
+
+function loadArtistArtOverrides(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(ARTIST_ART_OVERRIDES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? Object.fromEntries(
+        Object.entries(parsed as Record<string, unknown>)
+          .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+      )
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveArtistArtOverrides(overrides: Record<string, string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ARTIST_ART_OVERRIDES_KEY, JSON.stringify(overrides));
+  } catch {
+    // Keep the in-memory image even when storage is full or unavailable.
+  }
+}
+
 export const useStore = create<PlayerStore>((set, get) => ({
   tracks: [],
   artists: [],
   albums: [],
+  artistArtOverrides: loadArtistArtOverrides(),
+  setArtistArtOverride: (name, dataUrl) => set((state) => {
+    const artistArtOverrides = { ...state.artistArtOverrides, [name]: dataUrl };
+    saveArtistArtOverrides(artistArtOverrides);
+    return { artistArtOverrides };
+  }),
+  clearArtistArtOverride: (name) => set((state) => {
+    const artistArtOverrides = { ...state.artistArtOverrides };
+    delete artistArtOverrides[name];
+    saveArtistArtOverrides(artistArtOverrides);
+    return { artistArtOverrides };
+  }),
   libraryView: "tracks",
   setLibraryView: (v) => set({ libraryView: v }),
   setIsBrowsingAlbum: (b) => set({ isBrowsingAlbum: b }),
@@ -124,8 +166,8 @@ export const useStore = create<PlayerStore>((set, get) => ({
   fetchFolders: async () => { const folders = await api.libraryFolders(); set({ folders }); },
   fetchArtists: async (limit) => { const a = await api.libraryArtists(limit); set({ artists: a }); },
   fetchAlbums: async (artist, limit, excludeSingles) => { const al = await api.libraryAlbums(artist ?? undefined, limit, excludeSingles); set({ albums: al }); },
-  fetchAlbumTracks: async (album, artist) => { const t = await api.libraryAlbumTracks(album, artist ?? undefined); set({ tracks: t, libraryView: "tracks", isBrowsingAlbum: true }); return t; },
-  fetchArtistTracks: async (artist) => { const t = await api.libraryArtistTracks(artist); set({ tracks: t, libraryView: "tracks", selectedArtist: artist }); return t; },
+  fetchAlbumTracks: async (album, artist) => { const t = await api.libraryAlbumTracks(album, artist ?? undefined); set({ tracks: t, libraryView: "tracks", isBrowsingAlbum: true, selectedArtist: null }); return t; },
+  fetchArtistTracks: async (artist) => { const t = await api.libraryArtistTracks(artist); set({ tracks: t, libraryView: "tracks", selectedArtist: artist, isBrowsingAlbum: false }); return t; },
   addFolder: async (path) => { await api.libraryAddFolder(path); await get().fetchFolders(); },
   scan: async () => { const p = await api.libraryScan(); set({ scanProgress: p }); },
   playlists: [],
