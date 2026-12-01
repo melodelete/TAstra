@@ -1609,7 +1609,7 @@ fn upsert_track(conn: &std::sync::Mutex<Connection>, path: &Path) -> anyhow::Res
     let art_path = meta
         .art
         .or_else(|| read_local_art(path))
-        .and_then(|(mime, data)| write_art(&path_str, &mime, &data).ok());
+        .and_then(|(mime, data)| write_art_cache(&path_str, &mime, &data).ok());
 
     let updated_at = Utc::now().to_rfc3339();
 
@@ -1847,7 +1847,7 @@ fn probe_duration(path: &Path) -> Option<u64> {
     Some(total_frames / channels / in_rate)
 }
 
-fn write_art(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Result<Option<String>> {
+pub fn write_art_cache(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Result<Option<String>> {
     let cache_dir = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir());
     let art_dir = cache_dir.join("astra").join("art");
     fs::create_dir_all(&art_dir)?;
@@ -1872,7 +1872,9 @@ fn write_art(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Result<Option<S
         "bin"
     };
     let out = art_dir.join(format!("{hash}.{ext}"));
-    fs::write(&out, data)?;
+    if !out.exists() {
+        fs::write(&out, data)?;
+    }
     Ok(Some(out.to_string_lossy().to_string()))
 }
 

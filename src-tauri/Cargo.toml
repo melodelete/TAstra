@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-log = "2"
 
@@ -48,7 +48,7 @@ rustfft = "6"
 # Persistent library (SQLite, self-contained)
 rusqlite = { version = "0.33", features = ["bundled", "chrono"] }
 walkdir = "2"
-base64 = "0.22"
+
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
 

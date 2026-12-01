@@ -203,7 +203,7 @@ export interface LocalLyricsPayload {
 export const libraryLyrics = (path: string) =>
   invoke<LocalLyricsPayload>("library_lyrics", { path });
 export const libraryTrackArt = (path: string) =>
-  invoke<{ mime: string; data_url: string } | null>("library_track_art", { path });
+  invoke<{ mime: string; path: string } | null>("library_track_art", { path });
 
 // ---------------------------------------------------------------------------
 // App stats

@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use base64::Engine;
 use serde::Serialize;
 use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, State};
@@ -370,14 +369,14 @@ pub fn library_lyrics(_state: State<'_, AppState>, path: String) -> Result<Lyric
 #[derive(Serialize)]
 pub struct ArtPayload {
     pub mime: String,
-    pub data_url: String, // base64 data URL
+    pub path: String,
 }
 
-/// Return artwork for a track as a base64 data URL.
+/// Return artwork for a track as a local file path.
 ///
 /// Prefers the cached artwork file written at scan time (covers embedded art
 /// and local cover.jpg / folder.jpg sidecars alike), falling back to re-reading
-/// the file's tags when no cache file is available.
+/// the file's tags and writing them into the art cache.
 #[tauri::command]
 pub fn library_track_art(
     state: State<'_, AppState>,
@@ -389,12 +388,11 @@ pub fn library_track_art(
         .map_err(|e| e.to_string())?
         .and_then(|track| track.art_path)
     {
-        if let Ok(data) = std::fs::read(&art_path) {
-            let mime = art_mime(Path::new(&art_path));
-            let encoded = base64_engine().encode(&data);
+        let art_path_buf = Path::new(&art_path);
+        if art_path_buf.is_file() {
             return Ok(Some(ArtPayload {
-                mime: mime.to_string(),
-                data_url: format!("data:{mime};base64,{encoded}"),
+                mime: art_mime(art_path_buf).to_string(),
+                path: art_path,
             }));
         }
     }
@@ -403,11 +401,8 @@ pub fn library_track_art(
     let Some((mime, data)) = meta.art else {
         return Ok(None);
     };
-    let encoded = base64_engine().encode(&data);
-    Ok(Some(ArtPayload {
-        mime: mime.clone(),
-        data_url: format!("data:{mime};base64,{encoded}"),
-    }))
+    let cached = crate::library::write_art_cache(&path, &mime, &data).map_err(|e| e.to_string())?;
+    Ok(cached.map(|path| ArtPayload { mime, path }))
 }
 
 fn art_mime(path: &Path) -> &'static str {
@@ -505,8 +500,4 @@ pub async fn lan_devices(_state: State<'_, AppState>) -> Result<Vec<String>, Str
 #[tauri::command]
 pub async fn lan_devices(_state: State<'_, AppState>) -> Result<Vec<String>, String> {
     Err("LAN playback is disabled (enable the \"lan-playback\" feature and rebuild)".to_string())
-}
-
-fn base64_engine() -> base64::engine::GeneralPurpose {
-    base64::engine::general_purpose::STANDARD
 }

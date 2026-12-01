@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type {
   Track, ScanProgress, Album, Playlist,
   TrackPreference, ListeningStats, ListeningHistoryStatus, ListeningStatsDashboard,
@@ -91,6 +92,21 @@ function errorMessage(error: unknown): string {
 }
 
 const ARTIST_ART_OVERRIDES_KEY = "astra-artist-art-overrides";
+const MAX_ART_CACHE_ENTRIES = 256;
+const inflightTrackArt = new Map<string, Promise<void>>();
+const inflightArtistArt = new Map<string, Promise<void>>();
+
+function putArtCache(cache: Record<string, string>, key: string, value: string): Record<string, string> {
+  const next = cache[key] === value ? { ...cache } : { ...cache, [key]: value };
+  const keys = Object.keys(next);
+  if (keys.length <= MAX_ART_CACHE_ENTRIES) return next;
+  const overflow = keys.length - MAX_ART_CACHE_ENTRIES;
+  for (let i = 0; i < overflow; i += 1) {
+    const stale = keys[i];
+    if (stale !== key) delete next[stale];
+  }
+  return next;
+}
 
 function loadArtistArtOverrides(): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -277,25 +293,35 @@ export const useStore = create<PlayerStore>((set, get) => ({
   setPlayingTrackId: (id) => set({ playingTrackId: id }),
   fetchTrackArt: async (path) => {
     const art = await api.libraryTrackArt(path);
-    const dataUrl = art?.data_url ?? null;
+    const dataUrl = art?.path ? convertFileSrc(art.path) : null;
     set({ trackArt: dataUrl, trackMime: art?.mime ?? null });
-    if (dataUrl) set((st) => ({ artCache: { ...st.artCache, [path]: dataUrl } }));
+    if (dataUrl) set((st) => ({ artCache: putArtCache(st.artCache, path, dataUrl) }));
   },
   preloadTrackArt: async (path: string) => {
-    if (get().artCache[path]) return;
-    const art = await api.libraryTrackArt(path);
-    const dataUrl = art?.data_url ?? null;
-    if (dataUrl) set((st) => ({ artCache: { ...st.artCache, [path]: dataUrl } }));
+    const state = get();
+    if (state.artCache[path] || inflightTrackArt.has(path)) return;
+    const request = (async () => {
+      const art = await api.libraryTrackArt(path);
+      const dataUrl = art?.path ? convertFileSrc(art.path) : null;
+      if (dataUrl) set((st) => ({ artCache: putArtCache(st.artCache, path, dataUrl) }));
+    })().finally(() => { inflightTrackArt.delete(path); });
+    inflightTrackArt.set(path, request);
+    await request;
   },
 
   preloadArtistArt: async (name: string) => {
-    if (get().artistArt[name]) return;
-    const tracks = await api.libraryTracks({ offset: 0, limit: 1, artist: name });
-    const track = tracks?.[0];
-    if (!track?.path) return;
-    const art = await api.libraryTrackArt(track.path);
-    const dataUrl = art?.data_url ?? null;
-    if (dataUrl) set((st) => ({ artistArt: { ...st.artistArt, [name]: dataUrl } }));
+    const state = get();
+    if (state.artistArt[name] || inflightArtistArt.has(name)) return;
+    const request = (async () => {
+      const tracks = await api.libraryTracks({ offset: 0, limit: 1, artist: name });
+      const track = tracks?.[0];
+      if (!track?.path) return;
+      const art = await api.libraryTrackArt(track.path);
+      const dataUrl = art?.path ? convertFileSrc(art.path) : null;
+      if (dataUrl) set((st) => ({ artistArt: putArtCache(st.artistArt, name, dataUrl) }));
+    })().finally(() => { inflightArtistArt.delete(name); });
+    inflightArtistArt.set(name, request);
+    await request;
   },
   fetchLyrics: async (path) => {
     if (!path.trim()) {
