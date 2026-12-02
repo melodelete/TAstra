@@ -431,6 +431,21 @@ impl LibraryDb {
         Ok(rows)
     }
 
+    /// Indexed FLAC files, in a stable library order for integrity scans.
+    pub fn flac_tracks(&self) -> anyhow::Result<Vec<Track>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path
+             FROM tracks
+             WHERE LOWER(path) LIKE '%.flac'
+             ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE",
+        )?;
+        let rows = stmt
+            .query_map([], |row| track_from_row(row))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn artists(&self) -> anyhow::Result<Vec<Artist>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(

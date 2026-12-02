@@ -1,10 +1,13 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
 
 use serde::Serialize;
 use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, System};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
+use crate::integrity::{FlacIntegrityTarget, scan_flac_files};
 use crate::library::{
     ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
     ListeningStats, ListeningStatsDashboard, LibraryDb, Playlist, RankedTrack, ScanProgress,
@@ -87,6 +90,58 @@ pub fn library_scan(state: State<'_, AppState>, app: AppHandle) -> Result<ScanPr
 #[tauri::command]
 pub fn library_remove_missing(state: State<'_, AppState>) -> Result<usize, String> {
     state.db.remove_missing().map_err(|e| e.to_string())
+}
+
+static FLAC_INTEGRITY_RUNNING: AtomicBool = AtomicBool::new(false);
+
+struct FlacIntegrityRunGuard;
+
+impl Drop for FlacIntegrityRunGuard {
+    fn drop(&mut self) {
+        FLAC_INTEGRITY_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Start a read-only FLAC integrity check in the background. Progress and the
+/// final report are delivered through library:flac-integrity-* events.
+#[tauri::command]
+pub fn library_start_flac_integrity(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if FLAC_INTEGRITY_RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("A FLAC integrity check is already running.".to_string());
+    }
+
+    let tracks = match state.db.flac_tracks() {
+        Ok(tracks) => tracks,
+        Err(error) => {
+            FLAC_INTEGRITY_RUNNING.store(false, Ordering::SeqCst);
+            return Err(error.to_string());
+        }
+    };
+    let targets = tracks
+        .into_iter()
+        .map(|track| FlacIntegrityTarget {
+            path: track.path,
+            title: track.title,
+        })
+        .collect();
+
+    thread::Builder::new()
+        .name("flac-integrity".to_string())
+        .spawn(move || {
+            let _guard = FlacIntegrityRunGuard;
+            let report = scan_flac_files(targets, |progress| {
+                let _ = app.emit("library:flac-integrity-progress", progress);
+            });
+            let _ = app.emit("library:flac-integrity-complete", report);
+        })
+        .map(|_| ())
+        .map_err(|error| {
+            FLAC_INTEGRITY_RUNNING.store(false, Ordering::SeqCst);
+            format!("Could not start FLAC integrity check: {error}")
+        })
 }
 
 #[tauri::command]

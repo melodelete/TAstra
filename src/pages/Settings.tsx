@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, ShieldCheck } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
+import { useIntegrityStore } from "../stores/integrityStore";
 import { useAudioStore } from "../stores/useAudioStore";
 import { useAudioControls } from "../hooks/useAudioEvents";
 import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
@@ -21,6 +22,7 @@ const SETTINGS_SECTIONS = [
   { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
+  { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
 ] as const;
 
 type SettingsSectionId = typeof SETTINGS_SECTIONS[number]["id"];
@@ -306,6 +308,123 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
   );
 }
 
+function IntegritySection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const running = useIntegrityStore((state) => state.running);
+  const progress = useIntegrityStore((state) => state.progress);
+  const report = useIntegrityStore((state) => state.report);
+  const error = useIntegrityStore((state) => state.error);
+  const start = useIntegrityStore((state) => state.start);
+  const clear = useIntegrityStore((state) => state.clear);
+
+  if (activeSection !== "integrity") return null;
+
+  const percent = progress
+    ? Math.min(100, (progress.done / Math.max(1, progress.total)) * 100)
+    : 0;
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">FLAC Integrity</h2>
+        <p className="settings-section-description">
+          Decode every indexed FLAC file and compare it with its embedded checksum and sample count.
+          This check only reads files; nothing is changed.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        <div className="flac-integrity-actions">
+          <button
+            type="button"
+            className="settings-button primary"
+            onClick={() => void start()}
+            disabled={running}
+          >
+            <ShieldCheck size={14} />
+            {running ? "Checking…" : "Check FLAC files"}
+          </button>
+          {!running && (report || error) && (
+            <button type="button" className="settings-button secondary" onClick={clear}>
+              Clear results
+            </button>
+          )}
+        </div>
+
+        {progress && (
+          <div className="settings-scan-progress" role="status" aria-live="polite">
+            <span title={progress.current ?? undefined}>
+              {progress.current
+                ? progress.current.split(/[\\/]/).pop()
+                : running
+                  ? "Preparing…"
+                  : "Check complete."}
+            </span>
+            <span>{progress.done}/{progress.total}</span>
+            <div
+              className="scan-progress-bar"
+              role="progressbar"
+              aria-label="FLAC integrity check progress"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(1, progress.total)}
+              aria-valuenow={progress.done}
+            >
+              <span style={{ width: `${percent}%` }} />
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <p className="settings-message error" role="alert">
+            {error}
+          </p>
+        )}
+
+        {report && !running && (
+          <div
+            className={`flac-integrity-summary${report.failed ? " has-errors" : report.warnings ? " has-warnings" : ""}`}
+            role="status"
+          >
+            <strong>
+              {report.total === 0
+                ? "No indexed FLAC files found"
+                : report.failed
+                  ? "FLAC integrity issues found"
+                  : report.warnings
+                    ? "FLAC files verified with warnings"
+                    : "All FLAC files verified"}
+            </strong>
+            {report.total > 0 && (
+              <span>
+                {report.passed} passed · {report.failed} failed · {report.errors} errors · {report.warnings} warnings
+              </span>
+            )}
+          </div>
+        )}
+
+        {report && report.issues.length > 0 && (
+          <ul className="flac-integrity-issues" aria-label="FLAC integrity findings">
+            {report.issues.map((issue, index) => {
+              const name = issue.title || issue.path.split(/[\\/]/).pop() || issue.path;
+              return (
+                <li
+                  key={`${issue.path}-${issue.code}-${index}`}
+                  className={`flac-integrity-issue ${issue.severity}`}
+                >
+                  <div className="flac-integrity-issue-heading">
+                    <span>{issue.severity === "error" ? "ERROR" : "WARNING"}</span>
+                    <strong>{name}</strong>
+                  </div>
+                  <p>{issue.message}</p>
+                  <code title={issue.path}>{issue.path}</code>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function LibrarySection({ activeSection, folders, scanProgress, folderBusy, folderMessage, chooseFolders }: SettingsSectionProps) {
   if (activeSection !== "library") return null;
 
@@ -424,6 +543,7 @@ export function Settings() {
             <AudioOutputSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
+            <IntegritySection activeSection={activeSection} />
           </div>
         </div>
       </div>

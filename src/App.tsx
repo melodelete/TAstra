@@ -8,7 +8,13 @@ import {
   PictureInPicture2, Settings as SettingsIconComponent, SlidersHorizontal
 } from "lucide-react";
 import { useStore } from "./store";
-import { appStats, onScanProgress, FAVORITES_PLAYLIST_ID } from "./lib/api";
+import {
+  appStats,
+  onFlacIntegrityComplete,
+  onFlacIntegrityProgress,
+  onScanProgress,
+  FAVORITES_PLAYLIST_ID,
+} from "./lib/api";
 import { Library } from "./pages/Library";
 import { Settings } from "./pages/Settings";
 import { Home } from "./pages/Home";
@@ -29,6 +35,7 @@ import { useListeningHistory } from "./hooks/useListeningHistory";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
 import { useMiniPlayerHost } from "./hooks/useMiniPlayerHost";
 import { useVisualizerStore } from "./stores/visualizerStore";
+import { useIntegrityStore } from "./stores/integrityStore";
 import { useAudioStore } from "./stores/useAudioStore";
 import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
 import type { NativeDspSettings } from "./types/audio";
@@ -98,6 +105,8 @@ export default function App() {
 
 function MainApp() {
   const setScanProgress = useStore((s) => s.setScanProgress);
+  const setFlacIntegrityProgress = useIntegrityStore((s) => s.setProgress);
+  const setFlacIntegrityReport = useIntegrityStore((s) => s.setReport);
   const scanProgress = useStore((s) => s.scanProgress);
   const isScanning = !!scanProgress && !scanProgress.finished;
   const masterEnabled = useVisualizerStore((state) => state.masterEnabled);
@@ -167,6 +176,27 @@ function MainApp() {
       unsubscribe?.();
     };
   }, [setScanProgress]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribeProgress: (() => void) | undefined;
+    let unsubscribeComplete: (() => void) | undefined;
+    void (async () => {
+      [unsubscribeProgress, unsubscribeComplete] = await Promise.all([
+        onFlacIntegrityProgress(setFlacIntegrityProgress),
+        onFlacIntegrityComplete(setFlacIntegrityReport),
+      ]);
+      if (cancelled) {
+        unsubscribeProgress();
+        unsubscribeComplete();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribeProgress?.();
+      unsubscribeComplete?.();
+    };
+  }, [setFlacIntegrityProgress, setFlacIntegrityReport]);
 
   useEffect(() => {
     const store = useStore.getState();

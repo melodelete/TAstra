@@ -3993,6 +3993,109 @@ button.queue-row-index:hover {
   color: #ef4444;
 }
 
+.flac-integrity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.flac-integrity-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid rgba(36, 186, 240, 0.2);
+  border-radius: 8px;
+  background: rgba(36, 186, 240, 0.06);
+}
+
+.flac-integrity-summary strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.flac-integrity-summary span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.flac-integrity-summary.has-errors {
+  border-color: rgba(239, 68, 68, 0.24);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.flac-integrity-summary.has-warnings {
+  border-color: rgba(245, 158, 11, 0.24);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.flac-integrity-issues {
+  display: flex;
+  max-height: 360px;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.flac-integrity-issue {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 3px solid #f59e0b;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.flac-integrity-issue.error {
+  border-left-color: #ef4444;
+}
+
+.flac-integrity-issue-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.flac-integrity-issue-heading span {
+  flex: 0 0 auto;
+  color: #f59e0b;
+  font: 9px ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 0.08em;
+}
+
+.flac-integrity-issue.error .flac-integrity-issue-heading span {
+  color: #ef4444;
+}
+
+.flac-integrity-issue-heading strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flac-integrity-issue p {
+  margin: 5px 0 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.flac-integrity-issue code {
+  display: block;
+  overflow: hidden;
+  color: #6f7a82;
+  font: 10px ui-monospace, SFMono-Regular, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .settings-scan-progress {
   display: flex;
   align-items: center;

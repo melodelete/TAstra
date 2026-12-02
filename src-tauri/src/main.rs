@@ -2,6 +2,7 @@
 
 mod audio;
 mod commands;
+mod integrity;
 mod library;
 mod media;
 mod network;
@@ -54,6 +55,7 @@ fn main() {
             commands::library_remove_folder,
             commands::library_folders,
             commands::library_scan,
+            commands::library_start_flac_integrity,
             commands::library_remove_missing,
             commands::library_tracks,
             commands::library_track,

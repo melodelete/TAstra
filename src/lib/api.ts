@@ -30,6 +30,28 @@ export type ScanProgress = {
   current: string | null;
   finished: boolean;
 };
+export type FlacIntegritySeverity = "error" | "warning";
+export type FlacIntegrityIssue = {
+  path: string;
+  title: string | null;
+  severity: FlacIntegritySeverity;
+  code: string;
+  message: string;
+};
+export type FlacIntegrityProgress = {
+  total: number;
+  done: number;
+  current: string | null;
+  finished: boolean;
+};
+export type FlacIntegrityReport = {
+  total: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  warnings: number;
+  issues: FlacIntegrityIssue[];
+};
 export type Album = {
   id: number;
   title: string;
@@ -144,6 +166,7 @@ export const libraryRemoveFolder = (path: string) =>
   invoke<void>("library_remove_folder", { path });
 export const libraryFolders = () => invoke<string[]>("library_folders", {});
 export const libraryScan = () => invoke<ScanProgress>("library_scan", {});
+export const libraryStartFlacIntegrity = () => invoke<void>("library_start_flac_integrity", {});
 export const libraryRemoveMissing = () => invoke<number>("library_remove_missing", {});
 export const libraryTracks = (args: {
   offset: number;
@@ -219,3 +242,11 @@ export type Listener = ReturnType<typeof listen>;
 
 export const onScanProgress = async (cb: (progress: ScanProgress) => void): Promise<Listener> =>
   listen<ScanProgress>("library:scan-progress", (event) => cb(event.payload));
+export const onFlacIntegrityProgress = async (
+  cb: (progress: FlacIntegrityProgress) => void,
+): Promise<Listener> =>
+  listen<FlacIntegrityProgress>("library:flac-integrity-progress", (event) => cb(event.payload));
+export const onFlacIntegrityComplete = async (
+  cb: (report: FlacIntegrityReport) => void,
+): Promise<Listener> =>
+  listen<FlacIntegrityReport>("library:flac-integrity-complete", (event) => cb(event.payload));

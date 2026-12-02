@@ -3,6 +3,7 @@ mod library;
 mod network;
 mod tags;
 mod commands;
+mod integrity;
 mod media;
 
 use audio::AudioEngine;
@@ -53,6 +54,7 @@ pub fn run() {
             commands::library_remove_folder,
             commands::library_folders,
             commands::library_scan,
+            commands::library_start_flac_integrity,
             commands::library_remove_missing,
             commands::library_tracks,
             commands::library_track,

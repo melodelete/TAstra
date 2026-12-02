@@ -67,6 +67,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Fullscreen**
 * **System Now Playing / Media Keys**
 * **Mini**
+* **Integrity check**
 
 ## To-Do
 * **Spatial Audio**
@@ -82,7 +83,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Sleep Timer**
 * **Keybings (Global)**
 * **Library Graph**
-* **Integrity check**
 * **UI**
 * **Final Fixes**
 
