@@ -5,7 +5,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import {
   AudioLines, BarChart3, BookOpen, Clock, Grid2X2, Heart, History, ListMusic,
-  Settings as SettingsIconComponent, SlidersHorizontal
+  PictureInPicture2, Settings as SettingsIconComponent, SlidersHorizontal
 } from "lucide-react";
 import { useStore } from "./store";
 import { appStats, onScanProgress, FAVORITES_PLAYLIST_ID } from "./lib/api";
@@ -17,14 +17,17 @@ import { Stats } from "./pages/Stats";
 import { Equalizer } from "./pages/Equalizer";
 import { AnalyzerRack } from "./components/analyzer/AnalyzerRack";
 import { ScopePopout } from "./components/analyzer/ScopePopout";
+import { MiniPlayer } from "./components/mini/MiniPlayer";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { LyricsPanel } from "./components/player/LyricsPanel";
 import { FullscreenMode } from "./components/player/FullscreenMode";
+import { openMiniPlayer } from "./lib/miniPlayerWindow";
 import { useAudioEvents } from "./hooks/useAudioEvents";
 import { useMediaSession } from "./hooks/useMediaSession";
 import { usePlaybackShortcuts } from "./hooks/usePlaybackShortcuts";
 import { useListeningHistory } from "./hooks/useListeningHistory";
 import { useVisualizerFrames } from "./hooks/useVisualizerFrames";
+import { useMiniPlayerHost } from "./hooks/useMiniPlayerHost";
 import { useVisualizerStore } from "./stores/visualizerStore";
 import { useAudioStore } from "./stores/useAudioStore";
 import { SCOPE_KINDS, type ScopeKind } from "./types/visualizer";
@@ -81,10 +84,24 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
 }
 
 export default function App() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("mini") === "1") return <MiniPlayer />;
+
+  const popoutScopeParam = params.get("scope");
+  const popoutScope: ScopeKind | null = SCOPE_KINDS.find(
+    (scope) => scope === popoutScopeParam,
+  ) ?? null;
+  if (popoutScope) return <ScopePopout scope={popoutScope} />;
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const setScanProgress = useStore((s) => s.setScanProgress);
   const scanProgress = useStore((s) => s.scanProgress);
   const isScanning = !!scanProgress && !scanProgress.finished;
   const masterEnabled = useVisualizerStore((state) => state.masterEnabled);
+  const miniVisualizer = useVisualizerStore((state) => state.miniVisualizer);
   const rackHeight = useVisualizerStore((state) => state.rackHeight);
   const editing = useVisualizerStore((state) => state.editing);
   const spectrumSettings = useVisualizerStore((state) => state.settingsByScope.spectrum);
@@ -102,22 +119,19 @@ export default function App() {
   usePlaybackShortcuts();
   useListeningHistory();
   useVisualizerFrames();
-
-  const popoutScopeParam = new URLSearchParams(window.location.search).get("scope");
-  const popoutScope: ScopeKind | null = SCOPE_KINDS.find(
-    (scope) => scope === popoutScopeParam,
-  ) ?? null;
+  useMiniPlayerHost();
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     void invoke("audio_set_visualizer_settings", {
       settings: {
-        enabled: masterEnabled,
+        // The mini player can show a backdrop analyzer even when the rack is off.
+        enabled: masterEnabled || miniVisualizer !== "off",
         fft_size: spectrumSettings.fftSize,
         spectrum_smoothing: spectrumSettings.smoothing,
       },
     }).catch((error: unknown) => console.error("Could not configure analyser", error));
-  }, [masterEnabled, spectrumSettings.fftSize, spectrumSettings.smoothing]);
+  }, [masterEnabled, miniVisualizer, spectrumSettings.fftSize, spectrumSettings.smoothing]);
 
   useEffect(() => {
     // Bit-perfect must remain untouched. Every processed path receives the
@@ -160,8 +174,6 @@ export default function App() {
     void store.loadTrackPreferences().catch((error: unknown) => console.error("Could not load track ratings", error));
   }, []);
 
-  if (popoutScope) return <ScopePopout scope={popoutScope} />;
-
   const navItems = [
     { id: 'home', label: 'Home', icon: <Grid2X2 size={18} /> },
     { id: 'library', label: 'Library', icon: <BookOpen size={18} /> },
@@ -180,6 +192,15 @@ export default function App() {
           <div className="window-lights" aria-hidden="true"><i /><i /><i /></div>
           <Link to="/" className="titlebar-brand"><AudioLines size={12} /> TAstra<span className="titlebar-version"> v0.1.0-beta</span></Link>
           <TitlebarStats />
+          <button
+            type="button"
+            className="titlebar-mini-toggle"
+            onClick={() => void openMiniPlayer()}
+            title="Open mini player"
+            aria-label="Open mini player"
+          >
+            <PictureInPicture2 size={13} />
+          </button>
         </header>
 
         <div className="app-workspace">

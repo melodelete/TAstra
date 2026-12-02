@@ -7,6 +7,11 @@ import { useAudioStore } from "../stores/useAudioStore";
 import { useAudioControls } from "../hooks/useAudioEvents";
 import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
 import {
+  MINI_PLAYER_VISUALIZER_LABELS,
+  MINI_PLAYER_VISUALIZER_MODES,
+  type MiniPlayerVisualizerMode,
+} from "../types/miniPlayer";
+import {
   BIT_PERFECT_WARNING_STORAGE_KEY,
   type NowPlayingSubtitleMode,
   type PlaybackOutputMode,
@@ -221,6 +226,8 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
   const rackHeight = useVisualizerStore((state) => state.rackHeight);
   const setRackHeight = useVisualizerStore((state) => state.setRackHeight);
   const setEditing = useVisualizerStore((state) => state.setEditing);
+  const miniVisualizer = useVisualizerStore((state) => state.miniVisualizer);
+  const setMiniVisualizer = useVisualizerStore((state) => state.setMiniVisualizer);
 
   if (activeSection !== "analyzer") return null;
 
@@ -276,6 +283,21 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
             ))}
           </div>
         </div>
+        <label className="analyzer-setting-row">
+          <span>
+            <strong>Mini Player Visualizer</strong>
+            <small>Backdrop animation in the separate mini player window.</small>
+          </span>
+          <select
+            className="settings-select"
+            value={miniVisualizer}
+            onChange={(event) => setMiniVisualizer(event.target.value as MiniPlayerVisualizerMode)}
+          >
+            {MINI_PLAYER_VISUALIZER_MODES.map((mode) => (
+              <option key={mode} value={mode}>{MINI_PLAYER_VISUALIZER_LABELS[mode]}</option>
+            ))}
+          </select>
+        </label>
         <button type="button" className="settings-button primary" onClick={() => setEditing(true)} disabled={!masterEnabled}>
           Open Scope Editor
         </button>

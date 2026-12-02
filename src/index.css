@@ -2761,32 +2761,6 @@ button.queue-row-index:hover {
   .titlebar-mini-toggle:hover:not(:disabled) { color: #d5f3fd; border-color: #3b555f; }
   .titlebar-mini-toggle:disabled { opacity: 0.45; cursor: wait; }
   .titlebar-error { max-width: 34vw; overflow: hidden; color: #e6968e; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-  .app-shell.mini-mode { min-height: 0; background: #090b0d; }
-  .mini-player-window { display: flex; width: 100%; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid #292e33; border-radius: 7px; background: radial-gradient(ellipse at 70% 0%, #14202a 0%, #0a0c0e 70%); }
-  .mini-player-drag { display: flex; min-height: 27px; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid #1b2024; color: #7e8990; user-select: none; }
-  .mini-player-brand { display: inline-flex; align-items: center; gap: 5px; color: #a7b3ba; font: 7px ui-monospace, monospace; letter-spacing: 0.12em; }
-  .mini-player-brand svg { color: var(--accent); }
-  .mini-player-error { min-width: 0; flex: 1; overflow: hidden; color: #e6968e; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-  .mini-player-drag > button { display: grid; width: 21px; height: 21px; margin-left: auto; place-items: center; color: #aab4ba; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
-  .mini-player-drag > button:hover { color: #fff; background: #1b2227; }
-  .mini-player-main { display: flex; min-height: 0; flex: 1; align-items: center; gap: 10px; padding: 9px 11px; }
-  .mini-player-main > img, .mini-player-art-empty { display: grid; width: 54px; height: 54px; flex: 0 0 54px; place-items: center; border: 1px solid #2a3035; border-radius: 4px; object-fit: cover; color: #628091; background: #11171b; }
-  .mini-player-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; }
-  .mini-player-copy > strong, .mini-player-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mini-player-copy > strong { color: #e0e4e6; font-size: 10px; font-weight: 600; }
-  .mini-player-copy > span { color: #89939a; font-size: 8px; }
-  .mini-player-copy > input { width: 100%; height: 3px; margin: 4px 0 0; appearance: none; outline: 0; background: linear-gradient(to right, #45badd var(--seek-progress, 0%), #343c42 var(--seek-progress, 0%)); cursor: pointer; }
-  .mini-player-controls { display: flex; align-items: center; gap: 5px; }
-  .mini-player-controls button { display: grid; width: 27px; height: 27px; place-items: center; color: #9da6ac; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
-  .mini-player-controls button:hover:not(:disabled) { color: #e3e7e9; background: #20272c; }
-  .mini-player-controls button:disabled { opacity: 0.35; cursor: default; }
-  .mini-player-controls button.mini-player-play { width: 32px; height: 32px; color: #081015; background: #57c8ed; }
-  .mini-player-controls button.mini-player-play:hover:not(:disabled) { background: #8adcf7; }
-  @media (max-width: 460px) {
-    .mini-player-main { gap: 7px; padding-inline: 7px; }
-    .mini-player-main > img, .mini-player-art-empty { width: 44px; height: 44px; flex-basis: 44px; }
-    .mini-player-controls { gap: 1px; }
-  }
 
 @media (max-width: 850px) {
   .analyzer-rack { grid-template-columns: minmax(150px, 0.7fr) minmax(190px, 1fr) 120px; }

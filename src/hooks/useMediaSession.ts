@@ -6,6 +6,17 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAudioStore } from '@/stores/useAudioStore';
 import {
+  pausePlayback,
+  playNextQueueTrack,
+  playOrResumePlayback,
+  playPreviousQueueTrack,
+  playTrackPath,
+  seekPlayback,
+  setPlaybackVolume,
+  stopPlayback,
+  togglePlayback,
+} from '@/lib/playbackTransport';
+import {
   normalizeRepeatMode,
   type MediaCommand,
   type MediaContext,
@@ -46,25 +57,6 @@ function buildContext(): { context: MediaContext; signature: string } {
   return { context, signature };
 }
 
-async function playPath(path: string): Promise<void> {
-  await invoke('audio_play_track', { path, startPos: 0 });
-  useAudioStore.getState().setPlaying(true);
-}
-
-async function playOrResume(): Promise<void> {
-  const audio = useAudioStore.getState();
-  const track = audio.state.track;
-  if (!track) return;
-  const canResume = audio.state.position > 0.1
-    && (audio.state.duration <= 0 || audio.state.position < audio.state.duration - 0.25);
-  if (canResume) {
-    await invoke('audio_resume');
-    useAudioStore.getState().setPlaying(true);
-    return;
-  }
-  await playPath(track.path);
-}
-
 function numberValue(value: MediaCommand['value']): number | null {
   const parsed = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : null;
@@ -74,55 +66,38 @@ async function handleCommand(command: MediaCommand): Promise<void> {
   const audio = useAudioStore.getState();
   switch (command.action) {
     case 'play':
-      await playOrResume();
+      await playOrResumePlayback();
       break;
     case 'pause':
-      await invoke('audio_pause');
-      useAudioStore.getState().setPlaying(false);
+      await pausePlayback();
       break;
     case 'toggle':
-      if (audio.state.playing) {
-        await invoke('audio_pause');
-        useAudioStore.getState().setPlaying(false);
-      } else {
-        await playOrResume();
-      }
+      await togglePlayback();
       break;
     case 'stop':
-      await invoke('audio_pause');
-      useAudioStore.getState().setPlaying(false);
-      useAudioStore.getState().setPosition(0);
+      await stopPlayback();
       break;
-    case 'next': {
-      const next = audio.nextTrack();
-      if (next) await playPath(next.path);
+    case 'next':
+      await playNextQueueTrack();
       break;
-    }
-    case 'previous': {
-      const previous = audio.previousTrack();
-      if (previous) await playPath(previous.path);
+    case 'previous':
+      await playPreviousQueueTrack();
       break;
-    }
     case 'seek': {
       const position = numberValue(command.value);
-      if (position !== null) await invoke('audio_seek', { position: Math.max(0, position) });
+      if (position !== null) await seekPlayback(Math.max(0, position));
       break;
     }
     case 'seek_by': {
       const delta = numberValue(command.value);
       if (delta !== null) {
-        const position = Math.max(0, audio.state.position + delta);
-        await invoke('audio_seek', { position });
+        await seekPlayback(Math.max(0, audio.state.position + delta));
       }
       break;
     }
     case 'volume': {
       const volume = numberValue(command.value);
-      if (volume !== null && useAudioStore.getState().outputMode !== 'bitperfect') {
-        const clamped = Math.min(1, Math.max(0, volume));
-        await invoke('audio_set_volume', { volume: clamped });
-        useAudioStore.getState().setVolume(clamped);
-      }
+      if (volume !== null) await setPlaybackVolume(volume);
       break;
     }
     case 'shuffle':
@@ -138,7 +113,7 @@ async function handleCommand(command: MediaCommand): Promise<void> {
       const index = audio.queue.findIndex((track, i) => mediaTrackId(track.path, i) === command.value);
       if (index < 0) break;
       const selected = audio.setCurrentIndex(index);
-      if (selected) await playPath(selected.path);
+      if (selected) await playTrackPath(selected.path);
       break;
     }
     case 'raise':

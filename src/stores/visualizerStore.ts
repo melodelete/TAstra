@@ -12,6 +12,10 @@ import {
   type ScopeLayout,
   type ScopeSettingsMap,
 } from "@/types/visualizer";
+import {
+  normalizeMiniPlayerVisualizerMode,
+  type MiniPlayerVisualizerMode,
+} from "@/types/miniPlayer";
 
 const BUILT_IN_PROFILES: AnalyzerProfile[] = [
   {
@@ -45,6 +49,7 @@ interface VisualizerState {
   profiles: AnalyzerProfile[];
   activeProfileId: string;
   dirty: boolean;
+  miniVisualizer: MiniPlayerVisualizerMode;
 
   editing: boolean;
   hoveredScope: ScopeKind | null;
@@ -59,6 +64,7 @@ interface VisualizerState {
   setHoveredScope: (scope: ScopeKind | null) => void;
   togglePinnedScope: (scope: ScopeKind) => void;
   setPopout: (scope: ScopeKind | null) => void;
+  setMiniVisualizer: (mode: MiniPlayerVisualizerMode) => void;
 
   updateScopeSettings: <K extends ScopeKind>(kind: K, patch: Partial<ScopeSettingsMap[K]>) => void;
   setScopeVisible: (kind: ScopeKind, visible: boolean) => void;
@@ -96,6 +102,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       profiles: BUILT_IN_PROFILES,
       activeProfileId: BUILT_IN_PROFILES[0].id,
       dirty: false,
+      miniVisualizer: "off",
 
       editing: false,
       hoveredScope: null,
@@ -120,6 +127,9 @@ export const useVisualizerStore = create<VisualizerState>()(
           hoveredScope: scope,
         })),
       setPopout: (scope) => set({ popout: scope }),
+      setMiniVisualizer: (mode) => set({
+        miniVisualizer: normalizeMiniPlayerVisualizerMode(mode),
+      }),
 
       updateScopeSettings: (kind, patch) =>
         set((state) => ({
@@ -278,6 +288,7 @@ export const useVisualizerStore = create<VisualizerState>()(
         profiles: state.profiles,
         activeProfileId: state.activeProfileId,
         dirty: state.dirty,
+        miniVisualizer: state.miniVisualizer,
       }),
     },
   ),
