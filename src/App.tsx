@@ -122,6 +122,9 @@ function MainApp() {
   const eqEnabled = useAudioStore((state) => state.enabled);
   const dspLimiterEnabled = useAudioStore((state) => state.dspLimiterEnabled);
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
+  const spatialEnabled = useAudioStore((state) => state.spatialEnabled);
+  const spatialWidth = useAudioStore((state) => state.spatialWidth);
+  const spatialCrossfeed = useAudioStore((state) => state.spatialCrossfeed);
 
   useAudioEvents();
   useMediaSession();
@@ -158,11 +161,16 @@ function MainApp() {
         gain_db: band.gainDb,
         q: band.q,
       })),
+      spatial: {
+        enabled: spatialEnabled,
+        width: spatialWidth,
+        crossfeed: spatialCrossfeed,
+      },
     };
     void invoke("audio_set_native_dsp_settings", { settings }).catch((error: unknown) =>
       console.error("Could not configure native DSP", error),
     );
-  }, [dspLimiterEnabled, dspPreampDb, eqBands, eqEnabled, outputMode]);
+  }, [dspLimiterEnabled, dspPreampDb, eqBands, eqEnabled, outputMode, spatialEnabled, spatialCrossfeed, spatialWidth]);
 
   useEffect(() => {
     let cancelled = false;

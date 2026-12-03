@@ -68,9 +68,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **System Now Playing / Media Keys**
 * **Mini**
 * **Integrity check**
+* **Spatial Audio (untested)**
 
 ## To-Do
-* **Spatial Audio**
 * **Scrobbling**
 * **Discord RPC**
 * **Media Server Support**

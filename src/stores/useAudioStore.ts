@@ -14,6 +14,9 @@ import {
   PLAYBACK_OUTPUT_MODE_STORAGE_KEY,
   REPEAT_MODE_STORAGE_KEY,
   SHUFFLE_STORAGE_KEY,
+  SPATIAL_CROSSFEED_STORAGE_KEY,
+  SPATIAL_ENABLED_STORAGE_KEY,
+  SPATIAL_WIDTH_STORAGE_KEY,
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
   normalizeRepeatMode,
@@ -125,6 +128,15 @@ interface PlayerDisplaySlice {
   setNowPlayingSubtitle: (mode: NowPlayingSubtitleMode) => void;
 }
 
+interface SpatialSlice {
+  spatialEnabled: boolean;
+  spatialWidth: number;
+  spatialCrossfeed: number;
+  setSpatialEnabled: (enabled: boolean) => void;
+  setSpatialWidth: (width: number) => void;
+  setSpatialCrossfeed: (crossfeed: number) => void;
+}
+
 const EQ_DEVICE_PROFILE_VERSION = 1;
 
 function localStorageAvailable(): boolean {
@@ -133,6 +145,34 @@ function localStorageAvailable(): boolean {
 
 function clampPreamp(value: number): number {
   return Math.max(-12, Math.min(12, Number.isFinite(value) ? value : 0));
+}
+
+const SPATIAL_WIDTH_DEFAULT = 1.15;
+const SPATIAL_CROSSFEED_DEFAULT = 0.2;
+
+function clampSpatialWidth(value: number): number {
+  return Math.max(0, Math.min(2, Number.isFinite(value) ? value : SPATIAL_WIDTH_DEFAULT));
+}
+
+function clampSpatialCrossfeed(value: number): number {
+  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : SPATIAL_CROSSFEED_DEFAULT));
+}
+
+function loadSpatialEnabled(): boolean {
+  if (!localStorageAvailable()) return false;
+  return localStorage.getItem(SPATIAL_ENABLED_STORAGE_KEY) === 'true';
+}
+
+function loadSpatialWidth(): number {
+  if (!localStorageAvailable()) return SPATIAL_WIDTH_DEFAULT;
+  const raw = localStorage.getItem(SPATIAL_WIDTH_STORAGE_KEY);
+  return raw === null ? SPATIAL_WIDTH_DEFAULT : clampSpatialWidth(Number(raw));
+}
+
+function loadSpatialCrossfeed(): number {
+  if (!localStorageAvailable()) return SPATIAL_CROSSFEED_DEFAULT;
+  const raw = localStorage.getItem(SPATIAL_CROSSFEED_STORAGE_KEY);
+  return raw === null ? SPATIAL_CROSSFEED_DEFAULT : clampSpatialCrossfeed(Number(raw));
 }
 
 function loadOutputMode(): PlaybackOutputMode {
@@ -697,8 +737,34 @@ const createPlayerDisplaySlice = (set: StoreSetter) => ({
   },
 });
 
+const createSpatialSlice = (set: StoreSetter) => ({
+  spatialEnabled: loadSpatialEnabled(),
+  spatialWidth: loadSpatialWidth(),
+  spatialCrossfeed: loadSpatialCrossfeed(),
+  setSpatialEnabled: (enabled: boolean) => {
+    if (localStorageAvailable()) {
+      localStorage.setItem(SPATIAL_ENABLED_STORAGE_KEY, String(enabled));
+    }
+    set({ spatialEnabled: enabled });
+  },
+  setSpatialWidth: (width: number) => {
+    const value = clampSpatialWidth(width);
+    if (localStorageAvailable()) {
+      localStorage.setItem(SPATIAL_WIDTH_STORAGE_KEY, String(value));
+    }
+    set({ spatialWidth: value });
+  },
+  setSpatialCrossfeed: (crossfeed: number) => {
+    const value = clampSpatialCrossfeed(crossfeed);
+    if (localStorageAvailable()) {
+      localStorage.setItem(SPATIAL_CROSSFEED_STORAGE_KEY, String(value));
+    }
+    set({ spatialCrossfeed: value });
+  },
+});
+
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice
+  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
@@ -709,6 +775,7 @@ export const useAudioStore = create<
     ...createTelemetrySlice(set),
     ...createPlaybackModeSlice(set),
     ...createPlayerDisplaySlice(set),
+    ...createSpatialSlice(set),
   }),
 );
 

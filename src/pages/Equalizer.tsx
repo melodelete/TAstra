@@ -1,4 +1,5 @@
 import { EqPanel } from "../components/player/EqPanel";
+import { SpatialPanel } from "../components/player/SpatialPanel";
 
 export function Equalizer() {
   return (
@@ -11,6 +12,7 @@ export function Equalizer() {
         </div>
       </header>
       <EqPanel />
+      <SpatialPanel />
     </div>
   );
 }

@@ -71,6 +71,26 @@ pub struct NativeEqBand {
     pub q: f32,
 }
 
+/// Spatial processing settings for the processed native playback path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeSpatialSettings {
+    pub enabled: bool,
+    /// Stereo width multiplier: 0 collapses to mono, 1 keeps the source image.
+    pub width: f32,
+    /// Low-frequency crossfeed amount from 0 to 1.
+    pub crossfeed: f32,
+}
+
+impl Default for NativeSpatialSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            width: 1.0,
+            crossfeed: 0.0,
+        }
+    }
+}
+
 /// Settings for the processed native playback path.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NativeDspSettings {
@@ -78,6 +98,8 @@ pub struct NativeDspSettings {
     pub preamp_db: f32,
     pub limiter_enabled: bool,
     pub bands: Vec<NativeEqBand>,
+    #[serde(default)]
+    pub spatial: NativeSpatialSettings,
 }
 
 impl Default for NativeDspSettings {
@@ -87,6 +109,7 @@ impl Default for NativeDspSettings {
             preamp_db: 0.0,
             limiter_enabled: true,
             bands: Vec::new(),
+            spatial: NativeSpatialSettings::default(),
         }
     }
 }

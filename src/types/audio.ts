@@ -12,6 +12,9 @@ export const EXCLUSIVE_LIMITER_STORAGE_KEY = 'astra-exclusive-limiter-enabled-v1
 export const EXCLUSIVE_PREAMP_STORAGE_KEY = 'astra-exclusive-preamp-v1';
 export const EQ_CUSTOM_PRESETS_STORAGE_KEY = 'astra-eq-custom-presets';
 export const EQ_DEVICE_PROFILES_STORAGE_KEY = 'astra-eq-device-profiles-v1';
+export const SPATIAL_ENABLED_STORAGE_KEY = 'astra-spatial-enabled-v1';
+export const SPATIAL_WIDTH_STORAGE_KEY = 'astra-spatial-width-v1';
+export const SPATIAL_CROSSFEED_STORAGE_KEY = 'astra-spatial-crossfeed-v1';
 export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
@@ -35,11 +38,18 @@ export interface NativeEqBand {
   q: number;
 }
 
+export interface NativeSpatialSettings {
+  enabled: boolean;
+  width: number;
+  crossfeed: number;
+}
+
 export interface NativeDspSettings {
   eq_enabled: boolean;
   preamp_db: number;
   limiter_enabled: boolean;
   bands: NativeEqBand[];
+  spatial: NativeSpatialSettings;
 }
 
 export interface AudioDevice {

@@ -5763,6 +5763,12 @@ button.queue-row-index:hover {
   margin-top: 16px;
 }
 
+.spatial-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 24px;
+}
+
 .eq-preamp > span {
   display: flex;
   align-items: center;

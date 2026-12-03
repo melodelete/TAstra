@@ -86,7 +86,7 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               {outputMode === "standard"
                 ? "Standard uses the shared system audio path with app volume and DSP."
                 : outputMode === "exclusive"
-                  ? "Exclusive DSP takes the output device exclusively, then applies volume, EQ, preamp, and the safety limiter in Rust before output."
+                  ? "Exclusive DSP takes the output device exclusively, then applies volume, EQ, spatial processing, preamp, and the safety limiter in Rust before output."
                   : "Bit-perfect takes the output device exclusively and requests unmodified PCM at the source format. App volume and resampling are bypassed."}
             </p>
           </div>
@@ -156,8 +156,8 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               />
             </label>
             <p className="settings-mode-note">
-              EQ bands come from the EQ panel in the player. Processing runs natively in Rust before the samples
-              reach an exclusively owned device. ReplayGain normalization is still bypassed on this path.
+              EQ bands and spatial settings come from the Equalizer page. Processing runs natively in Rust before
+              the samples reach an exclusively owned device. ReplayGain normalization is still bypassed on this path.
             </p>
           </>
         )}

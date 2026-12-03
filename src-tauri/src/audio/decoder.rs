@@ -18,6 +18,7 @@ use symphonia::core::units::Time;
 use symphonia::default::{get_codecs, get_probe};
 
 use crate::audio::dsp::eq::BiquadFilter;
+use crate::audio::dsp::spatial::SpatialProcessor;
 use crate::audio::dsp::VisualizerEngine;
 use crate::audio::output::{
     open_output, AudioChunk, NativeOutputStatus, OutputParams, OutputSink, SharedVolume,
@@ -205,6 +206,7 @@ impl DecoderThread {
 struct NativeDspProcessor {
     settings: NativeDspSettings,
     filters: Vec<Vec<BiquadFilter>>,
+    spatial: SpatialProcessor,
     built_rate: u32,
     built_channels: u16,
     dirty: bool,
@@ -215,6 +217,7 @@ impl NativeDspProcessor {
         Self {
             settings: NativeDspSettings::default(),
             filters: Vec::new(),
+            spatial: SpatialProcessor::new(),
             built_rate: 0,
             built_channels: 0,
             dirty: true,
@@ -222,6 +225,9 @@ impl NativeDspProcessor {
     }
 
     fn set_settings(&mut self, settings: NativeDspSettings) {
+        if !settings.spatial.enabled {
+            self.spatial.reset();
+        }
         self.settings = settings;
         self.dirty = true;
     }
@@ -278,9 +284,10 @@ impl NativeDspProcessor {
         if chunk.is_empty() || channels == 0 {
             return;
         }
-        // Standard playback is untouched unless the equalizer is enabled.
-        // Exclusive DSP keeps its existing preamp/limiter behavior regardless.
-        if !self.settings.eq_enabled && !apply_exclusive_dsp {
+        // Standard playback is untouched unless EQ or spatial processing is
+        // enabled. Exclusive DSP keeps its existing preamp/limiter behavior.
+        let spatial_enabled = self.settings.spatial.enabled;
+        if !self.settings.eq_enabled && !spatial_enabled && !apply_exclusive_dsp {
             return;
         }
 
@@ -301,10 +308,17 @@ impl NativeDspProcessor {
                         }
                     }
                 }
+                *sample = value;
+            }
+            if spatial_enabled {
+                self.spatial
+                    .process_frame(frame, sample_rate, &self.settings.spatial);
+            }
+            for sample in frame.iter_mut() {
                 if limiter_enabled {
-                    value = soft_limit(value);
+                    *sample = soft_limit(*sample);
                 }
-                *sample = value.clamp(-1.0, 1.0);
+                *sample = sample.clamp(-1.0, 1.0);
             }
         }
     }
@@ -1453,6 +1467,7 @@ pub fn list_output_devices() -> Result<Vec<OutputDevice>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::state::NativeSpatialSettings;
 
     fn settings(eq_enabled: bool, preamp_db: f32, limiter_enabled: bool) -> NativeDspSettings {
         NativeDspSettings {
@@ -1460,6 +1475,7 @@ mod tests {
             preamp_db,
             limiter_enabled,
             bands: Vec::new(),
+            spatial: NativeSpatialSettings::default(),
         }
     }
 
@@ -1485,6 +1501,24 @@ mod tests {
         let expected = 0.1 * 10.0_f32.powf(6.0 / 20.0);
         assert!((chunk[0] - expected).abs() < 1e-5);
         assert!((chunk[1] - expected).abs() < 1e-5);
+    }
+
+    #[test]
+    fn standard_path_applies_spatial_when_eq_is_disabled() {
+        let mut processor = NativeDspProcessor::new();
+        let mut dsp_settings = settings(false, 0.0, false);
+        dsp_settings.spatial = NativeSpatialSettings {
+            enabled: true,
+            width: 0.0,
+            crossfeed: 0.0,
+        };
+        processor.set_settings(dsp_settings);
+
+        let mut chunk = vec![1.0_f32, 0.0];
+        processor.process(&mut chunk, 2, 48_000, 1.0, false, false);
+
+        assert!((chunk[0] - 0.5).abs() < 1e-6);
+        assert!((chunk[1] - 0.5).abs() < 1e-6);
     }
 
     #[test]
