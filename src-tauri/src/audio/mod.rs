@@ -1,3 +1,4 @@
+pub mod channel;
 pub mod decoder;
 pub mod dsp;
 pub mod engine;

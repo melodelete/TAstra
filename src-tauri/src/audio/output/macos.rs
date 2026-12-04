@@ -108,9 +108,12 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
             release_ownership: Some(release),
         }),
         status,
+        // The decoder must match the stream CPAL actually opened. In
+        // bit-perfect mode this equals the physical format (verified above);
+        // the processed path may negotiate a virtual multichannel stream.
         config: super::OutputConfig {
-            sample_rate: physical.mSampleRate as u32,
-            channels: physical.mChannelsPerFrame as u16,
+            sample_rate: selected.config.sample_rate.0,
+            channels: selected.channels,
             format,
         },
         device_id,

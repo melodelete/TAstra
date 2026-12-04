@@ -18,6 +18,7 @@ use symphonia::core::meta::{MetadataOptions, StandardTag};
 use symphonia::core::units::Time;
 use symphonia::default::{get_codecs, get_probe};
 
+use crate::audio::channel::ChannelMapper;
 use crate::audio::dsp::eq::BiquadFilter;
 use crate::audio::dsp::spatial::SpatialProcessor;
 use crate::audio::dsp::VisualizerEngine;
@@ -997,15 +998,40 @@ impl AudioDecoder {
                 device_id,
                 Some((in_rate, in_channels, bits_per_sample)),
             )?;
+        } else if !self.source_mode
+            && self.output_mode == PlaybackOutputMode::Standard
+            && in_channels > 2
+        {
+            // Standard normally keeps the device default format (usually
+            // stereo). Promote the shared stream to the source channel count
+            // when the device offers it; otherwise the channel mapper below
+            // folds the surround mix down to the current output.
+            let device_id = self.current_device_id.clone();
+            let target_channels = crate::audio::output::best_output_channels(
+                device_id.as_deref(),
+                in_channels,
+                in_rate,
+            )
+            .unwrap_or(None);
+            if let Some(target_channels) = target_channels {
+                if self.config.channels != target_channels || self.config.sample_rate != in_rate
+                {
+                    self.init_output_device_with_format(
+                        device_id,
+                        Some((in_rate, target_channels, bits_per_sample)),
+                    )?;
+                }
+            }
         }
 
-        // Setup resampler if needed
+        // Setup resampler if needed. Channel-layout conversion happens before
+        // resampling, so the resampler always matches the output channel count.
         let out_rate = self.config.sample_rate;
         let out_channels = self.config.channels;
 
         self.resample_ratio = out_rate as f64 / in_rate as f64;
         eprintln!("[DECODER] Sample rate: in={}, out={}, ratio={}, channels: in={}, out={}", in_rate, out_rate, self.resample_ratio, in_channels, out_channels);
-        if in_rate != out_rate || in_channels != out_channels {
+        if in_rate != out_rate {
             let params = SincInterpolationParameters {
                 sinc_len: 256,
                 f_cutoff: 0.95,
@@ -1018,7 +1044,7 @@ impl AudioDecoder {
                 1.0,
                 params,
                 CHUNK_SIZE,
-                in_channels as usize,
+                out_channels as usize,
             )?);
             eprintln!("[DECODER] Resampler created successfully");
         } else {
@@ -1387,6 +1413,12 @@ impl AudioDecoder {
                     }
                 }
 
+                // Map the source layout (mono/stereo/5.1/7.1) onto the output
+                // layout once per packet. Direct truncation used to drop the
+                // center, LFE, and surround channels.
+                let mapper = ChannelMapper::new(channels_decoded, out_channels);
+                let source_channels = mapper.map_planar(&input_channels, frames);
+
                 // Process ALL frames from the decoded packet in CHUNK_SIZE chunks
                 // Volume is applied in the CPAL callback for real-time control
                 let mut frames_processed = 0;
@@ -1398,7 +1430,8 @@ impl AudioDecoder {
                         // Resample - process chunk_frames worth of input
                         // For upsampling, we need more output buffer space: chunk_frames * ratio
                         let max_output_frames = ((chunk_frames as f64 * _resample_ratio).ceil() as usize + 32).max(CHUNK_SIZE);
-                        let input_refs: Vec<&[f32]> = input_channels.iter()
+                        let input_refs: Vec<&[f32]> = source_channels
+                            .iter()
                             .map(|v| &v[frames_processed..frames_processed + chunk_frames])
                             .collect();
                         let mut output_channels = vec![vec![0.0f32; max_output_frames]; out_channels];
@@ -1486,8 +1519,8 @@ impl AudioDecoder {
                         // Direct copy - interleave
                         for frame in 0..chunk_frames {
                             for ch in 0..out_channels {
-                                let src_ch = ch.min(channels_decoded - 1);
-                                output_buffer[frame * out_channels + ch] = input_channels[src_ch][frames_processed + frame];
+                                output_buffer[frame * out_channels + ch] =
+                                    source_channels[ch][frames_processed + frame];
                             }
                         }
 
@@ -1544,8 +1577,8 @@ impl AudioDecoder {
                         // Simple channel conversion without resampling
                         for frame in 0..chunk_frames {
                             for ch in 0..out_channels {
-                                let src_ch = ch.min(channels_decoded - 1);
-                                output_buffer[frame * out_channels + ch] = input_channels[src_ch][frames_processed + frame];
+                                output_buffer[frame * out_channels + ch] =
+                                    source_channels[ch][frames_processed + frame];
                             }
                         }
 

@@ -18,6 +18,7 @@ use cpal::{
 use crossbeam_channel::Receiver;
 use serde::{Deserialize, Serialize};
 
+use super::channel::ChannelMapper;
 use super::dsp::VisualizerEngine;
 use super::state::{PlaybackOutputMode, SharedAudioState};
 
@@ -207,13 +208,11 @@ fn open_shared(params: OutputParams) -> Result<OutputHandle> {
     let device_id = device
         .name()
         .context("Could not read output device name")?;
-    let supported = device
-        .default_output_config()
-        .context("Could not read the default output format")?;
-    let sample_rate = supported.sample_rate().0;
-    let channels = supported.channels();
-    let sample_format = supported.sample_format();
-    let config: StreamConfig = supported.into();
+    let selection = select_cpal_config(&device, params.desired, false)?;
+    let sample_rate = selection.config.sample_rate.0;
+    let channels = selection.channels;
+    let sample_format = selection.sample_format;
+    let config: StreamConfig = selection.config;
 
     let renderer = PcmRenderer::new(
         params.audio_rx,
@@ -289,6 +288,41 @@ fn select_cpal_device(device_id: Option<&str>) -> Result<Device> {
     }
 }
 
+/// Select the closest device channel count for a multichannel source at the
+/// source sample rate. Exact matches win; otherwise a wider layout is preferred
+/// over dropping surround channels. `None` means the device only has mono.
+pub(crate) fn best_output_channels(
+    device_id: Option<&str>,
+    source_channels: u16,
+    sample_rate: u32,
+) -> Result<Option<u16>> {
+    let device = select_cpal_device(device_id)?;
+    let mut channels: Vec<u16> = device
+        .supported_output_configs()?
+        .filter(|config| {
+            config.channels() >= 2
+                && config.min_sample_rate().0 <= sample_rate
+                && sample_rate <= config.max_sample_rate().0
+        })
+        .map(|config| config.channels())
+        .collect();
+    channels.sort_unstable();
+    channels.dedup();
+
+    Ok(closest_channels(&channels, source_channels))
+}
+
+/// Exact match first, then the nearest wider layout, then the nearest narrower
+/// layout. Kept separate from device enumeration so the policy is testable.
+fn closest_channels(channels: &[u16], source_channels: u16) -> Option<u16> {
+    channels.iter().copied().min_by_key(|channels| {
+        (
+            channels.abs_diff(source_channels),
+            u8::from(*channels < source_channels),
+        )
+    })
+}
+
 pub(crate) struct CpalConfigSelection {
     pub config: StreamConfig,
     pub channels: u16,
@@ -303,17 +337,22 @@ pub(crate) fn select_cpal_config(
     strict: bool,
 ) -> Result<CpalConfigSelection> {
     let supported_config = match desired {
-        Some(source) if strict || source.bits_per_sample <= 24 => {
+        Some(source)
+            if strict || source.channels > 2 || source.bits_per_sample <= 24 =>
+        {
             let candidates: Vec<_> = device
                 .supported_output_configs()?
                 .filter(|config| {
                     config.channels() == source.channels
                         && config.min_sample_rate().0 <= source.sample_rate
                         && source.sample_rate <= config.max_sample_rate().0
-                        && sample_format_can_carry_source(
-                            source.bits_per_sample,
-                            config.sample_format(),
-                        )
+                        // The processed paths convert to the device wire format;
+                        // only bit-perfect needs the filter to be lossless.
+                        && (!strict
+                            || sample_format_can_carry_source(
+                                source.bits_per_sample,
+                                config.sample_format(),
+                            ))
                 })
                 .collect();
 
@@ -482,6 +521,8 @@ pub struct PcmRenderer {
     flush_epoch: Arc<AtomicU64>,
     last_epoch: u64,
     visualizer: Arc<VisualizerEngine>,
+    visualizer_mapper: Option<ChannelMapper>,
+    visualizer_scratch: Vec<f32>,
 }
 
 impl PcmRenderer {
@@ -494,16 +535,31 @@ impl PcmRenderer {
         flush_epoch: Arc<AtomicU64>,
         visualizer: Arc<VisualizerEngine>,
     ) -> Self {
+        let channels = channels.max(1);
         Self {
             rx,
             ring: Vec::with_capacity(8192),
-            channels: channels.max(1),
+            channels,
             bypass_volume,
             volume,
             playing,
             flush_epoch,
             last_epoch: 0,
             visualizer,
+            visualizer_mapper: (channels != 2).then(|| ChannelMapper::new(channels, 2)),
+            visualizer_scratch: Vec::new(),
+        }
+    }
+
+    fn tap_visualizer(&mut self, samples: &[f32]) {
+        if let Some(mapper) = self.visualizer_mapper.as_ref() {
+            let frames = samples.len() / self.channels;
+            let needed = frames * 2;
+            self.visualizer_scratch.resize(needed, 0.0);
+            mapper.map_interleaved(samples, &mut self.visualizer_scratch[..needed]);
+            self.visualizer.push_samples(&self.visualizer_scratch[..needed]);
+        } else {
+            self.visualizer.push_samples(samples);
         }
     }
 
@@ -527,7 +583,7 @@ impl PcmRenderer {
         if !self.playing.load(Ordering::Acquire) {
             self.flush();
             out[..needed].fill(0.0);
-            self.visualizer.push_samples(&out[..needed]);
+            self.tap_visualizer(&out[..needed]);
             return;
         }
 
@@ -551,7 +607,7 @@ impl PcmRenderer {
             out[available..needed].fill(0.0);
         }
 
-        self.visualizer.push_samples(&out[..needed]);
+        self.tap_visualizer(&out[..needed]);
     }
 }
 
@@ -606,4 +662,16 @@ pub(crate) fn report_native_error(
         s.bit_perfect_active = false;
     });
     shared_state.emit_event(super::state::PlaybackEvent::Error(error.to_string()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closest_channels;
+
+    #[test]
+    fn closest_channel_count_prefers_exact_then_wider_then_narrower() {
+        assert_eq!(closest_channels(&[2, 6, 8], 6), Some(6));
+        assert_eq!(closest_channels(&[2, 8], 6), Some(8));
+        assert_eq!(closest_channels(&[2, 6], 8), Some(6));
+    }
 }
