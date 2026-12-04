@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type {
   AudioDevice, TrackInfo, PlaybackState, EqBand, EQPreset, EQDeviceProfile,
   TelemetryPayload, AutoEqProfile, PlaybackOutputMode, NowPlayingSubtitleMode,
-  RepeatMode,
+  RepeatMode, NormalizationMode,
 } from '@/types/audio';
 import {
   EQ_CUSTOM_PRESETS_STORAGE_KEY,
@@ -19,6 +19,9 @@ import {
   SPATIAL_WIDTH_STORAGE_KEY,
   CROSSFADE_DURATION_STORAGE_KEY,
   CROSSFADE_ENABLED_STORAGE_KEY,
+  NORMALIZATION_ENABLED_STORAGE_KEY,
+  NORMALIZATION_MODE_STORAGE_KEY,
+  normalizeNormalizationMode,
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
   normalizeRepeatMode,
@@ -146,6 +149,13 @@ interface CrossfadeSlice {
   setCrossfadeDurationSec: (duration: number) => void;
 }
 
+interface NormalizationSlice {
+  normalizationEnabled: boolean;
+  normalizationMode: NormalizationMode;
+  setNormalizationEnabled: (enabled: boolean) => void;
+  setNormalizationMode: (mode: NormalizationMode) => void;
+}
+
 const EQ_DEVICE_PROFILE_VERSION = 1;
 
 function localStorageAvailable(): boolean {
@@ -199,6 +209,16 @@ function loadCrossfadeDuration(): number {
   if (!localStorageAvailable()) return CROSSFADE_DURATION_DEFAULT;
   const raw = localStorage.getItem(CROSSFADE_DURATION_STORAGE_KEY);
   return raw === null ? CROSSFADE_DURATION_DEFAULT : clampCrossfadeDuration(Number(raw));
+}
+
+function loadNormalizationEnabled(): boolean {
+  if (!localStorageAvailable()) return false;
+  return localStorage.getItem(NORMALIZATION_ENABLED_STORAGE_KEY) === 'true';
+}
+
+function loadNormalizationMode(): NormalizationMode {
+  if (!localStorageAvailable()) return 'track';
+  return normalizeNormalizationMode(localStorage.getItem(NORMALIZATION_MODE_STORAGE_KEY));
 }
 
 function loadOutputMode(): PlaybackOutputMode {
@@ -781,6 +801,24 @@ const createCrossfadeSlice = (set: StoreSetter) => ({
   },
 });
 
+const createNormalizationSlice = (set: StoreSetter) => ({
+  normalizationEnabled: loadNormalizationEnabled(),
+  normalizationMode: loadNormalizationMode(),
+  setNormalizationEnabled: (enabled: boolean) => {
+    if (localStorageAvailable()) {
+      localStorage.setItem(NORMALIZATION_ENABLED_STORAGE_KEY, String(enabled));
+    }
+    set({ normalizationEnabled: enabled });
+  },
+  setNormalizationMode: (mode: NormalizationMode) => {
+    const value = normalizeNormalizationMode(mode);
+    if (localStorageAvailable()) {
+      localStorage.setItem(NORMALIZATION_MODE_STORAGE_KEY, value);
+    }
+    set({ normalizationMode: value });
+  },
+});
+
 const createSpatialSlice = (set: StoreSetter) => ({
   spatialEnabled: loadSpatialEnabled(),
   spatialWidth: loadSpatialWidth(),
@@ -808,7 +846,7 @@ const createSpatialSlice = (set: StoreSetter) => ({
 });
 
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice
+  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice & NormalizationSlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
@@ -821,6 +859,7 @@ export const useAudioStore = create<
     ...createPlayerDisplaySlice(set),
     ...createSpatialSlice(set),
     ...createCrossfadeSlice(set),
+    ...createNormalizationSlice(set),
   }),
 );
 

@@ -5,6 +5,92 @@ use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
 
+/// ReplayGain values embedded in a file. All values are optional because
+/// players must leave untagged tracks unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReplayGain {
+    pub track_gain_db: Option<f32>,
+    pub album_gain_db: Option<f32>,
+    pub track_peak: Option<f32>,
+    pub album_peak: Option<f32>,
+}
+
+impl ReplayGain {
+    pub fn gain_db(&self, album: bool) -> Option<f32> {
+        if album {
+            self.album_gain_db.or(self.track_gain_db)
+        } else {
+            self.track_gain_db
+        }
+    }
+
+    pub fn peak(&self, album: bool) -> Option<f32> {
+        if album {
+            self.album_peak.or(self.track_peak)
+        } else {
+            self.track_peak
+        }
+    }
+
+    fn merge_missing(&mut self, other: Self) {
+        self.track_gain_db = self.track_gain_db.or(other.track_gain_db);
+        self.album_gain_db = self.album_gain_db.or(other.album_gain_db);
+        self.track_peak = self.track_peak.or(other.track_peak);
+        self.album_peak = self.album_peak.or(other.album_peak);
+    }
+}
+
+fn parse_gain_db(value: &str) -> Option<f32> {
+    let number = value.split_whitespace().next()?;
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+fn parse_peak(value: &str) -> Option<f32> {
+    let number = value.split_whitespace().next()?;
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+}
+
+fn replay_gain_from_tag(tag: &lofty::tag::Tag) -> ReplayGain {
+    ReplayGain {
+        track_gain_db: tag
+            .get_string(&ItemKey::ReplayGainTrackGain)
+            .and_then(parse_gain_db),
+        album_gain_db: tag
+            .get_string(&ItemKey::ReplayGainAlbumGain)
+            .and_then(parse_gain_db),
+        track_peak: tag
+            .get_string(&ItemKey::ReplayGainTrackPeak)
+            .and_then(parse_peak),
+        album_peak: tag
+            .get_string(&ItemKey::ReplayGainAlbumPeak)
+            .and_then(parse_peak),
+    }
+}
+
+/// Read only the ReplayGain tags. Kept separate from `read_tags` so enabling
+/// normalization does not pull artwork or lyrics into memory on every play.
+pub fn read_replay_gain(path: &Path) -> ReplayGain {
+    let Ok(tagged_file) = (|| -> anyhow::Result<_> {
+        let probe = Probe::open(path)?;
+        let probe = probe.guess_file_type()?;
+        Ok(probe.read()?)
+    })() else {
+        return ReplayGain::default();
+    };
+
+    let mut gain = ReplayGain::default();
+    for tag in tagged_file.tags() {
+        gain.merge_missing(replay_gain_from_tag(tag));
+    }
+    gain
+}
+
 /// Parsed metadata from an audio file.
 #[derive(Clone, Debug, Default)]
 pub struct TrackMeta {
@@ -224,6 +310,43 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn replay_gain_values_parse_with_units_and_fallbacks() {
+        let gain = ReplayGain {
+            track_gain_db: parse_gain_db(" -6.50 dB "),
+            album_gain_db: parse_gain_db("-4.25 dB"),
+            track_peak: parse_peak("0.987305"),
+            album_peak: None,
+        };
+        assert_eq!(gain.gain_db(false), Some(-6.5));
+        assert_eq!(gain.gain_db(true), Some(-4.25));
+        assert_eq!(gain.peak(false), Some(0.987305));
+        assert_eq!(gain.peak(true), Some(0.987305));
+
+        let track_only = ReplayGain {
+            track_gain_db: Some(2.0),
+            ..ReplayGain::default()
+        };
+        assert_eq!(track_only.gain_db(true), Some(2.0));
+        assert_eq!(parse_gain_db("not a number"), None);
+        assert_eq!(parse_peak("-1"), None);
+    }
+
+    #[test]
+    fn replay_gain_tags_map_to_all_four_fields() {
+        let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::VorbisComments);
+        tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.50 dB".to_string());
+        tag.insert_text(ItemKey::ReplayGainAlbumGain, "-4.25 dB".to_string());
+        tag.insert_text(ItemKey::ReplayGainTrackPeak, "0.987305".to_string());
+        tag.insert_text(ItemKey::ReplayGainAlbumPeak, "0.991000".to_string());
+
+        let gain = replay_gain_from_tag(&tag);
+        assert_eq!(gain.track_gain_db, Some(-6.5));
+        assert_eq!(gain.album_gain_db, Some(-4.25));
+        assert_eq!(gain.track_peak, Some(0.987305));
+        assert_eq!(gain.album_peak, Some(0.991));
+    }
 
     #[test]
     fn lrc_sidecar_is_found_with_variant_names() -> anyhow::Result<()> {

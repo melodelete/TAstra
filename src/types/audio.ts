@@ -17,6 +17,8 @@ export const SPATIAL_WIDTH_STORAGE_KEY = 'astra-spatial-width-v1';
 export const SPATIAL_CROSSFEED_STORAGE_KEY = 'astra-spatial-crossfeed-v1';
 export const CROSSFADE_ENABLED_STORAGE_KEY = 'astra-crossfade-enabled-v1';
 export const CROSSFADE_DURATION_STORAGE_KEY = 'astra-crossfade-duration-v1';
+export const NORMALIZATION_ENABLED_STORAGE_KEY = 'astra-normalization-enabled-v1';
+export const NORMALIZATION_MODE_STORAGE_KEY = 'astra-normalization-mode-v1';
 export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
@@ -29,6 +31,10 @@ export function normalizeNowPlayingSubtitleMode(value: unknown): NowPlayingSubti
 
 export function normalizeRepeatMode(value: unknown): RepeatMode {
   return value === 'all' || value === 'one' ? value : 'none';
+}
+
+export function normalizeNormalizationMode(value: unknown): NormalizationMode {
+  return value === 'album' ? 'album' : 'track';
 }
 
 export interface NativeEqBand {
@@ -46,12 +52,20 @@ export interface NativeSpatialSettings {
   crossfeed: number;
 }
 
+export type NormalizationMode = 'track' | 'album';
+
+export interface NativeNormalizationSettings {
+  enabled: boolean;
+  mode: NormalizationMode;
+}
+
 export interface NativeDspSettings {
   eq_enabled: boolean;
   preamp_db: number;
   limiter_enabled: boolean;
   bands: NativeEqBand[];
   spatial: NativeSpatialSettings;
+  normalization: NativeNormalizationSettings;
 }
 
 export interface AudioDevice {

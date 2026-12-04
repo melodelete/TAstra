@@ -28,8 +28,10 @@ use crate::audio::output::{
 };
 use crate::audio::state::{
     AudioEngineConfig, CrossfadeTrack, DecoderCommand, EqFilterType, NativeDspSettings,
-    NativeSpatialSettings, OutputDevice, PlaybackEvent, PlaybackOutputMode, SharedAudioState,
+    NativeNormalizationSettings, NativeSpatialSettings, NormalizationMode, OutputDevice,
+    PlaybackEvent, PlaybackOutputMode, SharedAudioState,
 };
+use crate::tags::ReplayGain;
 
 const CHUNK_SIZE: usize = 1024; // Frames per callback
 const CHANNEL_BUFFER_SIZE: usize = 16; // Keep pause/seek latency low (~0.3s at 48kHz)
@@ -367,6 +369,25 @@ fn soft_limit(value: f32) -> f32 {
     if value.is_sign_negative() { -limited } else { limited }
 }
 
+/// Convert ReplayGain metadata into a linear gain. Peak tags cap the gain so
+/// normalization cannot clip; without a peak, only attenuation is applied.
+fn replay_gain_linear(gain: ReplayGain, mode: NormalizationMode) -> f32 {
+    let Some(gain_db) = gain.gain_db(mode == NormalizationMode::Album) else {
+        return 1.0;
+    };
+    let gain_db = gain_db.clamp(-24.0, 24.0);
+    let mut linear = 10.0_f32.powf(gain_db / 20.0);
+    match gain
+        .peak(mode == NormalizationMode::Album)
+        .filter(|peak| peak.is_finite() && *peak > 0.0)
+    {
+        Some(peak) => linear = linear.min(1.0 / peak),
+        None if linear > 1.0 => linear = 1.0,
+        None => {}
+    }
+    linear.clamp(0.0, 16.0)
+}
+
 /// Frame-aligned equal-power overlap between two decoded sources. The first
 /// overlap is mixed into the outgoing decoder's PCM before DSP; after that, the
 /// same mixer forwards the current source while mixing in each next one.
@@ -630,6 +651,10 @@ struct AudioDecoder {
     // Native DSP chain used only by Exclusive • DSP
     dsp_processor: Arc<Mutex<NativeDspProcessor>>,
 
+    // ReplayGain normalization settings. The gain itself is read from each
+    // track's tags before decoding.
+    normalization: NativeNormalizationSettings,
+
     // Standard-path crossfade: outgoing decoder mixes the incoming source in
     // before DSP and forwards its PCM once the outgoing track finishes.
     crossfade: Arc<Mutex<Option<CrossfadeMixer>>>,
@@ -676,6 +701,7 @@ impl AudioDecoder {
             resample_ratio: 1.0,
             output_mode: PlaybackOutputMode::default(),
             dsp_processor: Arc::new(Mutex::new(NativeDspProcessor::new())),
+            normalization: NativeNormalizationSettings::default(),
             crossfade: Arc::new(Mutex::new(None)),
             source_mode,
         }
@@ -752,6 +778,7 @@ impl AudioDecoder {
                 let _ = reply.send(result);
             }
             DecoderCommand::SetNativeDspSettings(settings, reply) => {
+                self.normalization = settings.normalization;
                 let result = {
                     let mut processor = self.dsp_processor.lock().unwrap();
                     processor.set_settings(settings);
@@ -971,6 +998,19 @@ impl AudioDecoder {
         let start_frames = match start_pos {
             Some(pos) => seek_format_to(pos, format.as_mut(), track_id, &mut decoder, in_rate)?,
             None => 0,
+        };
+
+        // ReplayGain normalization is a processed-path feature. Bit-perfect
+        // PCM must stay untouched. A missing tag or disabled setting is unity.
+        let normalization_gain = if self.normalization.enabled
+            && self.output_mode != PlaybackOutputMode::BitPerfect
+        {
+            replay_gain_linear(
+                crate::tags::read_replay_gain(Path::new(&path)),
+                self.normalization.mode,
+            )
+        } else {
+            1.0
         };
 
         // Bit-perfect path: the output stream must match the source exactly.
@@ -1417,7 +1457,14 @@ impl AudioDecoder {
                 // layout once per packet. Direct truncation used to drop the
                 // center, LFE, and surround channels.
                 let mapper = ChannelMapper::new(channels_decoded, out_channels);
-                let source_channels = mapper.map_planar(&input_channels, frames);
+                let mut source_channels = mapper.map_planar(&input_channels, frames);
+                if normalization_gain != 1.0 {
+                    for channel in source_channels.iter_mut() {
+                        for sample in channel.iter_mut() {
+                            *sample = (*sample * normalization_gain).clamp(-1.0, 1.0);
+                        }
+                    }
+                }
 
                 // Process ALL frames from the decoded packet in CHUNK_SIZE chunks
                 // Volume is applied in the CPAL callback for real-time control
@@ -1865,6 +1912,9 @@ impl AudioDecoder {
             limiter_enabled: false,
             bands: Vec::new(),
             spatial: NativeSpatialSettings::default(),
+            // Each source applies its own ReplayGain before mixing. Passing the
+            // current setting lets the incoming decoder honor the same mode.
+            normalization: self.normalization,
         };
         let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
         source.send_command(DecoderCommand::SetNativeDspSettings(neutral, reply_tx))?;
@@ -2107,6 +2157,44 @@ mod tests {
         assert_eq!(promoted.len(), 8);
         assert!(promoted.iter().all(|sample| (*sample - 0.5).abs() < 1e-6));
         assert!((mixer.advance_position(4) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn replay_gain_uses_track_or_album_and_caps_at_peak() {
+        let gain = ReplayGain {
+            track_gain_db: Some(-6.0206),
+            album_gain_db: Some(12.0),
+            track_peak: Some(0.5),
+            album_peak: Some(0.5),
+        };
+        assert!((replay_gain_linear(gain, NormalizationMode::Track) - 0.5).abs() < 1e-4);
+        // Album gain +12 dB would clip a 0.5 peak, so gain is capped at 2x.
+        assert!((replay_gain_linear(gain, NormalizationMode::Album) - 2.0).abs() < 1e-4);
+
+        let peak_limited = ReplayGain {
+            track_gain_db: Some(6.0206),
+            track_peak: Some(0.8),
+            ..ReplayGain::default()
+        };
+        assert!((replay_gain_linear(peak_limited, NormalizationMode::Track) - 1.25).abs() < 1e-4);
+
+        let untagged = ReplayGain::default();
+        assert_eq!(replay_gain_linear(untagged, NormalizationMode::Track), 1.0);
+    }
+
+    #[test]
+    fn replay_gain_without_a_peak_only_attenuates() {
+        let boost = ReplayGain {
+            track_gain_db: Some(6.0),
+            ..ReplayGain::default()
+        };
+        assert_eq!(replay_gain_linear(boost, NormalizationMode::Track), 1.0);
+
+        let cut = ReplayGain {
+            track_gain_db: Some(-6.0),
+            ..ReplayGain::default()
+        };
+        assert!((replay_gain_linear(cut, NormalizationMode::Track) - 0.501).abs() < 0.01);
     }
 
     #[test]

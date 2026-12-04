@@ -91,6 +91,22 @@ impl Default for NativeSpatialSettings {
     }
 }
 
+/// ReplayGain selection: per-track or per-album gain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NormalizationMode {
+    #[default]
+    Track,
+    Album,
+}
+
+/// ReplayGain normalization settings for the processed playback paths.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeNormalizationSettings {
+    pub enabled: bool,
+    pub mode: NormalizationMode,
+}
+
 /// Settings for the processed native playback path.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NativeDspSettings {
@@ -100,6 +116,8 @@ pub struct NativeDspSettings {
     pub bands: Vec<NativeEqBand>,
     #[serde(default)]
     pub spatial: NativeSpatialSettings,
+    #[serde(default)]
+    pub normalization: NativeNormalizationSettings,
 }
 
 impl Default for NativeDspSettings {
@@ -110,6 +128,7 @@ impl Default for NativeDspSettings {
             limiter_enabled: true,
             bands: Vec::new(),
             spatial: NativeSpatialSettings::default(),
+            normalization: NativeNormalizationSettings::default(),
         }
     }
 }

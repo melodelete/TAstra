@@ -14,12 +14,13 @@ import {
 } from "../types/miniPlayer";
 import {
   BIT_PERFECT_WARNING_STORAGE_KEY,
+  type NormalizationMode,
   type NowPlayingSubtitleMode,
   type PlaybackOutputMode,
 } from "../types/audio";
 
 const SETTINGS_SECTIONS = [
-  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp"] },
+  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
   { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
@@ -49,6 +50,10 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   const setCrossfadeEnabled = useAudioStore((state) => state.setCrossfadeEnabled);
   const crossfadeDurationSec = useAudioStore((state) => state.crossfadeDurationSec);
   const setCrossfadeDurationSec = useAudioStore((state) => state.setCrossfadeDurationSec);
+  const normalizationEnabled = useAudioStore((state) => state.normalizationEnabled);
+  const setNormalizationEnabled = useAudioStore((state) => state.setNormalizationEnabled);
+  const normalizationMode = useAudioStore((state) => state.normalizationMode);
+  const setNormalizationMode = useAudioStore((state) => state.setNormalizationMode);
   const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
@@ -163,6 +168,41 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             />
           </label>
         )}
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Normalization</div>
+            <p className="settings-mode-note">
+              Apply ReplayGain tags so tracks play at a consistent loudness. Peak tags cap the boost to avoid
+              clipping; untagged tracks play unchanged. Bit-perfect bypasses normalization.
+            </p>
+          </span>
+          <input
+            type="checkbox"
+            checked={normalizationEnabled}
+            disabled={outputMode === "bitperfect"}
+            onChange={(event) => setNormalizationEnabled(event.target.checked)}
+            aria-label="ReplayGain normalization"
+          />
+        </div>
+        {normalizationEnabled && outputMode !== "bitperfect" && (
+          <label className="settings-field">
+            <span>
+              <div className="settings-field-label">Normalization mode</div>
+              <p className="settings-mode-note">
+                Track keeps every song at the same level; Album preserves the level differences inside an album.
+              </p>
+            </span>
+            <select
+              className="settings-select"
+              value={normalizationMode}
+              onChange={(event) => setNormalizationMode(event.target.value as NormalizationMode)}
+              aria-label="Normalization mode"
+            >
+              <option value="track">Track</option>
+              <option value="album">Album</option>
+            </select>
+          </label>
+        )}
         {outputMode === "exclusive" && (
           <>
             <div className="settings-field">
@@ -194,7 +234,7 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             </label>
             <p className="settings-mode-note">
               EQ bands and spatial settings come from the Equalizer page. Processing runs natively in Rust before
-              the samples reach an exclusively owned device. ReplayGain normalization is still bypassed on this path.
+              the samples reach an exclusively owned device. ReplayGain normalization follows the setting above.
             </p>
           </>
         )}
