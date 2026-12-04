@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type {
-  Track, ScanProgress, Album, Playlist,
+  Track, ScanProgress, Album, Artist, Playlist,
   TrackPreference, ListeningStats, ListeningHistoryStatus, ListeningStatsDashboard,
   RecentTrack, LocalLyricsPayload,
 } from "./lib/api";
@@ -14,7 +14,7 @@ type PlayerStore = {
   folders: string[];
   fetchFolders: () => Promise<void>;
   tracks: Track[];
-  artists: { name: string; track_count: number }[];
+  artists: Artist[];
   albums: Album[];
   artistArt: Record<string, string>;
   artistArtOverrides: Record<string, string>;

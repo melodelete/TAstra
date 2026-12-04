@@ -60,6 +60,9 @@ pub struct Track {
 pub struct Artist {
     pub name: String,
     pub track_count: i64,
+    /// True when this row is the full credit for a collaboration such as
+    /// `Main; Guest`. Main artists are always listed separately.
+    pub collaboration: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -67,6 +70,10 @@ pub struct Album {
     pub id: i64,
     pub title: String,
     pub artist: Option<String>,
+    /// Key used to select this album's tracks. Two albums can share a title,
+    /// so callers must filter by this artist as well. `None` means the album
+    /// was grouped as a compilation and only the title identifies it.
+    pub album_artist: Option<String>,
     pub track_count: i64,
     pub art_path: Option<String>,
     pub track_path: Option<String>,
@@ -446,30 +453,52 @@ impl LibraryDb {
         Ok(rows)
     }
 
+    /// Artists are keyed by the primary credit: collaborations are stored as
+    /// `Main; Guest`, so the library lists `Main` and only exposes the full
+    /// collaboration credit as a separately flagged row.
     pub fn artists(&self) -> anyhow::Result<Vec<Artist>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT artist, COUNT(*) AS c FROM tracks WHERE artist IS NOT NULL AND artist != '' GROUP BY artist ORDER BY artist",
+            "WITH credits AS (
+                SELECT CASE
+                           WHEN instr(artist, ';') > 0
+                               THEN TRIM(substr(artist, 1, instr(artist, ';') - 1))
+                           ELSE artist
+                       END AS name,
+                       0 AS collaboration
+                FROM tracks
+                WHERE artist IS NOT NULL AND artist != ''
+                UNION ALL
+                SELECT artist AS name, 1 AS collaboration
+                FROM tracks
+                WHERE artist IS NOT NULL AND artist != '' AND instr(artist, ';') > 0
+            )
+            SELECT name, COUNT(*) AS c, collaboration
+            FROM credits
+            GROUP BY name, collaboration
+            ORDER BY name COLLATE NOCASE",
         )?;
         let rows = stmt
             .query_map([], |r| {
                 Ok(Artist {
                     name: r.get(0)?,
                     track_count: r.get(1)?,
+                    collaboration: r.get::<_, i64>(2)? != 0,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
 
-    /// Albums are grouped from each song's `album` metadata, not from the
-    /// per-track artist. Compilation albums with different artists therefore
-    /// stay together and use the album artist (or "Various Artists") as the
-    /// display artist.
+    /// Albums are grouped from each song's `album` metadata plus its album
+    /// artist. Two different albums can share a title (for example a self-titled
+    /// single by one artist and an album by another), so the title alone is not
+    /// enough. Compilation albums whose tracks have no album artist still group
+    /// by title and use "Various Artists" as the display artist.
     pub fn albums(&self, artist: Option<&str>, exclude_singles: bool) -> anyhow::Result<Vec<Album>> {
         let conn = self.conn.lock().unwrap();
         let artist_filter = if artist.is_some() {
-            "AND (artist = ?1 OR album_artist = ?1)"
+            "AND (t.artist = ?1 OR t.album_artist = ?1)"
         } else {
             ""
         };
@@ -479,26 +508,47 @@ impl LibraryDb {
             ""
         };
         let sql = format!(
-            "WITH album_groups AS (
+            "WITH album_meta AS (
+                SELECT album,
+                       COUNT(DISTINCT NULLIF(album_artist, '')) AS album_artist_count
+                FROM tracks
+                WHERE album IS NOT NULL AND album != ''
+                GROUP BY album
+            ),
+            keyed AS (
+                SELECT t.id,
+                       t.album,
+                       t.artist,
+                       t.art_path,
+                       t.path,
+                       t.track_total,
+                       CASE
+                           WHEN m.album_artist_count > 0
+                               THEN COALESCE(NULLIF(t.album_artist, ''), NULLIF(t.artist, ''), '')
+                           ELSE ''
+                       END AS group_artist
+                FROM tracks t
+                INNER JOIN album_meta m ON m.album = t.album
+                WHERE t.album IS NOT NULL AND t.album != '' {artist_filter}
+            ),
+            album_groups AS (
                 SELECT MIN(id) AS id,
                        album,
-                       COALESCE(
-                           MAX(NULLIF(album_artist, '')),
-                           CASE WHEN COUNT(DISTINCT NULLIF(artist, '')) > 1
-                                THEN 'Various Artists'
-                                ELSE MAX(NULLIF(artist, ''))
-                           END
-                       ) AS artist,
+                       CASE
+                           WHEN group_artist != '' THEN group_artist
+                           WHEN COUNT(DISTINCT NULLIF(artist, '')) > 1 THEN 'Various Artists'
+                           ELSE MAX(NULLIF(artist, ''))
+                       END AS artist,
+                       NULLIF(group_artist, '') AS album_artist,
                        COUNT(*) AS track_count,
                        MAX(art_path) AS art_path,
                        MIN(path) AS track_path,
                        CASE WHEN COUNT(*) <= 1 AND MAX(COALESCE(track_total, 1)) <= 1
                             THEN 1 ELSE 0 END AS is_single
-                FROM tracks
-                WHERE album IS NOT NULL AND album != '' {artist_filter}
-                GROUP BY album
+                FROM keyed
+                GROUP BY album, group_artist
             )
-            SELECT id, album, artist, track_count, art_path, track_path
+            SELECT id, album, artist, album_artist, track_count, art_path, track_path
             FROM album_groups
             {single_filter}
             ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE"
@@ -516,9 +566,10 @@ impl LibraryDb {
                     id: r.get(0)?,
                     title: r.get(1)?,
                     artist: r.get::<_, Option<String>>(2)?,
-                    track_count: r.get(3)?,
-                    art_path: r.get(4)?,
-                    track_path: r.get(5)?,
+                    album_artist: r.get::<_, Option<String>>(3)?,
+                    track_count: r.get(4)?,
+                    art_path: r.get(5)?,
+                    track_path: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -530,8 +581,8 @@ impl LibraryDb {
         let (sql, params_values): (String, Vec<Box<dyn rusqlite::ToSql>>) =
             match artist {
                 Some(a) => (
-                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? AND artist = ? ORDER BY COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE".to_string(),
-                    vec![Box::new(album.to_string()), Box::new(a.to_string())],
+                    "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? AND (album_artist = ? OR artist = ?) ORDER BY COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE".to_string(),
+                    vec![Box::new(album.to_string()), Box::new(a.to_string()), Box::new(a.to_string())],
                 ),
                 None => (
                     "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE album = ? ORDER BY COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE".to_string(),
@@ -547,10 +598,13 @@ impl LibraryDb {
         Ok(rows)
     }
 
+    /// Tracks by an artist, including collaborations where the artist is the
+    /// primary credit. Collaborations are stored as `Main; Guest` in the
+    /// `artist` tag, so match either the exact credit or the first segment.
     pub fn artist_tracks(&self, artist: &str) -> anyhow::Result<Vec<Track>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE artist = ? ORDER BY COALESCE(year, ''), COALESCE(album, ''), COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE",
+            "SELECT id, path, title, artist, album_artist, album, genre, year, track_no, track_total, disc_no, disc_total, duration_sec, art_path FROM tracks WHERE artist = ?1 OR (instr(artist, ';') > 0 AND TRIM(substr(artist, 1, instr(artist, ';') - 1)) = ?1) ORDER BY COALESCE(year, ''), COALESCE(album, ''), COALESCE(disc_no, 9999), COALESCE(track_no, 9999), path COLLATE NOCASE",
         )?;
         let rows = stmt
             .query_map(params![artist], |r| Ok(track_from_row(r)?))?
@@ -2206,6 +2260,76 @@ mod tests {
         assert_eq!(albums_without_singles.len(), 1);
         assert_eq!(albums_without_singles[0].title, "Compilation");
         assert_eq!(db.album_tracks("Compilation", None)?.len(), 2);
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn same_titled_albums_stay_separate_and_artists_match_main_credit() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-album-title-collision-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "INSERT INTO tracks (id, path, title, artist, album_artist, album, track_total) VALUES
+                    (1, '/music/sb1.flac', 'A', 'Malcolm Todd', 'Malcolm Todd', 'Sweet Boy', 2),
+                    (2, '/music/sb2.flac', 'B', 'Malcolm Todd; Eem Triplin', 'Malcolm Todd', 'Sweet Boy', 2),
+                    (3, '/music/sb3.flac', 'C', 'Sweet Boy', 'Sweet Boy', 'Sweet Boy', 1),
+                    (4, '/music/df.flac', 'D', 'Dominic Fike; Hether', 'Dominic Fike', 'Album X', 2);",
+            )?;
+        }
+
+        let albums = db.albums(None, false)?;
+        let sweet_boy: Vec<_> = albums.iter().filter(|album| album.title == "Sweet Boy").collect();
+        assert_eq!(sweet_boy.len(), 2);
+        let malcolm = sweet_boy
+            .iter()
+            .find(|album| album.album_artist.as_deref() == Some("Malcolm Todd"))
+            .expect("Malcolm Todd album");
+        assert_eq!(malcolm.artist.as_deref(), Some("Malcolm Todd"));
+        assert_eq!(malcolm.track_count, 2);
+        let self_titled = sweet_boy
+            .iter()
+            .find(|album| album.album_artist.as_deref() == Some("Sweet Boy"))
+            .expect("Sweet Boy album");
+        assert_eq!(self_titled.track_count, 1);
+        assert_eq!(db.album_tracks("Sweet Boy", Some("Malcolm Todd"))?.len(), 2);
+        assert_eq!(db.album_tracks("Sweet Boy", Some("Sweet Boy"))?.len(), 1);
+
+        // A collaboration is reachable from either the main artist or the exact
+        // credit, but does not leak into the other artist's solo page.
+        assert_eq!(db.artist_tracks("Dominic Fike")?.len(), 1);
+        assert_eq!(db.artist_tracks("Dominic Fike; Hether")?.len(), 1);
+        assert!(db.artist_tracks("Hether")?.is_empty());
+
+        // The artist list exposes the main credit plus the full collaboration
+        // credit, which callers can hide behind a toggle.
+        let artists = db.artists()?;
+        let main = artists
+            .iter()
+            .find(|artist| artist.name == "Dominic Fike")
+            .expect("main artist");
+        assert_eq!(main.track_count, 1);
+        assert!(!main.collaboration);
+        let collab = artists
+            .iter()
+            .find(|artist| artist.name == "Dominic Fike; Hether")
+            .expect("collaboration credit");
+        assert_eq!(collab.track_count, 1);
+        assert!(collab.collaboration);
+        assert!(!artists.iter().any(|artist| artist.name == "Hether"));
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {

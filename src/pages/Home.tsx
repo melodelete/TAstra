@@ -180,7 +180,7 @@ export function Home() {
           onOpen={(id) => {
             const album = albums.find(a => String(a.id) === id);
             if (!album) return;
-            void fetchAlbumTracks(album.title).then((tracks) => {
+            void fetchAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => {
               queueCollection(tracks);
               navigate("/library");
             });
@@ -188,7 +188,7 @@ export function Home() {
           onPlay={(id) => {
             const album = albums.find(a => String(a.id) === id);
             if (!album) return;
-            void libraryAlbumTracks(album.title).then((tracks) => playCollection(tracks));
+            void libraryAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => playCollection(tracks));
           }}
           reason="Based on your listening history"
           initialRows={2}

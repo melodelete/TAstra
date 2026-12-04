@@ -56,9 +56,15 @@ export type Album = {
   id: number;
   title: string;
   artist: string | null;
+  album_artist: string | null;
   track_count: number;
   art_path: string | null;
   track_path: string | null;
+};
+export type Artist = {
+  name: string;
+  track_count: number;
+  collaboration: boolean;
 };
 export type Playlist = {
   id: number;
@@ -176,7 +182,7 @@ export const libraryTracks = (args: {
   album?: string | null;
 }) => invoke<Track[]>("library_tracks", args);
 export const libraryTrack = (path: string) => invoke<Track | null>("library_track", { path });
-export const libraryArtists = (limit?: number) => invoke<{ name: string; track_count: number }[]>("library_artists", { limit });
+export const libraryArtists = (limit?: number) => invoke<Artist[]>("library_artists", { limit });
 export const libraryAlbums = (artist?: string | null, limit?: number, excludeSingles?: boolean) =>
   invoke<Album[]>("library_albums", { artist, limit, excludeSingles });
 export const libraryAlbumTracks = (album: string, artist?: string | null) =>
