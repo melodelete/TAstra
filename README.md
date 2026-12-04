@@ -69,9 +69,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Mini**
 * **Integrity check**
 * **Spatial Audio (untested)**
+* **Crossfade**
 
 ## To-Do
-* **Scrobbling**
 * **Discord RPC**
 * **Media Server Support**
 * **Phone Controller**
@@ -79,7 +79,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Multichannel**
 * **Appearence**
 * **Normalization**
-* **Crossfade**
 * **Sleep Timer**
 * **Keybings (Global)**
 * **Library Graph**

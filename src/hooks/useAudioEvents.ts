@@ -13,7 +13,7 @@ import {
   startVisualizerFrames,
   subscribeVisualizerFrames,
 } from './useVisualizerFrames';
-import type { NativeOutputStatus, TelemetryPayload, EqBand, EQPreset, AudioDevice, PlaybackOutputMode, TrackInfo } from '@/types/audio';
+import type { NativeOutputStatus, TelemetryPayload, EqBand, EQPreset, AudioDevice, PlaybackOutputMode, TrackInfo, CrossfadeTrack } from '@/types/audio';
 import { BUILTIN_EQ_PRESETS, parseAutoEQ } from '@/lib/eq';
 
 // Tauri command types
@@ -41,6 +41,10 @@ interface PlaybackEvent {
   data: any;
 }
 
+// Shared across every useAudioEvents consumer (including visualizer scopes) so
+// one outgoing track can arm exactly one incoming decoder.
+let crossfadeFromPath: string | null = null;
+
 export function useAudioEvents() {
   const setState = useAudioStore((state) => state.setState);
   const setDevices = useAudioStore((state) => state.setDevices);
@@ -53,6 +57,62 @@ export function useAudioEvents() {
   // Initialize: load devices and state, subscribe to events
   useEffect(() => {
     let mounted = true;
+
+    const maybePrepareCrossfade = (s: PlaybackState) => {
+      const audio = useAudioStore.getState();
+      if (
+        !audio.crossfadeEnabled ||
+        audio.outputMode !== 'standard' ||
+        !s.playing ||
+        !s.track_path ||
+        s.duration_sec <= 1 ||
+        audio.repeat === 'one'
+      ) {
+        return;
+      }
+
+      // Never let a short track spend its whole duration fading out.
+      const fadeSeconds = Math.min(audio.crossfadeDurationSec, s.duration_sec / 2);
+      if (fadeSeconds < 0.5) return;
+
+      const remaining = s.duration_sec - s.position_sec;
+      if (remaining > fadeSeconds) {
+        // A seek or restart moved us back to the body of this track, so a later
+        // approach to the end may arm another crossfade.
+        if (crossfadeFromPath === s.track_path) crossfadeFromPath = null;
+        return;
+      }
+      if (crossfadeFromPath === s.track_path) return;
+
+      // Commit the queue advance together with the audio handoff. TrackEnded
+      // will therefore advance once more only after the final incoming track.
+      const next = audio.nextTrack('natural');
+      if (!next || next.path === s.track_path) return;
+      crossfadeFromPath = s.track_path;
+
+      // The outgoing track is ending now; qualify it before the state switches.
+      void finalizeListeningSession(true).catch((error: unknown) =>
+        console.error('Could not finalize listening session', error),
+      );
+
+      const track: CrossfadeTrack = {
+        path: next.path,
+        title: next.title || null,
+        artist: next.artist || null,
+        album: next.album || null,
+        duration_sec: next.duration,
+        sample_rate: next.sampleRate,
+        channels: next.channels,
+        bit_depth: next.bitDepth,
+        codec: next.codec,
+      };
+      void invoke('audio_prepare_crossfade', { track, durationSec: fadeSeconds }).catch(
+        (error: unknown) => {
+          crossfadeFromPath = null;
+          console.error('Could not prepare crossfade', error);
+        },
+      );
+    };
 
     const init = async () => {
       try {
@@ -119,6 +179,7 @@ export function useAudioEvents() {
               sampleRate: s.sample_rate,
               nativeStatus: s.native_status,
             });
+            maybePrepareCrossfade(s);
           }
         });
 
@@ -130,6 +191,10 @@ export function useAudioEvents() {
             void finalizeListeningSession(true).catch((error: unknown) =>
               console.error('Could not finalize listening session', error),
             );
+            void invoke('audio_clear_crossfade').catch((error: unknown) =>
+              console.error('Could not clear crossfade', error),
+            );
+            crossfadeFromPath = null;
             const { nextTrack } = useAudioStore.getState();
             const next = nextTrack('natural');
             if (next && mounted) {

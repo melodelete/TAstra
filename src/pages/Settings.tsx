@@ -45,6 +45,10 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   const setDspPreampDb = useAudioStore((state) => state.setDspPreampDb);
   const nowPlayingSubtitle = useAudioStore((state) => state.nowPlayingSubtitle);
   const setNowPlayingSubtitle = useAudioStore((state) => state.setNowPlayingSubtitle);
+  const crossfadeEnabled = useAudioStore((state) => state.crossfadeEnabled);
+  const setCrossfadeEnabled = useAudioStore((state) => state.setCrossfadeEnabled);
+  const crossfadeDurationSec = useAudioStore((state) => state.crossfadeDurationSec);
+  const setCrossfadeDurationSec = useAudioStore((state) => state.setCrossfadeDurationSec);
   const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
@@ -126,6 +130,39 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             </select>
           </div>
         </div>
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Crossfade</div>
+            <p className="settings-mode-note">
+              Overlap the end of one track with the start of the next. Available in Standard playback; Exclusive
+              and Bit-Perfect change the output format per track.
+            </p>
+          </span>
+          <input
+            type="checkbox"
+            checked={crossfadeEnabled}
+            disabled={outputMode !== "standard"}
+            onChange={(event) => setCrossfadeEnabled(event.target.checked)}
+            aria-label="Crossfade"
+          />
+        </div>
+        {outputMode === "standard" && crossfadeEnabled && (
+          <label className="settings-field">
+            <span>
+              <div className="settings-field-label">Crossfade length</div>
+              <p className="settings-mode-note">{crossfadeDurationSec} seconds</p>
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={12}
+              step={1}
+              value={crossfadeDurationSec}
+              onChange={(event) => setCrossfadeDurationSec(Number(event.target.value))}
+              aria-label="Crossfade length"
+            />
+          </label>
+        )}
         {outputMode === "exclusive" && (
           <>
             <div className="settings-field">

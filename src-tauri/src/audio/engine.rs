@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, State, async_runtime};
 use crate::audio::decoder::DecoderThread;
 use crate::audio::dsp::VisualizerSettings;
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, NativeDspSettings, OutputDevice, PlaybackEvent,
-    PlaybackOutputMode, PlaybackState, SharedAudioState,
+    AudioEngineConfig, CrossfadeTrack, DecoderCommand, NativeDspSettings, OutputDevice,
+    PlaybackEvent, PlaybackOutputMode, PlaybackState, SharedAudioState,
 };
 
 /// Audio engine managed by Tauri state
@@ -70,6 +70,20 @@ impl AudioEngine {
 
     pub async fn queue_next_track(&self, path: String) -> Result<(), String> {
         self.send_command(DecoderCommand::QueueNext { path })
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn prepare_crossfade(
+        &self,
+        track: CrossfadeTrack,
+        duration_sec: f64,
+    ) -> Result<(), String> {
+        self.send_command(DecoderCommand::PrepareCrossfade { track, duration_sec })
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn clear_crossfade(&self) -> Result<(), String> {
+        self.send_command(DecoderCommand::ClearCrossfade)
             .map_err(|e| e.to_string())
     }
 
@@ -205,6 +219,22 @@ pub async fn audio_queue_next_track(
     path: String,
 ) -> Result<(), String> {
     engine.queue_next_track(path).await
+}
+
+/// Tauri command: start the incoming half of a Standard-path crossfade.
+#[tauri::command]
+pub async fn audio_prepare_crossfade(
+    engine: State<'_, AudioEngine>,
+    track: CrossfadeTrack,
+    duration_sec: f64,
+) -> Result<(), String> {
+    engine.prepare_crossfade(track, duration_sec).await
+}
+
+/// Tauri command: discard any in-progress crossfade and its source decoder.
+#[tauri::command]
+pub async fn audio_clear_crossfade(engine: State<'_, AudioEngine>) -> Result<(), String> {
+    engine.clear_crossfade().await
 }
 
 /// Tauri command: Toggle play/pause

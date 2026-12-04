@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -7,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait};
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
+use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
 use symphonia::core::audio::{Audio, GenericAudioBufferRef};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoderOptions};
@@ -25,8 +26,8 @@ use crate::audio::output::{
     SourceFormat,
 };
 use crate::audio::state::{
-    AudioEngineConfig, DecoderCommand, EqFilterType, NativeDspSettings, OutputDevice,
-    PlaybackEvent, PlaybackOutputMode, SharedAudioState,
+    AudioEngineConfig, CrossfadeTrack, DecoderCommand, EqFilterType, NativeDspSettings,
+    NativeSpatialSettings, OutputDevice, PlaybackEvent, PlaybackOutputMode, SharedAudioState,
 };
 
 const CHUNK_SIZE: usize = 1024; // Frames per callback
@@ -175,13 +176,42 @@ impl DecoderThread {
         config: AudioEngineConfig,
         shared_state: SharedAudioState,
     ) -> Result<Self> {
+        Self::new_inner(config, shared_state, false, None, None)
+    }
+
+    /// A crossfade source decodes into a side channel. It does not own an
+    /// output device and reuses the main decoder's visualizer engine.
+    pub fn new_source(
+        config: AudioEngineConfig,
+        shared_state: SharedAudioState,
+        visualizer: Arc<VisualizerEngine>,
+        audio_tx: Sender<AudioChunk>,
+    ) -> Result<Self> {
+        Self::new_inner(config, shared_state, true, Some(visualizer), Some(audio_tx))
+    }
+
+    fn new_inner(
+        config: AudioEngineConfig,
+        shared_state: SharedAudioState,
+        source_mode: bool,
+        visualizer: Option<Arc<VisualizerEngine>>,
+        source_tx: Option<Sender<AudioChunk>>,
+    ) -> Result<Self> {
         let (cmd_tx, cmd_rx) = bounded(32);
-        let visualizer = Arc::new(VisualizerEngine::new(shared_state.clone()));
-        visualizer.clone().spawn();
+        let visualizer = visualizer.unwrap_or_else(|| Arc::new(VisualizerEngine::new(shared_state.clone())));
+        if !source_mode {
+            visualizer.clone().spawn();
+        }
 
         let decoder_visualizer = visualizer.clone();
         let thread_handle = thread::spawn(move || {
-            let mut decoder = AudioDecoder::new(config, shared_state, decoder_visualizer);
+            let mut decoder = AudioDecoder::new(
+                config,
+                shared_state,
+                decoder_visualizer,
+                source_mode,
+                source_tx,
+            );
             decoder.run(cmd_rx);
         });
 
@@ -336,6 +366,222 @@ fn soft_limit(value: f32) -> f32 {
     if value.is_sign_negative() { -limited } else { limited }
 }
 
+/// Frame-aligned equal-power overlap between two decoded sources. The first
+/// overlap is mixed into the outgoing decoder's PCM before DSP; after that, the
+/// same mixer forwards the current source while mixing in each next one.
+struct CrossfadeMixer {
+    current_rx: Receiver<AudioChunk>,
+    next_rx: Option<Receiver<AudioChunk>>,
+    duration_frames: u32,
+    channels: usize,
+    fade_frames: u32,
+    position_frames: u64,
+    current_pending: VecDeque<f32>,
+    next_pending: VecDeque<f32>,
+    current_done: bool,
+    next_done: bool,
+    /// The current source has reached full gain after the first overlap.
+    finished: bool,
+}
+
+impl CrossfadeMixer {
+    fn new(current_rx: Receiver<AudioChunk>, duration_sec: f64, sample_rate: u32, channels: usize) -> Self {
+        Self {
+            current_rx,
+            next_rx: None,
+            duration_frames: ((duration_sec.max(0.0) * sample_rate as f64).round() as u32).max(1),
+            channels: channels.max(1),
+            fade_frames: 0,
+            position_frames: 0,
+            current_pending: VecDeque::new(),
+            next_pending: VecDeque::new(),
+            current_done: false,
+            next_done: false,
+            finished: false,
+        }
+    }
+
+    fn gains(&self) -> (f32, f32) {
+        let t = (self.fade_frames as f32 / self.duration_frames as f32).min(1.0);
+        (
+            (t * std::f32::consts::FRAC_PI_2).cos(),
+            (t * std::f32::consts::FRAC_PI_2).sin(),
+        )
+    }
+
+    fn top_up_try(
+        rx: &Receiver<AudioChunk>,
+        pending: &mut VecDeque<f32>,
+        done: &mut bool,
+        needed: usize,
+    ) {
+        while pending.len() < needed && !*done {
+            match rx.try_recv() {
+                Ok(chunk) => pending.extend(chunk),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => *done = true,
+            }
+        }
+    }
+
+    fn top_up_wait(
+        rx: &Receiver<AudioChunk>,
+        pending: &mut VecDeque<f32>,
+        done: &mut bool,
+        needed: usize,
+    ) {
+        while pending.len() < needed && !*done {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(chunk) => pending.extend(chunk),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => *done = true,
+            }
+        }
+    }
+
+    /// Start fading a new incoming source in against the current source.
+    fn start_next(&mut self, next_rx: Receiver<AudioChunk>, duration_sec: f64, sample_rate: u32) {
+        debug_assert!(self.finished);
+        self.next_rx = Some(next_rx);
+        self.next_pending.clear();
+        self.next_done = false;
+        self.duration_frames =
+            ((duration_sec.max(0.0) * sample_rate as f64).round() as u32).max(1);
+        self.fade_frames = 0;
+        self.position_frames = 0;
+    }
+
+    fn promote_next(&mut self) {
+        if let Some(next_rx) = self.next_rx.take() {
+            self.current_rx = next_rx;
+            self.current_pending = std::mem::take(&mut self.next_pending);
+            self.current_done = self.next_done;
+            self.next_done = false;
+            self.fade_frames = 0;
+            self.finished = true;
+        }
+    }
+
+    /// Mix the incoming source into the outgoing chunk. Returns true once the
+    /// fade is complete and the outgoing decoder can stop decoding its own PCM.
+    fn mix_outgoing(&mut self, chunk: &mut [f32]) -> bool {
+        if self.finished {
+            // Once the fade is over the outgoing source is silent; keep
+            // forwarding incoming PCM until the decode loop exits.
+            Self::top_up_try(
+                &self.current_rx,
+                &mut self.current_pending,
+                &mut self.current_done,
+                chunk.len(),
+            );
+            for sample in chunk.iter_mut() {
+                *sample = self.current_pending.pop_front().unwrap_or(0.0);
+            }
+            self.position_frames += (chunk.len() / self.channels) as u64;
+            return true;
+        }
+        let frames = chunk.len() / self.channels;
+        if frames == 0 {
+            return false;
+        }
+        Self::top_up_try(
+            &self.current_rx,
+            &mut self.current_pending,
+            &mut self.current_done,
+            chunk.len(),
+        );
+
+        for frame in 0..frames {
+            let (out_gain, in_gain) = self.gains();
+            for channel in 0..self.channels {
+                let index = frame * self.channels + channel;
+                let incoming = self.current_pending.pop_front().unwrap_or(0.0);
+                chunk[index] = chunk[index] * out_gain + incoming * in_gain;
+            }
+            self.fade_frames += 1;
+            self.position_frames += 1;
+        }
+        self.finished = self.fade_frames >= self.duration_frames;
+        self.finished
+    }
+
+    /// Produce a chunk after the outgoing source has ended. The current source
+    /// continues at its fade gain, or mixes against the next source if one has
+    /// been prepared.
+    fn forward(&mut self, max_frames: usize) -> Option<AudioChunk> {
+        let wanted = max_frames * self.channels;
+        Self::top_up_wait(
+            &self.current_rx,
+            &mut self.current_pending,
+            &mut self.current_done,
+            wanted,
+        );
+        if self.next_rx.is_some() {
+            if let Some(next_rx) = self.next_rx.as_ref() {
+                Self::top_up_wait(
+                    next_rx,
+                    &mut self.next_pending,
+                    &mut self.next_done,
+                    wanted,
+                );
+            }
+        }
+
+        let has_next = self.next_rx.is_some();
+        let current_available = self.current_pending.len() / self.channels;
+        let next_available = self.next_pending.len() / self.channels;
+        let available = if has_next {
+            current_available.max(next_available)
+        } else {
+            current_available
+        };
+        let frames = available.min(max_frames);
+        if frames == 0 {
+            return None;
+        }
+
+        let mut chunk = Vec::with_capacity(frames * self.channels);
+        for _ in 0..frames {
+            let has_next = self.next_rx.is_some();
+            let (out_gain, in_gain) = if has_next {
+                self.gains()
+            } else if self.finished {
+                (1.0, 0.0)
+            } else {
+                let (_, in_gain) = self.gains();
+                (in_gain, 0.0)
+            };
+            for _ in 0..self.channels {
+                let current = self.current_pending.pop_front().unwrap_or(0.0);
+                let next = if has_next {
+                    self.next_pending.pop_front().unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                chunk.push(current * out_gain + next * in_gain);
+            }
+
+            self.position_frames += 1;
+            if has_next {
+                self.fade_frames += 1;
+                if self.fade_frames >= self.duration_frames {
+                    self.promote_next();
+                }
+            } else if !self.finished {
+                self.fade_frames += 1;
+                if self.fade_frames >= self.duration_frames {
+                    self.finished = true;
+                }
+            }
+        }
+        Some(chunk)
+    }
+
+    fn advance_position(&self, sample_rate: u32) -> f64 {
+        self.position_frames as f64 / sample_rate.max(1) as f64
+    }
+}
+
 /// Main audio decoder running on a dedicated thread
 struct AudioDecoder {
     config: AudioEngineConfig,
@@ -382,6 +628,13 @@ struct AudioDecoder {
 
     // Native DSP chain used only by Exclusive • DSP
     dsp_processor: Arc<Mutex<NativeDspProcessor>>,
+
+    // Standard-path crossfade: outgoing decoder mixes the incoming source in
+    // before DSP and forwards its PCM once the outgoing track finishes.
+    crossfade: Arc<Mutex<Option<CrossfadeMixer>>>,
+
+    // Crossfade sources decode into a channel instead of owning an output.
+    source_mode: bool,
 }
 
 impl AudioDecoder {
@@ -389,8 +642,11 @@ impl AudioDecoder {
         config: AudioEngineConfig,
         shared_state: SharedAudioState,
         visualizer: Arc<VisualizerEngine>,
+        source_mode: bool,
+        source_tx: Option<Sender<AudioChunk>>,
     ) -> Self {
         let (audio_tx, audio_rx) = bounded(CHANNEL_BUFFER_SIZE);
+        let audio_tx = source_tx.unwrap_or(audio_tx);
 
         Self {
             config,
@@ -419,16 +675,20 @@ impl AudioDecoder {
             resample_ratio: 1.0,
             output_mode: PlaybackOutputMode::default(),
             dsp_processor: Arc::new(Mutex::new(NativeDspProcessor::new())),
+            crossfade: Arc::new(Mutex::new(None)),
+            source_mode,
         }
     }
 
     fn run(&mut self, cmd_rx: Receiver<DecoderCommand>) {
         debug_log!("[DECODER] run() started, initializing output device...");
-        // Initialize default output device
-        if let Err(e) = self.init_output_device(None) {
-            debug_log!("[DECODER] Failed to initialize default audio device: {}", e);
-        } else {
-            debug_log!("[DECODER] Output device initialized successfully");
+        // Crossfade sources feed the outgoing decoder's channel instead of a device.
+        if !self.source_mode {
+            if let Err(e) = self.init_output_device(None) {
+                debug_log!("[DECODER] Failed to initialize default audio device: {}", e);
+            } else {
+                debug_log!("[DECODER] Output device initialized successfully");
+            }
         }
 
         loop {
@@ -476,6 +736,12 @@ impl AudioDecoder {
             }
             DecoderCommand::QueueNext { path } => {
                 self.queue_next(path);
+            }
+            DecoderCommand::PrepareCrossfade { track, duration_sec } => {
+                self.prepare_crossfade(track, duration_sec)?;
+            }
+            DecoderCommand::ClearCrossfade => {
+                self.clear_crossfade();
             }
             DecoderCommand::SetDevice(device_id) => {
                 self.init_output_device(Some(device_id))?;
@@ -548,6 +814,10 @@ impl AudioDecoder {
         device_id: Option<String>,
         desired: Option<(u32, u16, u16)>,
     ) -> Result<()> {
+        // A device or output-mode change invalidates any overlap already in
+        // flight because the side channel targets the previous output format.
+        self.clear_crossfade();
+
         // Create a fresh sample channel. The old sink is dropped first so it
         // releases device ownership before the new one acquires it.
         self.output.take();
@@ -644,7 +914,11 @@ impl AudioDecoder {
     }
 
     fn play_track(&mut self, path: String, start_pos: Option<f64>) -> Result<()> {
-        self.visualizer.reset();
+        // A new authoritative track cancels any in-progress overlap.
+        self.clear_crossfade();
+        if !self.source_mode {
+            self.visualizer.reset();
+        }
         // Open file and probe format
         let file = File::open(&path)
             .with_context(|| format!("Failed to open audio file: {}", path))?;
@@ -772,6 +1046,8 @@ impl AudioDecoder {
         let track_generation = self.track_generation.clone();
         let dsp_processor = self.dsp_processor.clone();
         let dsp_volume = self.volume.clone();
+        let crossfade = self.crossfade.clone();
+        let source_mode = self.source_mode;
         // Standard and Exclusive are processed paths. Bit-perfect never touches PCM.
         let native_dsp = self.output_mode != PlaybackOutputMode::BitPerfect;
         // Exclusive owns volume in this processor; Standard applies it in PcmRenderer.
@@ -784,7 +1060,7 @@ impl AudioDecoder {
         // Start decoding thread using shared playing flag and generation
         let audio_tx = self.audio_tx.clone();
         let playing_clone = self.playing.clone();
-        let _path_for_thread = path.clone(); // Clone for the thread
+        let thread_path = path.clone(); // Clone for the thread
         let _duration = duration_sec;
         let _sample_rate = in_rate;
         let _channels = in_channels;
@@ -832,6 +1108,15 @@ impl AudioDecoder {
                 if !is_playing {
                     thread::sleep(Duration::from_millis(20));
                     continue;
+                }
+
+                // Once the overlap completes, this decoder stops producing its
+                // own PCM; the forwarding path below carries the incoming track.
+                {
+                    let mixer = crossfade.lock().unwrap();
+                    if mixer.as_ref().is_some_and(|mix| mix.finished) {
+                        break;
+                    }
                 }
 
                 // Decode next packet
@@ -1157,6 +1442,12 @@ impl AudioDecoder {
                         // Use frames_out for send_len
                         let send_len = frames_out * out_channels;
                         let mut chunk = output_buffer[..send_len].to_vec();
+                        {
+                            let mut mixer = crossfade.lock().unwrap();
+                            if let Some(mix) = mixer.as_mut() {
+                                mix.mix_outgoing(&mut chunk);
+                            }
+                        }
                         if native_dsp {
                             let volume = *dsp_volume.lock().unwrap();
                             dsp_processor
@@ -1203,6 +1494,12 @@ impl AudioDecoder {
                         // Push to audio channel (blocking - paces decoder to output rate)
                         let send_len = chunk_frames * out_channels;
                         let mut chunk = output_buffer[..send_len].to_vec();
+                        {
+                            let mut mixer = crossfade.lock().unwrap();
+                            if let Some(mix) = mixer.as_mut() {
+                                mix.mix_outgoing(&mut chunk);
+                            }
+                        }
                         if native_dsp {
                             let volume = *dsp_volume.lock().unwrap();
                             dsp_processor
@@ -1255,6 +1552,12 @@ impl AudioDecoder {
                         // Push to audio channel (blocking - paces decoder to output rate)
                         let send_len = chunk_frames * out_channels;
                         let mut chunk = output_buffer[..send_len].to_vec();
+                        {
+                            let mut mixer = crossfade.lock().unwrap();
+                            if let Some(mix) = mixer.as_mut() {
+                                mix.mix_outgoing(&mut chunk);
+                            }
+                        }
                         if native_dsp {
                             let volume = *dsp_volume.lock().unwrap();
                             dsp_processor
@@ -1292,14 +1595,88 @@ impl AudioDecoder {
                     }
                 }
 
-                // Update position
-                *position_frames.lock().unwrap() += frames as u64;
+                // Update position. During a crossfade the mixer's frame count
+                // tracks the incoming track, which is what the UI follows.
+                let crossfade_position = {
+                    let mixer = crossfade.lock().unwrap();
+                    mixer.as_ref().map(|mix| mix.advance_position(out_rate))
+                };
+                if let Some(pos_sec) = crossfade_position {
+                    if last_position_emit.elapsed() >= Duration::from_millis(100) {
+                        shared_state.update_state(|state| {
+                            state.position_sec = pos_sec;
+                        });
+                        last_position_emit = Instant::now();
+                    }
+                } else {
+                    *position_frames.lock().unwrap() += frames as u64;
+                    if last_position_emit.elapsed() >= Duration::from_millis(100) {
+                        let pos_sec = *position_frames.lock().unwrap() as f64 / in_rate as f64;
+                        // Once a crossfade has published the incoming track this
+                        // outgoing decoder no longer owns the displayed position.
+                        let owns_track = shared_state
+                            .get_state()
+                            .track_path
+                            .as_deref()
+                            .is_some_and(|path| path == thread_path.as_str());
+                        if owns_track {
+                            shared_state.update_state(|state| {
+                                state.position_sec = pos_sec;
+                            });
+                        }
+                        last_position_emit = Instant::now();
+                    }
+                }
+            }
 
-                // Emit position on a wall-clock interval. The old frame modulo
-                // check almost never lined up with packet boundaries, so the
-                // progress bar stayed frozen between rare coincidences.
+            // If the incoming source is still playing after this track's PCM
+            // ends, keep its frames flowing through the real output channel.
+            loop {
+                let current_gen = *track_generation.lock().unwrap();
+                if my_generation != current_gen {
+                    return;
+                }
+                // Mirror the main loop so a pause freezes the forwarded track
+                // instead of letting its position run on.
+                if !playing_clone.load(Ordering::Acquire) {
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
+                let next_chunk = {
+                    let mut mixer = crossfade.lock().unwrap();
+                    match mixer.as_mut() {
+                        Some(mix) => mix.forward(CHUNK_SIZE),
+                        None => None,
+                    }
+                };
+                let Some(mut chunk) = next_chunk else {
+                    break;
+                };
+                if native_dsp {
+                    let volume = *dsp_volume.lock().unwrap();
+                    dsp_processor.lock().unwrap().process(
+                        &mut chunk,
+                        out_channels,
+                        out_rate,
+                        volume,
+                        dsp_applies_volume,
+                        dsp_applies_volume,
+                    );
+                }
+                if audio_tx.send(chunk).is_err() {
+                    break;
+                }
+
+                // The forwarded track is now authoritative for the UI. Keep its
+                // position advancing so the frontend can arm the next overlap.
                 if last_position_emit.elapsed() >= Duration::from_millis(100) {
-                    let pos_sec = *position_frames.lock().unwrap() as f64 / in_rate as f64;
+                    let pos_sec = {
+                        let mixer = crossfade.lock().unwrap();
+                        mixer
+                            .as_ref()
+                            .map(|mix| mix.advance_position(out_rate))
+                            .unwrap_or(0.0)
+                    };
                     shared_state.update_state(|state| {
                         state.position_sec = pos_sec;
                     });
@@ -1316,6 +1693,12 @@ impl AudioDecoder {
                     eprintln!("[DECODER-THREAD] Stale generation {} finished; current is {}. Keeping new track state.", my_generation, current_gen);
                     return;
                 }
+            }
+
+            // A crossfade source is only a PCM feeder. The outgoing decoder
+            // publishes TrackEnded once, after the last incoming source ends.
+            if source_mode {
+                return;
             }
 
             // Track ended
@@ -1411,6 +1794,111 @@ impl AudioDecoder {
         self.next_track_path = Some(path);
     }
 
+    /// Start decoding the queue's next track into a side channel. Only the
+    /// Standard path supports overlap: Exclusive/Bit-perfect reacquire the
+    /// device per track, and Bit-perfect PCM must remain untouched.
+    fn prepare_crossfade(&mut self, track: CrossfadeTrack, duration_sec: f64) -> Result<()> {
+        if self.source_mode
+            || self.output_mode != PlaybackOutputMode::Standard
+            || !self.playing.load(Ordering::Acquire)
+            || duration_sec <= 0.0
+        {
+            return Ok(());
+        }
+
+        // Chain onto the current source when its previous fade has completed.
+        // Otherwise this is the first overlap and starts from outgoing PCM.
+        let can_chain = {
+            let mixer = self.crossfade.lock().unwrap();
+            mixer.as_ref().is_some_and(|mix| mix.finished)
+        };
+        if !can_chain {
+            self.clear_crossfade();
+        }
+
+        let (incoming_tx, incoming_rx) = bounded(CHANNEL_BUFFER_SIZE);
+        let source_state = self.shared_state.silent_fork();
+        let source = DecoderThread::new_source(
+            self.config.clone(),
+            source_state,
+            self.visualizer.clone(),
+            incoming_tx,
+        )?;
+        // The incoming source supplies raw PCM. DSP is applied once by the
+        // output-owning decoder after the sources are mixed.
+        let neutral = NativeDspSettings {
+            eq_enabled: false,
+            preamp_db: 0.0,
+            limiter_enabled: false,
+            bands: Vec::new(),
+            spatial: NativeSpatialSettings::default(),
+        };
+        let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
+        source.send_command(DecoderCommand::SetNativeDspSettings(neutral, reply_tx))?;
+        source.send_command(DecoderCommand::Play {
+            path: track.path.clone(),
+            start_pos: None,
+        })?;
+        // The source owns no output. Its decode thread keeps writing into the
+        // mixer channel after this command handle is dropped, and exits when
+        // the mixer drops the receiver.
+        drop(source);
+
+        // Arm the mixer after the source has been asked to decode, so its first
+        // frames are ready before the current PCM starts fading into them.
+        {
+            let mut mixer = self.crossfade.lock().unwrap();
+            if can_chain {
+                if let Some(current) = mixer.as_mut() {
+                    current.start_next(incoming_rx, duration_sec, self.config.sample_rate);
+                } else {
+                    *mixer = Some(CrossfadeMixer::new(
+                        incoming_rx,
+                        duration_sec,
+                        self.config.sample_rate,
+                        self.config.channels as usize,
+                    ));
+                }
+            } else {
+                *mixer = Some(CrossfadeMixer::new(
+                    incoming_rx,
+                    duration_sec,
+                    self.config.sample_rate,
+                    self.config.channels as usize,
+                ));
+            }
+        }
+
+        // Keep the command-side bookkeeping on the track the user now hears, so
+        // a seek or device change during the overlap targets the incoming track.
+        self.current_path = Some(track.path.clone());
+        self.current_duration = track.duration_sec;
+        self.current_sample_rate = track.sample_rate;
+        self.current_channels = track.channels;
+        self.current_bit_depth = track.bit_depth;
+        self.current_codec = track.codec.clone();
+
+        // Publish the incoming track metadata now so the UI follows the audio.
+        self.shared_state.update_state(|state| {
+            state.track_path = Some(track.path);
+            state.track_title = track.title;
+            state.track_artist = track.artist;
+            state.track_album = track.album;
+            state.track_sample_rate = track.sample_rate;
+            state.track_channels = track.channels;
+            state.track_bit_depth = track.bit_depth;
+            state.track_codec = track.codec;
+            state.duration_sec = track.duration_sec;
+            state.position_sec = 0.0;
+            state.track_ended = false;
+        });
+        Ok(())
+    }
+
+    fn clear_crossfade(&mut self) {
+        *self.crossfade.lock().unwrap() = None;
+    }
+
     fn handle_track_end(&mut self) {
         if let Some(next_path) = self.next_track_path.take() {
             // Start next track seamlessly
@@ -1467,7 +1955,6 @@ pub fn list_output_devices() -> Result<Vec<OutputDevice>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::state::NativeSpatialSettings;
 
     fn settings(eq_enabled: bool, preamp_db: f32, limiter_enabled: bool) -> NativeDspSettings {
         NativeDspSettings {
@@ -1476,6 +1963,7 @@ mod tests {
             limiter_enabled,
             bands: Vec::new(),
             spatial: NativeSpatialSettings::default(),
+            ..NativeDspSettings::default()
         }
     }
 
@@ -1519,6 +2007,73 @@ mod tests {
 
         assert!((chunk[0] - 0.5).abs() < 1e-6);
         assert!((chunk[1] - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn crossfade_mixes_incoming_with_equal_power() {
+        let (incoming_tx, incoming_rx) = bounded(4);
+        incoming_tx.send(vec![1.0_f32; 8]).unwrap();
+        let mut mixer = CrossfadeMixer::new(incoming_rx, 1.0, 4, 2);
+
+        let mut outgoing = vec![1.0_f32; 8];
+        assert!(mixer.mix_outgoing(&mut outgoing));
+
+        // Four frames at 4 Hz complete a one-second fade. The first frame is
+        // entirely outgoing and the last is mostly incoming.
+        assert!((outgoing[0] - 1.0).abs() < 1e-6);
+        assert!((outgoing[1] - 1.0).abs() < 1e-6);
+        let last_out = (3.0 * std::f32::consts::FRAC_PI_2 / 4.0).cos();
+        let last_in = (3.0 * std::f32::consts::FRAC_PI_2 / 4.0).sin();
+        assert!((outgoing[6] - (last_out + last_in)).abs() < 1e-6);
+        assert!((outgoing[7] - (last_out + last_in)).abs() < 1e-6);
+        assert!(last_out < last_in);
+    }
+
+    #[test]
+    fn crossfade_forwards_incoming_after_the_outgoing_track_ends() {
+        let (incoming_tx, incoming_rx) = bounded(4);
+        incoming_tx.send(vec![1.0_f32; 8]).unwrap();
+        drop(incoming_tx);
+        let mut mixer = CrossfadeMixer::new(incoming_rx, 0.5, 4, 2);
+
+        let mut outgoing = vec![0.0_f32; 4];
+        assert!(mixer.mix_outgoing(&mut outgoing));
+
+        let first_forward = mixer.forward(1).expect("incoming chunk");
+        assert_eq!(first_forward.len(), 2);
+        assert!(first_forward.iter().all(|sample| (*sample - 1.0).abs() < 1e-6));
+
+        let final_forward = mixer.forward(1).expect("incoming tail");
+        assert_eq!(final_forward.len(), 2);
+        assert!(final_forward.iter().all(|sample| (*sample - 1.0).abs() < 1e-6));
+        assert!(mixer.forward(1).is_none());
+    }
+
+    #[test]
+    fn crossfade_chains_the_next_transition_without_cutting_off_the_current_source() {
+        let (first_tx, first_rx) = bounded(2);
+        first_tx.send(vec![1.0_f32; 8]).unwrap();
+        drop(first_tx);
+        let mut mixer = CrossfadeMixer::new(first_rx, 1.0, 4, 2);
+
+        let mut outgoing = vec![0.0_f32; 8];
+        assert!(mixer.mix_outgoing(&mut outgoing));
+
+        let (next_tx, next_rx) = bounded(4);
+        next_tx.send(vec![0.5_f32; 16]).unwrap();
+        drop(next_tx);
+        mixer.start_next(next_rx, 1.0, 4);
+
+        let transition = mixer.forward(4).expect("transition chunk");
+        assert_eq!(transition.len(), 8);
+        assert!(transition[0].abs() < 1e-6);
+        let last_in = (3.0 * std::f32::consts::FRAC_PI_2 / 4.0).sin() * 0.5;
+        assert!((transition[6] - last_in).abs() < 1e-6);
+
+        let promoted = mixer.forward(4).expect("promoted source");
+        assert_eq!(promoted.len(), 8);
+        assert!(promoted.iter().all(|sample| (*sample - 0.5).abs() < 1e-6));
+        assert!((mixer.advance_position(4) - 2.0).abs() < 1e-6);
     }
 
     #[test]

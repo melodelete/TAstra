@@ -17,6 +17,8 @@ import {
   SPATIAL_CROSSFEED_STORAGE_KEY,
   SPATIAL_ENABLED_STORAGE_KEY,
   SPATIAL_WIDTH_STORAGE_KEY,
+  CROSSFADE_DURATION_STORAGE_KEY,
+  CROSSFADE_ENABLED_STORAGE_KEY,
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
   normalizeRepeatMode,
@@ -137,6 +139,13 @@ interface SpatialSlice {
   setSpatialCrossfeed: (crossfeed: number) => void;
 }
 
+interface CrossfadeSlice {
+  crossfadeEnabled: boolean;
+  crossfadeDurationSec: number;
+  setCrossfadeEnabled: (enabled: boolean) => void;
+  setCrossfadeDurationSec: (duration: number) => void;
+}
+
 const EQ_DEVICE_PROFILE_VERSION = 1;
 
 function localStorageAvailable(): boolean {
@@ -173,6 +182,23 @@ function loadSpatialCrossfeed(): number {
   if (!localStorageAvailable()) return SPATIAL_CROSSFEED_DEFAULT;
   const raw = localStorage.getItem(SPATIAL_CROSSFEED_STORAGE_KEY);
   return raw === null ? SPATIAL_CROSSFEED_DEFAULT : clampSpatialCrossfeed(Number(raw));
+}
+
+const CROSSFADE_DURATION_DEFAULT = 6;
+
+function clampCrossfadeDuration(value: number): number {
+  return Math.max(1, Math.min(12, Number.isFinite(value) ? value : CROSSFADE_DURATION_DEFAULT));
+}
+
+function loadCrossfadeEnabled(): boolean {
+  if (!localStorageAvailable()) return false;
+  return localStorage.getItem(CROSSFADE_ENABLED_STORAGE_KEY) === 'true';
+}
+
+function loadCrossfadeDuration(): number {
+  if (!localStorageAvailable()) return CROSSFADE_DURATION_DEFAULT;
+  const raw = localStorage.getItem(CROSSFADE_DURATION_STORAGE_KEY);
+  return raw === null ? CROSSFADE_DURATION_DEFAULT : clampCrossfadeDuration(Number(raw));
 }
 
 function loadOutputMode(): PlaybackOutputMode {
@@ -737,6 +763,24 @@ const createPlayerDisplaySlice = (set: StoreSetter) => ({
   },
 });
 
+const createCrossfadeSlice = (set: StoreSetter) => ({
+  crossfadeEnabled: loadCrossfadeEnabled(),
+  crossfadeDurationSec: loadCrossfadeDuration(),
+  setCrossfadeEnabled: (enabled: boolean) => {
+    if (localStorageAvailable()) {
+      localStorage.setItem(CROSSFADE_ENABLED_STORAGE_KEY, String(enabled));
+    }
+    set({ crossfadeEnabled: enabled });
+  },
+  setCrossfadeDurationSec: (duration: number) => {
+    const value = clampCrossfadeDuration(duration);
+    if (localStorageAvailable()) {
+      localStorage.setItem(CROSSFADE_DURATION_STORAGE_KEY, String(value));
+    }
+    set({ crossfadeDurationSec: value });
+  },
+});
+
 const createSpatialSlice = (set: StoreSetter) => ({
   spatialEnabled: loadSpatialEnabled(),
   spatialWidth: loadSpatialWidth(),
@@ -764,7 +808,7 @@ const createSpatialSlice = (set: StoreSetter) => ({
 });
 
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice
+  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
@@ -776,6 +820,7 @@ export const useAudioStore = create<
     ...createPlaybackModeSlice(set),
     ...createPlayerDisplaySlice(set),
     ...createSpatialSlice(set),
+    ...createCrossfadeSlice(set),
   }),
 );
 

@@ -193,6 +193,7 @@ pub enum PlaybackEvent {
 pub struct SharedAudioState {
     state: Arc<Mutex<PlaybackState>>,
     event_tx: Arc<Mutex<Option<tokio::sync::broadcast::Sender<PlaybackEvent>>>>,
+    silent: bool,
 }
 
 impl SharedAudioState {
@@ -200,6 +201,18 @@ impl SharedAudioState {
         Self {
             state: Arc::new(Mutex::new(PlaybackState::default())),
             event_tx: Arc::new(Mutex::new(None)),
+            silent: false,
+        }
+    }
+
+    /// Fork with an isolated state but the same event bus. State changes from a
+    /// crossfade source must not overwrite the main playback state; the source
+    /// still shares the bus for non-state events.
+    pub fn silent_fork(&self) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(self.get_state())),
+            event_tx: self.event_tx.clone(),
+            silent: true,
         }
     }
 
@@ -218,8 +231,10 @@ impl SharedAudioState {
         let mut state = self.state.lock().unwrap();
         f(&mut state);
         // Emit state changed event
-        if let Some(tx) = &*self.event_tx.lock().unwrap() {
-            let _ = tx.send(PlaybackEvent::StateChanged(state.clone()));
+        if !self.silent {
+            if let Some(tx) = &*self.event_tx.lock().unwrap() {
+                let _ = tx.send(PlaybackEvent::StateChanged(state.clone()));
+            }
         }
     }
 
@@ -252,6 +267,28 @@ impl Default for AudioEngineConfig {
     }
 }
 
+/// Track metadata published when a crossfade starts. The queue is owned by the
+/// frontend, so it supplies the incoming track details alongside its path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrossfadeTrack {
+    pub path: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    pub duration_sec: f64,
+    #[serde(default)]
+    pub sample_rate: u32,
+    #[serde(default)]
+    pub channels: u16,
+    #[serde(default)]
+    pub bit_depth: u16,
+    #[serde(default)]
+    pub codec: String,
+}
+
 /// Internal command sent to the decoder thread
 #[derive(Debug)]
 pub enum DecoderCommand {
@@ -261,6 +298,8 @@ pub enum DecoderCommand {
     Seek(f64),
     SetVolume(f32),
     QueueNext { path: String },
+    PrepareCrossfade { track: CrossfadeTrack, duration_sec: f64 },
+    ClearCrossfade,
     SetDevice(String),
     SetOutputMode(PlaybackOutputMode, tokio::sync::oneshot::Sender<Result<(), String>>),
     SetNativeDspSettings(

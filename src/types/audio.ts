@@ -15,6 +15,8 @@ export const EQ_DEVICE_PROFILES_STORAGE_KEY = 'astra-eq-device-profiles-v1';
 export const SPATIAL_ENABLED_STORAGE_KEY = 'astra-spatial-enabled-v1';
 export const SPATIAL_WIDTH_STORAGE_KEY = 'astra-spatial-width-v1';
 export const SPATIAL_CROSSFEED_STORAGE_KEY = 'astra-spatial-crossfeed-v1';
+export const CROSSFADE_ENABLED_STORAGE_KEY = 'astra-crossfade-enabled-v1';
+export const CROSSFADE_DURATION_STORAGE_KEY = 'astra-crossfade-duration-v1';
 export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
@@ -73,6 +75,18 @@ export interface TrackInfo {
   bitrate?: number;
   replayGain?: number;
   replayGainPeak?: number;
+}
+
+export interface CrossfadeTrack {
+  path: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  duration_sec: number;
+  sample_rate: number;
+  channels: number;
+  bit_depth: number;
+  codec: string;
 }
 
 export type NativeBackend = 'cpal' | 'coreaudio' | 'wasapi' | 'alsa';
