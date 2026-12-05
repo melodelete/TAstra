@@ -323,6 +323,24 @@ fn closest_channels(channels: &[u16], source_channels: u16) -> Option<u16> {
     })
 }
 
+/// Widest surround layout available at this rate. Used by stereo upmix so a
+/// 5.1/7.1 device is promoted instead of staying on its stereo default.
+pub(crate) fn widest_output_channels(
+    device_id: Option<&str>,
+    sample_rate: u32,
+) -> Result<Option<u16>> {
+    let device = select_cpal_device(device_id)?;
+    Ok(device
+        .supported_output_configs()?
+        .filter(|config| {
+            config.min_sample_rate().0 <= sample_rate
+                && sample_rate <= config.max_sample_rate().0
+        })
+        .map(|config| config.channels())
+        .filter(|channels| *channels > 2)
+        .max())
+}
+
 pub(crate) struct CpalConfigSelection {
     pub config: StreamConfig,
     pub channels: u16,

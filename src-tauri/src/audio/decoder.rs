@@ -655,6 +655,9 @@ struct AudioDecoder {
     // track's tags before decoding.
     normalization: NativeNormalizationSettings,
 
+    // Spread stereo across a multichannel output layout.
+    stereo_upmix: bool,
+
     // Standard-path crossfade: outgoing decoder mixes the incoming source in
     // before DSP and forwards its PCM once the outgoing track finishes.
     crossfade: Arc<Mutex<Option<CrossfadeMixer>>>,
@@ -702,6 +705,7 @@ impl AudioDecoder {
             output_mode: PlaybackOutputMode::default(),
             dsp_processor: Arc::new(Mutex::new(NativeDspProcessor::new())),
             normalization: NativeNormalizationSettings::default(),
+            stereo_upmix: false,
             crossfade: Arc::new(Mutex::new(None)),
             source_mode,
         }
@@ -779,6 +783,7 @@ impl AudioDecoder {
             }
             DecoderCommand::SetNativeDspSettings(settings, reply) => {
                 self.normalization = settings.normalization;
+                self.stereo_upmix = settings.stereo_upmix;
                 let result = {
                     let mut processor = self.dsp_processor.lock().unwrap();
                     processor.set_settings(settings);
@@ -1034,33 +1039,61 @@ impl AudioDecoder {
             // Re-acquire native ownership for each track. The processed path may
             // fall back to a device-supported format, but never to shared mode.
             let device_id = self.current_device_id.clone();
+            let desired_channels = if self.stereo_upmix && in_channels == 2 {
+                crate::audio::output::widest_output_channels(
+                    device_id.as_deref(),
+                    in_rate,
+                )
+                .unwrap_or(None)
+                .unwrap_or(in_channels)
+            } else {
+                in_channels
+            };
             self.init_output_device_with_format(
                 device_id,
-                Some((in_rate, in_channels, bits_per_sample)),
+                Some((in_rate, desired_channels, bits_per_sample)),
             )?;
         } else if !self.source_mode
             && self.output_mode == PlaybackOutputMode::Standard
-            && in_channels > 2
+            && (in_channels > 2 || (self.stereo_upmix && in_channels == 2))
         {
             // Standard normally keeps the device default format (usually
             // stereo). Promote the shared stream to the source channel count
             // when the device offers it; otherwise the channel mapper below
-            // folds the surround mix down to the current output.
+            // folds the surround mix down to the current output. Stereo upmix
+            // asks for the widest layout instead of the closest count.
             let device_id = self.current_device_id.clone();
-            let target_channels = crate::audio::output::best_output_channels(
-                device_id.as_deref(),
-                in_channels,
-                in_rate,
-            )
-            .unwrap_or(None);
-            if let Some(target_channels) = target_channels {
-                if self.config.channels != target_channels || self.config.sample_rate != in_rate
-                {
-                    self.init_output_device_with_format(
-                        device_id,
-                        Some((in_rate, target_channels, bits_per_sample)),
-                    )?;
-                }
+            let target_channels = if self.stereo_upmix && in_channels == 2 {
+                crate::audio::output::widest_output_channels(
+                    device_id.as_deref(),
+                    in_rate,
+                )
+                .ok()
+                .flatten()
+                .or_else(|| {
+                    crate::audio::output::best_output_channels(
+                        device_id.as_deref(),
+                        in_channels,
+                        in_rate,
+                    )
+                    .ok()
+                    .flatten()
+                })
+            } else {
+                crate::audio::output::best_output_channels(
+                    device_id.as_deref(),
+                    in_channels,
+                    in_rate,
+                )
+                .unwrap_or(None)
+            };
+            if let Some(target_channels) = target_channels.filter(|target_channels| {
+                self.config.channels != *target_channels || self.config.sample_rate != in_rate
+            }) {
+                self.init_output_device_with_format(
+                    device_id,
+                    Some((in_rate, target_channels, bits_per_sample)),
+                )?;
             }
         }
 
@@ -1140,6 +1173,7 @@ impl AudioDecoder {
         let _resample_ratio = self.resample_ratio;
         let out_channels = out_channels as usize;
         let in_channels_usize = in_channels as usize;
+        let stereo_upmix = self.stereo_upmix;
         let my_generation = my_generation;
         let track_generation = track_generation;
 
@@ -1456,7 +1490,11 @@ impl AudioDecoder {
                 // Map the source layout (mono/stereo/5.1/7.1) onto the output
                 // layout once per packet. Direct truncation used to drop the
                 // center, LFE, and surround channels.
-                let mapper = ChannelMapper::new(channels_decoded, out_channels);
+                let mapper = if stereo_upmix {
+                    ChannelMapper::with_stereo_upmix(channels_decoded, out_channels)
+                } else {
+                    ChannelMapper::new(channels_decoded, out_channels)
+                };
                 let mut source_channels = mapper.map_planar(&input_channels, frames);
                 if normalization_gain != 1.0 {
                     for channel in source_channels.iter_mut() {
@@ -1915,6 +1953,7 @@ impl AudioDecoder {
             // Each source applies its own ReplayGain before mixing. Passing the
             // current setting lets the incoming decoder honor the same mode.
             normalization: self.normalization,
+            stereo_upmix: self.stereo_upmix,
         };
         let (reply_tx, _reply_rx) = tokio::sync::oneshot::channel();
         source.send_command(DecoderCommand::SetNativeDspSettings(neutral, reply_tx))?;

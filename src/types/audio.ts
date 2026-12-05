@@ -19,6 +19,7 @@ export const CROSSFADE_ENABLED_STORAGE_KEY = 'astra-crossfade-enabled-v1';
 export const CROSSFADE_DURATION_STORAGE_KEY = 'astra-crossfade-duration-v1';
 export const NORMALIZATION_ENABLED_STORAGE_KEY = 'astra-normalization-enabled-v1';
 export const NORMALIZATION_MODE_STORAGE_KEY = 'astra-normalization-mode-v1';
+export const STEREO_UPMIX_STORAGE_KEY = 'astra-stereo-upmix-enabled-v1';
 export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
 
 export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
@@ -66,6 +67,7 @@ export interface NativeDspSettings {
   bands: NativeEqBand[];
   spatial: NativeSpatialSettings;
   normalization: NativeNormalizationSettings;
+  stereo_upmix: boolean;
 }
 
 export interface AudioDevice {

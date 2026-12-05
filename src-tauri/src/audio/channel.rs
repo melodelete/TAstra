@@ -151,6 +151,47 @@ fn fold_gain(source: Role, target: Role, targets: &[Role]) -> f32 {
     }
 }
 
+/// Matrix gains used when spreading stereo across a surround layout. Front
+/// channels are trimmed 3 dB and the surround channels carry the side signal
+/// (`L-R`), which keeps mono content centered instead of smeared.
+fn stereo_upmix_gain(source: Role, target: Role) -> f32 {
+    match target {
+        Role::Left => match source {
+            Role::Left => 0.707_106_77,
+            _ => 0.0,
+        },
+        Role::Right => match source {
+            Role::Right => 0.707_106_77,
+            _ => 0.0,
+        },
+        Role::Center => match source {
+            Role::Left | Role::Right => 0.5,
+            _ => 0.0,
+        },
+        Role::SideLeft => match source {
+            Role::Left => 0.5,
+            Role::Right => -0.5,
+            _ => 0.0,
+        },
+        Role::SideRight => match source {
+            Role::Left => -0.5,
+            Role::Right => 0.5,
+            _ => 0.0,
+        },
+        Role::BackLeft => match source {
+            Role::Left => 0.25,
+            Role::Right => -0.25,
+            _ => 0.0,
+        },
+        Role::BackRight => match source {
+            Role::Left => -0.25,
+            Role::Right => 0.25,
+            _ => 0.0,
+        },
+        _ => 0.0,
+    }
+}
+
 /// Maps planar or interleaved PCM between channel counts/layouts.
 #[derive(Clone, Debug)]
 pub struct ChannelMapper {
@@ -161,10 +202,21 @@ pub struct ChannelMapper {
 
 impl ChannelMapper {
     pub fn new(source_channels: usize, target_channels: usize) -> Self {
+        Self::build(source_channels, target_channels, false)
+    }
+
+    /// Upmix stereo onto a wider output layout. Multichannel sources keep
+    /// their existing mapping.
+    pub fn with_stereo_upmix(source_channels: usize, target_channels: usize) -> Self {
+        Self::build(source_channels, target_channels, true)
+    }
+
+    fn build(source_channels: usize, target_channels: usize, stereo_upmix: bool) -> Self {
         let source_channels = source_channels.max(1);
         let target_channels = target_channels.max(1);
         let source_roles = roles(source_channels);
         let target_roles = roles(target_channels);
+        let upmix = stereo_upmix && source_channels == 2 && target_channels > 2;
 
         // Uncommon layouts keep index identity; common 1–8 channel layouts use
         // the role matrix above.
@@ -180,8 +232,11 @@ impl ChannelMapper {
             let mut matrix = vec![0.0; target_channels * source_channels];
             for (target_index, target_role) in target_roles.iter().enumerate() {
                 for (source_index, source_role) in source_roles.iter().enumerate() {
-                    matrix[target_index * source_channels + source_index] =
-                        fold_gain(*source_role, *target_role, &target_roles);
+                    matrix[target_index * source_channels + source_index] = if upmix {
+                        stereo_upmix_gain(*source_role, *target_role)
+                    } else {
+                        fold_gain(*source_role, *target_role, &target_roles)
+                    };
                 }
             }
             matrix
@@ -290,6 +345,47 @@ mod tests {
         close(output[1][0], -0.2);
         for samples in output.iter().skip(2) {
             close(samples[0], 0.0);
+        }
+    }
+
+    #[test]
+    fn stereo_upmix_fills_center_and_surrounds_with_side_signal() {
+        let mapper = ChannelMapper::with_stereo_upmix(2, 6);
+        let output = mapper.map_planar(&[vec![0.8], vec![-0.2]], 1);
+
+        close(output[0][0], 0.8 * 0.707_106_77);
+        close(output[1][0], -0.2 * 0.707_106_77);
+        close(output[2][0], 0.3);
+        close(output[3][0], 0.0); // LFE is left to bass management
+        close(output[4][0], 0.5);
+        close(output[5][0], -0.5);
+    }
+
+    #[test]
+    fn stereo_upmix_drives_back_speakers_at_lower_gain() {
+        let mapper = ChannelMapper::with_stereo_upmix(2, 8);
+        let output = mapper.map_planar(&[vec![0.6], vec![0.2]], 1);
+
+        close(output[4][0], 0.2); // side left
+        close(output[5][0], -0.2); // side right
+        close(output[6][0], 0.1); // back left
+        close(output[7][0], -0.1); // back right
+    }
+
+    #[test]
+    fn stereo_upmix_leaves_mono_and_multichannel_sources_unchanged() {
+        let mono = ChannelMapper::with_stereo_upmix(1, 6).map_planar(&[vec![0.8]], 1);
+        close(mono[0][0], 0.8 * 0.707_106_77);
+        close(mono[1][0], 0.8 * 0.707_106_77);
+        for samples in mono.iter().skip(2) {
+            close(samples[0], 0.0);
+        }
+
+        let surround = ChannelMapper::with_stereo_upmix(6, 6);
+        let input: Vec<Vec<f32>> = (0..6).map(|channel| vec![channel as f32]).collect();
+        let output = surround.map_planar(&input, 1);
+        for (channel, samples) in output.iter().enumerate() {
+            close(samples[0], channel as f32);
         }
     }
 

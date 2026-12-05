@@ -118,6 +118,9 @@ pub struct NativeDspSettings {
     pub spatial: NativeSpatialSettings,
     #[serde(default)]
     pub normalization: NativeNormalizationSettings,
+    /// Spread stereo sources across the available surround layout.
+    #[serde(default)]
+    pub stereo_upmix: bool,
 }
 
 impl Default for NativeDspSettings {
@@ -129,6 +132,7 @@ impl Default for NativeDspSettings {
             bands: Vec::new(),
             spatial: NativeSpatialSettings::default(),
             normalization: NativeNormalizationSettings::default(),
+            stereo_upmix: false,
         }
     }
 }

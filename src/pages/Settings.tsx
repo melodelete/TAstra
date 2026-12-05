@@ -20,7 +20,7 @@ import {
 } from "../types/audio";
 
 const SETTINGS_SECTIONS = [
-  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness"] },
+  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness", "upmix", "surround"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
   { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
@@ -54,6 +54,8 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   const setNormalizationEnabled = useAudioStore((state) => state.setNormalizationEnabled);
   const normalizationMode = useAudioStore((state) => state.normalizationMode);
   const setNormalizationMode = useAudioStore((state) => state.setNormalizationMode);
+  const stereoUpmixEnabled = useAudioStore((state) => state.stereoUpmixEnabled);
+  const setStereoUpmixEnabled = useAudioStore((state) => state.setStereoUpmixEnabled);
   const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
@@ -203,6 +205,22 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             </select>
           </label>
         )}
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Stereo Upmix</div>
+            <p className="settings-mode-note">
+              Spread stereo music across the center and surround speakers when the output has more than two
+              channels. Multichannel sources are left alone, and LFE stays silent.
+            </p>
+          </span>
+          <input
+            type="checkbox"
+            checked={stereoUpmixEnabled}
+            disabled={outputMode === "bitperfect"}
+            onChange={(event) => setStereoUpmixEnabled(event.target.checked)}
+            aria-label="Stereo upmix"
+          />
+        </div>
         {outputMode === "exclusive" && (
           <>
             <div className="settings-field">

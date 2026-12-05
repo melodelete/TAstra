@@ -21,6 +21,7 @@ import {
   CROSSFADE_ENABLED_STORAGE_KEY,
   NORMALIZATION_ENABLED_STORAGE_KEY,
   NORMALIZATION_MODE_STORAGE_KEY,
+  STEREO_UPMIX_STORAGE_KEY,
   normalizeNormalizationMode,
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
@@ -156,6 +157,11 @@ interface NormalizationSlice {
   setNormalizationMode: (mode: NormalizationMode) => void;
 }
 
+interface StereoUpmixSlice {
+  stereoUpmixEnabled: boolean;
+  setStereoUpmixEnabled: (enabled: boolean) => void;
+}
+
 const EQ_DEVICE_PROFILE_VERSION = 1;
 
 function localStorageAvailable(): boolean {
@@ -219,6 +225,11 @@ function loadNormalizationEnabled(): boolean {
 function loadNormalizationMode(): NormalizationMode {
   if (!localStorageAvailable()) return 'track';
   return normalizeNormalizationMode(localStorage.getItem(NORMALIZATION_MODE_STORAGE_KEY));
+}
+
+function loadStereoUpmixEnabled(): boolean {
+  if (!localStorageAvailable()) return false;
+  return localStorage.getItem(STEREO_UPMIX_STORAGE_KEY) === 'true';
 }
 
 function loadOutputMode(): PlaybackOutputMode {
@@ -819,6 +830,16 @@ const createNormalizationSlice = (set: StoreSetter) => ({
   },
 });
 
+const createStereoUpmixSlice = (set: StoreSetter) => ({
+  stereoUpmixEnabled: loadStereoUpmixEnabled(),
+  setStereoUpmixEnabled: (enabled: boolean) => {
+    if (localStorageAvailable()) {
+      localStorage.setItem(STEREO_UPMIX_STORAGE_KEY, String(enabled));
+    }
+    set({ stereoUpmixEnabled: enabled });
+  },
+});
+
 const createSpatialSlice = (set: StoreSetter) => ({
   spatialEnabled: loadSpatialEnabled(),
   spatialWidth: loadSpatialWidth(),
@@ -846,7 +867,7 @@ const createSpatialSlice = (set: StoreSetter) => ({
 });
 
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice & NormalizationSlice
+  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice & NormalizationSlice & StereoUpmixSlice
 >()(
   (set, get) => ({
     ...createPlaybackSlice(set),
@@ -860,6 +881,7 @@ export const useAudioStore = create<
     ...createSpatialSlice(set),
     ...createCrossfadeSlice(set),
     ...createNormalizationSlice(set),
+    ...createStereoUpmixSlice(set),
   }),
 );
 

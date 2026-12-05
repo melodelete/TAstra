@@ -54,30 +54,28 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Standard Playback**
 * **Playlists**
 * **Time Tracking**
-* **Audio Visualizers**
+* **Audio Visualizers/Scopes**
 * **Bit-Perfect Playback (Expiremental)**
 * **Exclusive DSP Playback**
 * **True Exclusive (Tested Only On MacOS)**
 * **Now Playing Bar**
 * **Ratings**
 * **Queue**
-* **Premade Favorite Playlist**
 * **Lyrics**
 * **Equalizer**
 * **Fullscreen**
-* **System Now Playing / Media Keys**
 * **Mini**
 * **Integrity check**
 * **Spatial Audio (untested)**
 * **Crossfade**
 * **Multichannel**  
 * **Normalization**
+* **Stereo Upmix**
 
-## To-Do
+## To-Do    
 * **Discord RPC**
 * **Media Server Support**
 * **Phone Controller**
-* **Stereo Upmix**
 * **Appearence**
 * **Sleep Timer**
 * **Keybings (Globals)**
