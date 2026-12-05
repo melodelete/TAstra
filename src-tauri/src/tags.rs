@@ -170,7 +170,12 @@ fn meta_from_lofty_tag(tag: &lofty::tag::Tag) -> TrackMeta {
             .genre()
             .filter(|value| !value.trim().is_empty())
             .map(|value| value.into_owned()),
-        year: tag.year().map(|value| value.to_string()),
+        year: tag
+            .get_string(&ItemKey::RecordingDate)
+            .and_then(parse_year)
+            .or_else(|| tag.get_string(&ItemKey::Year).and_then(parse_year))
+            .or_else(|| tag.get_string(&ItemKey::OriginalReleaseDate).and_then(parse_year))
+            .or_else(|| tag.year().map(|value| value.to_string())),
         track_no: tag.track(),
         track_total: tag.track_total(),
         disc_no: tag.disk(),
@@ -202,6 +207,28 @@ fn merge_missing(target: &mut TrackMeta, fallback: TrackMeta) {
     target.disc_total = target.disc_total.or(fallback.disc_total);
     target.art = target.art.take().or(fallback.art);
     target.lyrics = target.lyrics.take().or(fallback.lyrics);
+}
+
+/// Pull a four-digit year out of common date spellings such as `2019`,
+/// `2019-05-24`, and `24-05-2019`.
+fn parse_year(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index + 4 <= bytes.len() {
+        let candidate = &bytes[index..index + 4];
+        let is_year = candidate.iter().all(u8::is_ascii_digit)
+            && (index == 0 || !bytes[index - 1].is_ascii_digit())
+            && (index + 4 == bytes.len() || !bytes[index + 4].is_ascii_digit());
+        if is_year {
+            let year = std::str::from_utf8(candidate).ok()?;
+            let parsed = year.parse::<u32>().ok()?;
+            if (1000..=2999).contains(&parsed) {
+                return Some(year.to_string());
+            }
+        }
+        index += 1;
+    }
+    None
 }
 
 fn meta_from_tag(tag: &Tag) -> TrackMeta {
@@ -312,6 +339,16 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn year_parses_from_common_date_formats() {
+        assert_eq!(parse_year("2019"), Some("2019".to_string()));
+        assert_eq!(parse_year("2019-05-24"), Some("2019".to_string()));
+        assert_eq!(parse_year("24-05-2019"), Some("2019".to_string()));
+        assert_eq!(parse_year("24/05/1999"), Some("1999".to_string()));
+        assert_eq!(parse_year("no date here"), None);
+        assert_eq!(parse_year("12345"), None);
+    }
+
+    #[test]
     fn replay_gain_values_parse_with_units_and_fallbacks() {
         let gain = ReplayGain {
             track_gain_db: parse_gain_db(" -6.50 dB "),
@@ -331,6 +368,13 @@ mod tests {
         assert_eq!(track_only.gain_db(true), Some(2.0));
         assert_eq!(parse_gain_db("not a number"), None);
         assert_eq!(parse_peak("-1"), None);
+    }
+
+    #[test]
+    fn year_tag_maps_from_vorbis_date() {
+        let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::VorbisComments);
+        tag.insert_text(ItemKey::RecordingDate, "24-05-2019".to_string());
+        assert_eq!(meta_from_lofty_tag(&tag).year, Some("2019".to_string()));
     }
 
     #[test]

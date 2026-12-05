@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Clock, Filter } from "lucide-react";
+import { Shuffle, Clock, Filter } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
-import { libraryAlbumTracks, type RecentTrack } from "../lib/api";
+import { libraryAlbumTracks, libraryCounts, type LibraryCounts, type RecentTrack } from "../lib/api";
 import { HomeGreetingCard } from "../components/home/HomeGreetingCard";
 import { HomeAlbumSection, HomeSectionHeader } from "../components/home/HomeSection";
 
@@ -25,6 +25,7 @@ export function Home() {
 
   const [homeDataLoaded, setHomeDataLoaded] = useState(false);
   const [hideSingles, setHideSingles] = useState(false);
+  const [libraryTotals, setLibraryTotals] = useState<LibraryCounts | null>(null);
 
   // Only fetch limited data needed for home page - not all tracks/albums/artists
   useEffect(() => {
@@ -36,6 +37,8 @@ export function Home() {
       
       // Load listening stats for the greeting card (has total duration, etc.)
       await loadListeningStats();
+      const totals = await libraryCounts();
+      if (mounted) setLibraryTotals(totals);
       
       // Load recent listening history
       await loadRecentTracks(10);
@@ -47,9 +50,9 @@ export function Home() {
     return () => { mounted = false; };
   }, [fetchTracks, loadListeningStats, loadRecentTracks]);
 
-  // Albums are fetched separately so the singles filter can refresh only them.
+  // Rediscover is a fresh random sample on launch and whenever it is shuffled.
   useEffect(() => {
-    void fetchAlbums(undefined, 12, hideSingles);
+    void fetchAlbums(undefined, 12, hideSingles, true);
   }, [fetchAlbums, hideSingles]);
 
   // Preload cover art ONLY for the albums actually displayed (first 12)
@@ -103,10 +106,10 @@ export function Home() {
       }
     })), [recentTracks, playingTrackId]);
 
-  // Use listening stats for greeting card (already computed on backend)
-  const totalTracks = listeningStats?.tracks_played ?? tracks.length;
-  const totalAlbums = albums.length;
-  const totalArtists = 0;
+  // Use whole-library totals, not the page of tracks/albums loaded for Home.
+  const totalTracks = libraryTotals?.tracks ?? listeningStats?.tracks_played ?? tracks.length;
+  const totalAlbums = libraryTotals?.albums ?? albums.length;
+  const totalArtists = libraryTotals?.artists ?? 0;
   const totalDurationSeconds = listeningStats?.listened_seconds ?? 
     tracks.reduce((total, track) => total + (track.duration_sec ?? 0), 0);
 
@@ -142,8 +145,6 @@ export function Home() {
               if (index >= 0) void playCollection(recentTracks.map((r: RecentTrack) => r.track), index);
             }}
             reason={`Played ${new Date(recentTracks[0]?.last_played || '').toLocaleDateString()}`}
-            initialRows={2}
-            maxRows={4}
           />
         ) : (
           <section className="home-section home-section--empty">
@@ -160,19 +161,19 @@ export function Home() {
             <HomeSectionHeader title="Rediscover">
               <button
                 className="home-refresh"
-                onClick={() => { void fetchAlbums(undefined, 12, hideSingles); }}
-                aria-label="Refresh albums"
+                onClick={() => { void fetchAlbums(undefined, 12, hideSingles, true); }}
+                aria-label="Shuffle rediscover albums"
               >
-                <RefreshCw size={12} /> Refresh
+                <Shuffle size={12} /> Shuffle
               </button>
               <button
-                className={`home-refresh${hideSingles ? " active" : ""}`}
+                className={`home-refresh${!hideSingles ? " active" : ""}`}
                 onClick={() => setHideSingles((value) => !value)}
                 aria-pressed={hideSingles}
-                aria-label={hideSingles ? "Show singles" : "Hide singles"}
-                title={hideSingles ? "Show singles" : "Hide singles"}
+                aria-label={hideSingles ? "Include singles" : "Hide singles"}
+                title={hideSingles ? "Include singles" : "Hide singles"}
               >
-                <Filter size={12} /> {hideSingles ? "Singles OFF" : "Singles ON"}
+                <Filter size={12} /> Singles
               </button>
             </HomeSectionHeader>
           }
@@ -190,9 +191,7 @@ export function Home() {
             if (!album) return;
             void libraryAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => playCollection(tracks));
           }}
-          reason="Based on your listening history"
-          initialRows={2}
-          maxRows={4}
+          reason="From your library"
         />
       </main>
     </div>

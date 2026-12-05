@@ -112,7 +112,6 @@ export function EqPanel({ className, compact = false }: EqPanelProps) {
           title={bitPerfect ? 'EQ is bypassed in bit-perfect mode' : 'Toggle equalizer'}
         >
           <SlidersHorizontal size={16} /> EQ
-          {enabled && !bitPerfect && <span>ON</span>}
         </button>
       </div>
     );

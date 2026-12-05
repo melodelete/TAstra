@@ -80,7 +80,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Sleep Timer**
 * **Keybings (Globals)**
 * **Library Graph**
-* **UI**
 * **Final Fixes**
 
 ## License

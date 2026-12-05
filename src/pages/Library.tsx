@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef, type ChangeEvent, type CSSProperties } from "react";
 import {
   Search, RefreshCw, Music, Play, Disc3, Users,
-  ArrowDownWideNarrow, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil
+  ArrowDownWideNarrow, ArrowUpNarrowWide, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
 import { useStore } from "../store";
@@ -109,6 +109,7 @@ export function Library() {
 
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("title");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState({ artist: true, album: true, codec: true });
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
@@ -301,46 +302,51 @@ export function Library() {
     setCategoryFilter(null);
     setSelectedArtist(null);
     setSortBy("title");
+    setSortDirection("asc");
     setIsBrowsingAlbum(false);
   };
 
   const categories = useMemo(() => {
-    const categoryKey = libView === "genres"
-      ? (track: Track) => track.genre || "Unknown genre"
+    const categoryKey: (track: Track) => string | null = libView === "genres"
+      ? (track) => track.genre?.trim() || null
       : libView === "years"
-        ? (track: Track) => track.year || "Unknown year"
-        : (track: Track) => track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music";
+        ? (track) => track.year?.trim() || null
+        : (track) => track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music";
     const counts = new Map<string, number>();
     for (const track of tracks) {
       const key = categoryKey(track);
+      if (!key) continue;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     const normalizedQuery = query.trim().toLocaleLowerCase();
+    const direction = sortDirection === "asc" ? 1 : -1;
     return [...counts]
       .filter(([name]) => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery))
-      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  }, [libView, query, tracks]);
+      .sort(([a], [b]) => direction * a.localeCompare(b, undefined, { numeric: true }));
+  }, [libView, query, sortDirection, tracks]);
 
   // Albums/artists are rendered from these filtered lists so the shared search
   // box and sort control work in every library tab, not just Tracks.
   const shownAlbums = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
+    const direction = sortDirection === "asc" ? 1 : -1;
     return albums
       .filter((album) => {
         if (!normalizedQuery) return true;
         return `${album.title} ${album.artist ?? ""}`.toLocaleLowerCase().includes(normalizedQuery);
       })
       .sort((a, b) => {
-        if (sortBy === "duration") return a.track_count - b.track_count;
+        if (sortBy === "duration") return direction * (a.track_count - b.track_count);
         if (sortBy === "artist") {
-          return (a.artist ?? "").localeCompare(b.artist ?? "", undefined, { numeric: true, sensitivity: "base" });
+          return direction * (a.artist ?? "").localeCompare(b.artist ?? "", undefined, { numeric: true, sensitivity: "base" });
         }
-        return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
+        return direction * a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [albums, query, sortBy]);
+  }, [albums, query, sortBy, sortDirection]);
 
   const shownArtists = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
+    const direction = sortDirection === "asc" ? 1 : -1;
     return artists
       .filter((artist) => {
         if (!showCollaborations && artist.collaboration) return false;
@@ -348,10 +354,10 @@ export function Library() {
         return artist.name.toLocaleLowerCase().includes(normalizedQuery);
       })
       .sort((a, b) => {
-        if (sortBy === "duration") return a.track_count - b.track_count;
-        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+        if (sortBy === "duration") return direction * (a.track_count - b.track_count);
+        return direction * a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [artists, query, showCollaborations, sortBy]);
+  }, [artists, query, showCollaborations, sortBy, sortDirection]);
 
   const shownTracks = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -376,12 +382,13 @@ export function Library() {
       .sort((a, b) => {
         // Album browse keeps the backend's disc/track/path order.
         if (sortBy === "album-order") return 0;
-        if (sortBy === "duration") return (a.duration_sec ?? 0) - (b.duration_sec ?? 0);
+        const direction = sortDirection === "asc" ? 1 : -1;
+        if (sortBy === "duration") return direction * ((a.duration_sec ?? 0) - (b.duration_sec ?? 0));
         const aValue = sortBy === "artist" ? a.artist : sortBy === "album" ? a.album : a.title;
         const bValue = sortBy === "artist" ? b.artist : sortBy === "album" ? b.album : b.title;
-        return (aValue ?? "").localeCompare(bValue ?? "", undefined, { numeric: true, sensitivity: "base" });
+        return direction * (aValue ?? "").localeCompare(bValue ?? "", undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [categoryFilter, favoriteTracks, libView, query, sortBy, tracks, showSingles]);
+  }, [categoryFilter, favoriteTracks, libView, query, sortBy, sortDirection, tracks, showSingles]);
 
   // Virtualized track list: only rows inside the scroll window (+ buffer) are
   // mounted, so artwork IPC and DOM work scale with what's visible, not library size.
@@ -447,26 +454,24 @@ export function Library() {
     );
   }, [shownArtists, runPreloads, preloadArtistArt]);
 
-  const selectFirstTrack = (shuffle = false) => {
-    const startIndex = (length: number) => shuffle ? Math.floor(Math.random() * length) : 0;
-
+  const selectFirstTrack = () => {
     if (libraryView === "tracks" || libraryView === "favorites") {
-      if (shownTracks.length) void playCollection(shownTracks, startIndex(shownTracks.length));
+      if (shownTracks.length) void playCollection(shownTracks, 0);
       return;
     }
     if (libraryView === "albums" && shownAlbums.length > 0) {
-      const firstAlbum = shownAlbums[startIndex(shownAlbums.length)];
+      const firstAlbum = shownAlbums[0];
       // Titles can repeat across artists, so disambiguate when the album has
       // an album artist. Compilations intentionally pass none.
       void libraryAlbumTracks(firstAlbum.title, firstAlbum.album_artist ?? undefined).then((tracks) =>
-        playCollection(tracks, startIndex(tracks.length))
+        playCollection(tracks, 0)
       );
       return;
     }
     if (libraryView === "artists" && shownArtists.length > 0) {
-      const firstArtist = shownArtists[startIndex(shownArtists.length)];
+      const firstArtist = shownArtists[0];
       void libraryArtistTracks(firstArtist.name).then((tracks) =>
-        playCollection(tracks, startIndex(tracks.length))
+        playCollection(tracks, 0)
       );
     }
   };
@@ -649,7 +654,7 @@ export function Library() {
         <header className="library-heading">
         <div className="library-tabs">
           <span className="library-heading-label">LIBRARY</span>
-          {(["tracks", "albums", "artists", "genres", "years", "folders", "favorites"] as const).map((view) => (
+          {(["tracks", "albums", "artists", "genres", "years", "folders"] as const).map((view) => (
             <button
               key={view}
               className={`library-tab${libView === view ? " active" : ""}${isScanning ? " disabled" : ""}`}
@@ -685,6 +690,16 @@ export function Library() {
                   {isBrowsingAlbum && <option value="album-order">Album order</option>}
                 </select>
               </label>
+              <button
+                className="library-tool-button"
+                onClick={isScanning ? undefined : () => setSortDirection((direction) => direction === "asc" ? "desc" : "asc")}
+                disabled={isScanning}
+                aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}
+                title={sortDirection === "asc" ? "Ascending" : "Descending"}
+              >
+                {sortDirection === "asc" ? <ArrowUpNarrowWide size={13} /> : <ArrowDownWideNarrow size={13} />}
+                <span>{sortDirection === "asc" ? "ASC" : "DESC"}</span>
+              </button>
               <div className="columns-control">
                 <button
                   className={`library-tool-button${columnsOpen ? " active" : ""}${isScanning ? " disabled" : ""}`}
@@ -719,7 +734,7 @@ export function Library() {
                   aria-pressed={showSingles}
                   title={isScanning ? "Library scanning in progress" : (showSingles ? "Hide singles" : "Show singles")}
                 >
-                  <Filter size={13} /><span>{showSingles ? "Singles ON" : "Singles OFF"}</span>
+                  <Filter size={13} /><span>Singles</span>
                 </button>
               )}
               <button
@@ -729,16 +744,7 @@ export function Library() {
                 aria-disabled={isScanning || !shownTracks.length}
                 title={isScanning ? "Library scanning in progress" : undefined}
               >
-                <Play size={12} fill="currentColor" /><span>SELECT FIRST</span>
-              </button>
-              <button
-                className={`library-tool-button shuffle-action${isScanning ? " disabled" : ""}`}
-                onClick={isScanning ? undefined : () => selectFirstTrack(true)}
-                disabled={isScanning || !shownTracks.length}
-                aria-disabled={isScanning || !shownTracks.length}
-                title={isScanning ? "Library scanning in progress" : undefined}
-              >
-                <Shuffle size={13} /><span>SHUFFLE</span>
+                <Play size={12} fill="currentColor" /><span>PLAY</span>
               </button>
             </>
           )}
@@ -759,6 +765,16 @@ export function Library() {
                   <option value="duration">Track Count</option>
                 </select>
               </label>
+              <button
+                className="library-tool-button"
+                onClick={isScanning ? undefined : () => setSortDirection((direction) => direction === "asc" ? "desc" : "asc")}
+                disabled={isScanning}
+                aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}
+                title={sortDirection === "asc" ? "Ascending" : "Descending"}
+              >
+                {sortDirection === "asc" ? <ArrowUpNarrowWide size={13} /> : <ArrowDownWideNarrow size={13} />}
+                <span>{sortDirection === "asc" ? "ASC" : "DESC"}</span>
+              </button>
               {libView === "artists" && (
                 <button
                   className={`library-tool-button${showCollaborations ? " active" : ""}`}
@@ -768,7 +784,7 @@ export function Library() {
                   aria-pressed={showCollaborations}
                   title={isScanning ? "Library scanning in progress" : (showCollaborations ? "Hide collaborations" : "Show collaborations")}
                 >
-                  <Users size={13} /><span>{showCollaborations ? "COLLABS ON" : "COLLABS OFF"}</span>
+                  <Users size={13} /><span>Collaborations</span>
                 </button>
               )}
               {libView === "albums" && (
@@ -780,7 +796,7 @@ export function Library() {
                   aria-pressed={showSingles}
                   title={isScanning ? "Library scanning in progress" : (showSingles ? "Hide singles" : "Show singles")}
                 >
-                  <Filter size={13} /><span>{showSingles ? "Singles ON" : "Singles OFF"}</span>
+                  <Filter size={13} /><span>Singles</span>
                 </button>
               )}
               <button
@@ -790,16 +806,7 @@ export function Library() {
                 aria-disabled={isScanning || (libraryView === "albums" ? shownAlbums.length === 0 : shownArtists.length === 0)}
                 title={isScanning ? "Library scanning in progress" : undefined}
               >
-                <Play size={12} fill="currentColor" /><span>SELECT FIRST</span>
-              </button>
-              <button
-                className={`library-tool-button shuffle-action${isScanning ? " disabled" : ""}`}
-                onClick={isScanning ? undefined : () => selectFirstTrack(true)}
-                disabled={isScanning || (libraryView === "albums" ? shownAlbums.length === 0 : shownArtists.length === 0)}
-                aria-disabled={isScanning || (libraryView === "albums" ? shownAlbums.length === 0 : shownArtists.length === 0)}
-                title={isScanning ? "Library scanning in progress" : undefined}
-              >
-                <Shuffle size={13} /><span>SHUFFLE</span>
+                <Play size={12} fill="currentColor" /><span>PLAY</span>
               </button>
             </>
           )}
@@ -936,26 +943,26 @@ export function Library() {
         )}
 
         {libView === "artists" && shownArtists.length > 0 && (
-          <div className="artist-list">
+          <div className="album-grid artist-grid">
             {shownArtists.map((artist) => {
               const artUrl = artistArtOverrides[artist.name] || artistArt[artist.name];
               return (
                 <div
                   key={artist.name}
-                  className={`artist-row${isScanning ? " disabled" : ""}`}
+                  className={`album-card artist-card${isScanning ? " disabled" : ""}`}
                   onClick={isScanning ? undefined : () => {
                     void fetchArtistTracks(artist.name).then((tracks) => queueCollection(tracks));
                   }}
                 >
                   {artUrl ? (
-                    <img src={artUrl} alt="" className="artist-art" loading="lazy" />
+                    <img src={artUrl} alt="" className="album-art" loading="lazy" />
                   ) : (
-                    <span className="artist-avatar"><Users size={15} /></span>
+                    <div className="album-art-empty"><Users size={27} /></div>
                   )}
                   <strong>{artist.name}</strong>
                   <span>{artist.track_count} tracks</span>
                   <button
-                    className="artist-play-button"
+                    className="album-play-button"
                     onClick={(e) => {
                       e.stopPropagation();
                       if (isScanning) return;
@@ -965,7 +972,7 @@ export function Library() {
                     aria-label={`Play ${artist.name}`}
                     title={isScanning ? "Library scanning in progress" : `Play ${artist.name}`}
                   >
-                    <Play size={13} fill="currentColor" />
+                    <Play size={14} fill="currentColor" />
                   </button>
                 </div>
               );
@@ -981,8 +988,26 @@ export function Library() {
         ) && (
           <div className="library-empty">
             <Music size={30} />
-            <span>{query ? "No matches found" : libView === "favorites" ? "No favorite tracks yet" : "Your library is empty"}</span>
-            <p>{libView === "favorites" ? "Mark a track as a favorite from its options menu." : "Add a music folder to start building your collection."}</p>
+            <span>
+              {query
+                ? "No matches found"
+                : isBrowsingCategories && libView === "genres"
+                  ? "No genre metadata"
+                  : isBrowsingCategories && libView === "years"
+                    ? "No year metadata"
+                    : libView === "favorites"
+                      ? "No favorite tracks yet"
+                      : "Your library is empty"}
+            </span>
+            <p>
+              {query
+                ? "Try a different search."
+                : isBrowsingCategories && (libView === "genres" || libView === "years")
+                  ? "Tracks without this tag are still available in the Tracks tab."
+                  : libView === "favorites"
+                    ? "Mark a track as a favorite from its options menu."
+                    : "Add a music folder to start building your collection."}
+            </p>
           </div>
         )}
       </div>

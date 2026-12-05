@@ -12,11 +12,12 @@ type TrackRowProps = {
   isSelected?: boolean;
   isPlaying?: boolean;
   compact?: boolean;
+  showIndex?: boolean;
   visibleColumns?: { artist: boolean; album: boolean; codec: boolean };
   onPlay?: (track: Track) => void;
 };
 
-export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, visibleColumns, onPlay }: TrackRowProps) {
+export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, showIndex = true, visibleColumns, onPlay }: TrackRowProps) {
   const setSelectedTrack = useStore((s) => s.setSelectedTrack);
   const { play, addToQueue } = useAudioControls();
   const playlists = useStore((s) => s.playlists);
@@ -64,15 +65,17 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className="track-title-cell">
-        <span className="track-index">{isPlaying ? (
-          <span className="playing-bars" aria-label="Now playing">
-            <span></span><span></span><span></span><span></span>
-          </span>
-        ) : isHovered || isSelected ? (
-          <Play size={12} className="playing-bars" />
-        ) : (
-          index + 1
-        )}</span>
+        {showIndex && (
+          <span className="track-index">{isPlaying ? (
+            <span className="playing-bars" aria-label="Now playing">
+              <span></span><span></span><span></span><span></span>
+            </span>
+          ) : isHovered || isSelected ? (
+            <Play size={12} className="playing-bars" />
+          ) : (
+            index + 1
+          )}</span>
+        )}
         {artUrl ? (
           <img src={artUrl} alt="" className="track-art" />
         ) : (

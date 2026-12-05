@@ -47,6 +47,8 @@ const IS_MAC =
 function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
   const location = useLocation();
   const playlists = useStore((state) => state.playlists);
+  const artCache = useStore((state) => state.artCache);
+  const preloadTrackArt = useStore((state) => state.preloadTrackArt);
   const selectedPlaylist = new URLSearchParams(location.search).get("playlist");
 
   // Favorites is always first. The next two slots are actual playlists the
@@ -59,11 +61,20 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
     return [...played, ...unplayed].slice(0, 2);
   }, [playlists]);
 
+  useEffect(() => {
+    for (const playlist of recentPlaylists) {
+      if (playlist.track_path && !artCache[playlist.track_path]) {
+        void preloadTrackArt(playlist.track_path);
+      }
+    }
+  }, [artCache, preloadTrackArt, recentPlaylists]);
+
   const links = [
-    { id: FAVORITES_PLAYLIST_ID, label: "Favorites", icon: <Heart size={18} /> },
+    { id: FAVORITES_PLAYLIST_ID, label: "Favorites", trackPath: null, icon: <Heart size={18} /> },
     ...recentPlaylists.map((playlist, index) => ({
       id: playlist.id,
       label: playlist.name,
+      trackPath: playlist.track_path,
       icon: index === 0 ? <History size={18} /> : <Clock size={18} />,
     })),
   ];
@@ -82,7 +93,11 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
             aria-disabled={disabled}
             onClick={disabled ? (event) => event.preventDefault() : undefined}
           >
-            {link.icon}
+            {link.trackPath && artCache[link.trackPath] ? (
+              <img className="sidebar-playlist-art" src={artCache[link.trackPath]} alt="" />
+            ) : (
+              link.icon
+            )}
           </NavLink>
         );
       })}

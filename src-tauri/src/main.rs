@@ -60,6 +60,7 @@ fn main() {
             commands::library_tracks,
             commands::library_track,
             commands::library_artists,
+            commands::library_counts,
             commands::library_albums,
             commands::library_album_tracks,
             commands::library_artist_tracks,

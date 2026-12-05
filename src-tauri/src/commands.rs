@@ -176,14 +176,28 @@ pub fn library_artists(state: State<'_, AppState>) -> Result<Vec<crate::library:
 }
 
 #[tauri::command]
+pub fn library_counts(
+    state: State<'_, AppState>,
+) -> Result<crate::library::LibraryCounts, String> {
+    state.db.counts().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn library_albums(
     state: State<'_, AppState>,
     artist: Option<String>,
+    limit: Option<i64>,
     exclude_singles: Option<bool>,
+    random: Option<bool>,
 ) -> Result<Vec<crate::library::Album>, String> {
     state
         .db
-        .albums(artist.as_deref(), exclude_singles.unwrap_or(false))
+        .albums(
+            artist.as_deref(),
+            exclude_singles.unwrap_or(false),
+            limit,
+            random.unwrap_or(false),
+        )
         .map_err(|e| e.to_string())
 }
 

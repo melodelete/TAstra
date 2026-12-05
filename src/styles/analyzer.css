@@ -24,7 +24,7 @@
   position: relative;
   justify-content: center;
   gap: 0;
-  flex-basis: calc(var(--analyzer-height, 196px) + 12px);
+  flex-basis: var(--analyzer-height, 196px);
   padding: 10px 0;
   border: 0;
   border-bottom: 1px solid #1a1d21;
@@ -798,8 +798,8 @@ button.sidebar-editor-toggle:hover {
 .analyzer-settings-content {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: 720px;
+  gap: 12px;
+  max-width: 760px;
 }
 
 .analyzer-setting-row {
@@ -807,8 +807,10 @@ button.sidebar-editor-toggle:hover {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  background: var(--surface);
 }
 
 .analyzer-setting-row > span {

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type DragEvent, type ReactNode, type UIEvent as ReactUIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type DragEvent, type ReactNode, type UIEvent as ReactUIEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  ListMusic, Plus, Trash2, X, Search, MoreVertical, Play, ChevronLeft, ChevronRight,
+  ListMusic, Plus, Trash2, X, Search, MoreVertical, Play, Shuffle, ChevronLeft, ChevronRight,
   Edit2, Share2, Music2, Heart,
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
@@ -178,6 +178,7 @@ export function Playlists() {
   const trackPreferences = useStore((state) => state.trackPreferences);
   const loadPlaylists = useStore((state) => state.loadPlaylists);
   const loadPlaylistTracks = useStore((state) => state.loadPlaylistTracks);
+  const clearSelectedPlaylist = useStore((state) => state.clearSelectedPlaylist);
   const createPlaylist = useStore((state) => state.createPlaylist);
   const deletePlaylist = useStore((state) => state.deletePlaylist);
   const removeTrackFromPlaylist = useStore((state) => state.removeTrackFromPlaylist);
@@ -187,7 +188,7 @@ export function Playlists() {
   const setSelectedTrack = useStore((state) => state.setSelectedTrack);
   const artCache = useStore((state) => state.artCache);
   const preloadTrackArt = useStore((state) => state.preloadTrackArt);
-  const { playCollection } = useAudioControls();
+  const { playCollection, setShuffle } = useAudioControls();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [name, setName] = useState("");
@@ -208,7 +209,7 @@ export function Playlists() {
   const [trackContextMenuPosition, setTrackContextMenuPosition] = useState({ x: 0, y: 0 });
   const [trackContextMenuTrack, setTrackContextMenuTrack] = useState<Track | null>(null);
   
-  const detailHeaderRef = useRef<HTMLDivElement | null>(null);
+  const detailHeaderRef = useRef<HTMLElement | null>(null);
   const playlistBrowserSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -340,6 +341,7 @@ export function Playlists() {
 
   const handleBack = () => {
     setSearchParams({}, { replace: true });
+    clearSelectedPlaylist();
     setIsPlaylistBrowser(true);
     setTrackSearchQuery("");
     setSortState(null);
@@ -457,6 +459,11 @@ export function Playlists() {
     }
   };
 
+  const shufflePlaylist = async (playlistId: number) => {
+    setShuffle(true);
+    await playPlaylist(playlistId);
+  };
+
   // Filter playlists for browser view
   const filteredPlaylists = useMemo(() => {
     const query = playlistSearchQuery.trim().toLowerCase();
@@ -495,6 +502,16 @@ export function Playlists() {
   const isPlaylistBrowserView = isPlaylistBrowser && selectedPlaylistId === null;
   const currentPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
   const isBuiltInPlaylist = selectedPlaylistId !== null && BUILTIN_PLAYLIST_IDS.includes(selectedPlaylistId);
+  const currentArtwork = currentPlaylist?.track_path ? artCache[currentPlaylist.track_path] : undefined;
+  const collectionDuration = useMemo(() => {
+    const seconds = filteredTracks.reduce((total, track) => total + Math.max(0, track.duration_sec ?? 0), 0);
+    if (seconds < 60) return null;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (hours && minutes) return `${hours} hr ${minutes} min`;
+    if (hours) return `${hours} hr`;
+    return `${minutes} min`;
+  }, [filteredTracks]);
 
   return (
     <div className="playlist-page">
@@ -656,13 +673,25 @@ export function Playlists() {
         </section>
       ) : (
         <section className="playlist-detail" onScroll={handlePlaylistContentScroll}>
-          <div ref={detailHeaderRef} className={`playlist-detail-header${isDetailHeaderCollapsed ? " collapsed" : ""}`}>
-            <PlaylistArtwork
-              trackPath={currentPlaylist?.track_path ?? null}
-              className="playlist-detail-header-artwork"
-              icon={builtInPlaylistIcon(selectedPlaylistId ?? -1, 64)}
-            />
-            <div className="playlist-detail-header-info">
+          <header
+            ref={detailHeaderRef}
+            className={`library-detail-header${isDetailHeaderCollapsed ? " is-collapsed" : ""}`}
+            style={{ "--library-detail-art": currentArtwork ? `url("${currentArtwork}")` : "none" } as CSSProperties}
+          >
+            {currentArtwork && <div className="library-detail-hero-backdrop" aria-hidden="true" />}
+            <div className={`library-detail-artwork${currentArtwork ? " is-image" : ""}`}>
+              {currentArtwork ? (
+                <img src={currentArtwork} alt="" />
+              ) : (
+                builtInPlaylistIcon(selectedPlaylistId ?? -1, 32)
+              )}
+            </div>
+            <div className="library-detail-copy">
+              <div className="library-detail-eyebrow-row">
+                <span className="library-detail-eyebrow">
+                  {selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "FAVORITES" : "PLAYLIST"}
+                </span>
+              </div>
               {isRenaming ? (
                 <input
                   type="text"
@@ -674,24 +703,40 @@ export function Playlists() {
                   className="playlist-rename-input"
                 />
               ) : (
-                <h2 className="playlist-detail-name" onContextMenu={(e) => currentPlaylist && handlePlaylistContextMenu(e, currentPlaylist.id)}>
+                <h2
+                  title={currentPlaylist?.name}
+                  onContextMenu={(e) => currentPlaylist && handlePlaylistContextMenu(e, currentPlaylist.id)}
+                >
                   {currentPlaylist?.name}
                 </h2>
               )}
-              <p className="playlist-detail-meta">
-                {filteredTracks.length} tracks
-              </p>
+              <div className="library-detail-meta-row">
+                <span className="library-detail-meta">
+                  {[`${filteredTracks.length} tracks`, collectionDuration].filter(Boolean).join(" · ")}
+                </span>
+              </div>
             </div>
-            <div className="playlist-detail-header-actions">
+            <div className="library-detail-header-actions">
               <button
-                className="playlist-play-button"
+                type="button"
+                className="library-detail-action is-play"
                 onClick={() => selectedPlaylistId && void playPlaylist(selectedPlaylistId)}
                 disabled={!filteredTracks.length}
+                title={`Play ${currentPlaylist?.name ?? "playlist"}`}
               >
-                <Play size={20} /> Play
+                <Play size={14} fill="currentColor" /><span>Play</span>
+              </button>
+              <button
+                type="button"
+                className="library-detail-action"
+                onClick={() => selectedPlaylistId && void shufflePlaylist(selectedPlaylistId)}
+                disabled={!filteredTracks.length}
+                title={`Shuffle ${currentPlaylist?.name ?? "playlist"}`}
+              >
+                <Shuffle size={14} /><span>Shuffle</span>
               </button>
             </div>
-          </div>
+          </header>
 
           <div className="playlist-track-list">
             {filteredTracks.length === 0 ? (
@@ -744,6 +789,7 @@ export function Playlists() {
                           isSelected={isSelected}
                           isPlaying={isPlaying}
                           compact
+                          showIndex={false}
                           visibleColumns={{ artist: false, album: false, codec: false }}
                           onPlay={() => {
                             if (!selectedPlaylistId) return;

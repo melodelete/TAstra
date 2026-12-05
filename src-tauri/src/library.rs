@@ -22,7 +22,7 @@ use walkdir::WalkDir;
 use crate::tags::{TrackMeta, read_tags};
 
 const EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
-const TRACK_METADATA_VERSION: i64 = 1;
+const TRACK_METADATA_VERSION: i64 = 2;
 const LISTENING_GENERATION_KEY: &str = "listening_history_generation_v1";
 const LISTENING_STARTED_AT_KEY: &str = "listening_history_started_at_v1";
 const RECENT_PLAY_MIN_SECONDS: f64 = 15.0;
@@ -77,6 +77,13 @@ pub struct Album {
     pub track_count: i64,
     pub art_path: Option<String>,
     pub track_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LibraryCounts {
+    pub tracks: i64,
+    pub albums: i64,
+    pub artists: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -495,7 +502,46 @@ impl LibraryDb {
     /// single by one artist and an album by another), so the title alone is not
     /// enough. Compilation albums whose tracks have no album artist still group
     /// by title and use "Various Artists" as the display artist.
-    pub fn albums(&self, artist: Option<&str>, exclude_singles: bool) -> anyhow::Result<Vec<Album>> {
+    /// Whole-library totals for the Home greeting card. These must not depend
+    /// on whichever page of tracks/albums happens to be loaded in the UI.
+    pub fn counts(&self) -> anyhow::Result<LibraryCounts> {
+        let conn = self.conn.lock().unwrap();
+        let tracks: i64 = conn.query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))?;
+        let albums: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM (
+                SELECT album, COALESCE(NULLIF(album_artist, ''), '')
+                FROM tracks
+                WHERE album IS NOT NULL AND album != ''
+                GROUP BY album, COALESCE(NULLIF(album_artist, ''), '')
+            )",
+            [],
+            |row| row.get(0),
+        )?;
+        let artists: i64 = conn.query_row(
+            "SELECT COUNT(DISTINCT CASE
+                WHEN instr(artist, ';') > 0
+                    THEN TRIM(substr(artist, 1, instr(artist, ';') - 1))
+                ELSE TRIM(artist)
+             END)
+             FROM tracks
+             WHERE artist IS NOT NULL AND TRIM(artist) != ''",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(LibraryCounts {
+            tracks,
+            albums,
+            artists,
+        })
+    }
+
+    pub fn albums(
+        &self,
+        artist: Option<&str>,
+        exclude_singles: bool,
+        limit: Option<i64>,
+        random: bool,
+    ) -> anyhow::Result<Vec<Album>> {
         let conn = self.conn.lock().unwrap();
         let artist_filter = if artist.is_some() {
             "AND (t.artist = ?1 OR t.album_artist = ?1)"
@@ -507,6 +553,14 @@ impl LibraryDb {
         } else {
             ""
         };
+        let order = if random {
+            "ORDER BY RANDOM()"
+        } else {
+            "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE"
+        };
+        let limit_clause = limit
+            .map(|limit| format!(" LIMIT {}", limit.clamp(0, 100_000)))
+            .unwrap_or_default();
         let sql = format!(
             "WITH album_meta AS (
                 SELECT album,
@@ -551,7 +605,7 @@ impl LibraryDb {
             SELECT id, album, artist, album_artist, track_count, art_path, track_path
             FROM album_groups
             {single_filter}
-            ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE"
+            {order}{limit_clause}"
         );
         let params_values: Vec<Box<dyn rusqlite::ToSql>> = match artist {
             Some(a) => vec![Box::new(a.to_string())],
@@ -2247,7 +2301,7 @@ mod tests {
             )?;
         }
 
-        let albums = db.albums(None, false)?;
+        let albums = db.albums(None, false, None, false)?;
         assert_eq!(albums.len(), 2);
         let compilation = albums
             .iter()
@@ -2256,10 +2310,17 @@ mod tests {
         assert_eq!(compilation.track_count, 2);
         assert_eq!(compilation.artist.as_deref(), Some("Various Artists"));
 
-        let albums_without_singles = db.albums(None, true)?;
+        let albums_without_singles = db.albums(None, true, None, false)?;
         assert_eq!(albums_without_singles.len(), 1);
         assert_eq!(albums_without_singles[0].title, "Compilation");
         assert_eq!(db.album_tracks("Compilation", None)?.len(), 2);
+        assert_eq!(db.albums(None, false, Some(1), false)?.len(), 1);
+        assert_eq!(db.albums(None, false, Some(1), true)?.len(), 1);
+
+        let counts = db.counts()?;
+        assert_eq!(counts.tracks, 3);
+        assert_eq!(counts.albums, 2);
+        assert_eq!(counts.artists, 3);
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {
@@ -2291,7 +2352,7 @@ mod tests {
             )?;
         }
 
-        let albums = db.albums(None, false)?;
+        let albums = db.albums(None, false, None, false)?;
         let sweet_boy: Vec<_> = albums.iter().filter(|album| album.title == "Sweet Boy").collect();
         assert_eq!(sweet_boy.len(), 2);
         let malcolm = sweet_boy
