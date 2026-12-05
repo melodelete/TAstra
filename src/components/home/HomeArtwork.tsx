@@ -9,7 +9,7 @@ export function HomeArtwork({ hash, playlist, favorites, isAlbumCard }: {
   const artCache = useStore((s) => s.artCache);
   
   if (hash && artCache[hash]) {
-    return <img className="home-media-artwork" src={artCache[hash]} alt="" loading="lazy" />;
+    return <img className="home-media-artwork" src={artCache[hash]} alt="" loading="lazy" decoding="async" />;
   }
   return (
     <div className={`home-media-artwork-placeholder${playlist ? ' is-playlist' : ''}${favorites ? ' is-favorites' : ''}${isAlbumCard ? ' is-album-card' : ''}`}>

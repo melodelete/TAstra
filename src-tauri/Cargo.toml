@@ -41,6 +41,8 @@ crossbeam-channel = "0.5"
 id3 = "1"
 # Audio file tag reading (for library scanning)
 lofty = "0.22"
+# Album-art thumbnails: resize covers once instead of decoding full-size art in WebView.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
 
 # Visualizer DSP dependencies
 rustfft = "6"

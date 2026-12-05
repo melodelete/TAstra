@@ -162,7 +162,7 @@ function PlaylistArtwork({ trackPath, className, icon }: {
   const artCache = useStore((state) => state.artCache);
   const artwork = trackPath ? artCache[trackPath] : undefined;
   if (artwork) {
-    return <img className={`${className} is-image`} src={artwork} alt="" loading="lazy" />;
+    return <img className={`${className} is-image`} src={artwork} alt="" loading="lazy" decoding="async" />;
   }
   return <div className={className}>{icon}</div>;
 }
@@ -227,12 +227,7 @@ export function Playlists() {
     }
   }, [playlists, artCache, preloadTrackArt]);
 
-  // Every row in an open playlist gets its own cover from the same cache.
-  useEffect(() => {
-    for (const track of playlistTracks) {
-      if (track.path && !artCache[track.path]) void preloadTrackArt(track.path);
-    }
-  }, [playlistTracks, artCache, preloadTrackArt]);
+  // Track rows fetch their own covers only when they approach the viewport.
 
   useEffect(() => {
     document.addEventListener("mousedown", handleGlobalMouseDown);

@@ -93,7 +93,7 @@ function errorMessage(error: unknown): string {
 }
 
 const ARTIST_ART_OVERRIDES_KEY = "astra-artist-art-overrides";
-const MAX_ART_CACHE_ENTRIES = 256;
+const MAX_ART_CACHE_ENTRIES = 2048;
 const inflightTrackArt = new Map<string, Promise<void>>();
 const inflightArtistArt = new Map<string, Promise<void>>();
 

@@ -459,6 +459,16 @@ pub fn library_track_art(
     {
         let art_path_buf = Path::new(&art_path);
         if art_path_buf.is_file() {
+            let version_marker = format!("-{}.", crate::library::ART_CACHE_VERSION);
+            if !art_path.contains(&version_marker) {
+                if let Ok(Some(upgraded)) = state.db.refresh_art_cache(&path) {
+                    let upgraded_path = Path::new(&upgraded);
+                    return Ok(Some(ArtPayload {
+                        mime: art_mime(upgraded_path).to_string(),
+                        path: upgraded,
+                    }));
+                }
+            }
             return Ok(Some(ArtPayload {
                 mime: art_mime(art_path_buf).to_string(),
                 path: art_path,

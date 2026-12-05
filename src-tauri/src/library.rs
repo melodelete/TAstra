@@ -22,7 +22,9 @@ use walkdir::WalkDir;
 use crate::tags::{TrackMeta, read_tags};
 
 const EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
-const TRACK_METADATA_VERSION: i64 = 2;
+const TRACK_METADATA_VERSION: i64 = 3;
+const ART_CACHE_MAX_EDGE: u32 = 512;
+pub(crate) const ART_CACHE_VERSION: &str = "512";
 const LISTENING_GENERATION_KEY: &str = "listening_history_generation_v1";
 const LISTENING_STARTED_AT_KEY: &str = "listening_history_started_at_v1";
 const RECENT_PLAY_MIN_SECONDS: f64 = 15.0;
@@ -393,6 +395,27 @@ impl LibraryDb {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Rebuild a track's cached cover at the current thumbnail size. Used to
+    /// upgrade caches written by older builds without forcing a full rescan.
+    pub fn refresh_art_cache(&self, track_path: &str) -> anyhow::Result<Option<String>> {
+        let meta = read_tags(Path::new(track_path))?;
+        let Some((mime, data)) = meta
+            .art
+            .or_else(|| read_local_art(Path::new(track_path)))
+        else {
+            return Ok(None);
+        };
+        let Some(art_path) = write_art_cache(track_path, &mime, &data)? else {
+            return Ok(None);
+        };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tracks SET art_path = ?1 WHERE path = ?2",
+            params![art_path, track_path],
+        )?;
+        Ok(Some(art_path))
     }
 
     pub fn track(&self, path: &str) -> anyhow::Result<Option<Track>> {
@@ -1970,16 +1993,8 @@ fn probe_duration(path: &Path) -> Option<u64> {
     Some(total_frames / channels / in_rate)
 }
 
-pub fn write_art_cache(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Result<Option<String>> {
-    let cache_dir = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir());
-    let art_dir = cache_dir.join("astra").join("art");
-    fs::create_dir_all(&art_dir)?;
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-    let mut h = DefaultHasher::new();
-    path_str.hash(&mut h);
-    let hash = h.finish();
-    let ext = if mime.contains("jpeg") || mime.contains("jpg") {
+fn original_art_extension(mime: &str) -> &'static str {
+    if mime.contains("jpeg") || mime.contains("jpg") {
         "jpg"
     } else if mime.contains("png") {
         "png"
@@ -1993,10 +2008,61 @@ pub fn write_art_cache(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Resul
         "tiff"
     } else {
         "bin"
+    }
+}
+
+/// Decode an embedded cover once and re-encode it as a small thumbnail. Keeping
+/// this at 512px means the WebView decodes ~1 MB per cover.
+fn resized_art_bytes(data: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let image = image::load_from_memory(data).ok()?;
+    let (width, height) = (image.width(), image.height());
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let scale = (ART_CACHE_MAX_EDGE as f32 / width.max(height) as f32).min(1.0);
+    let target_width = ((width as f32 * scale).round() as u32).max(1);
+    let target_height = ((height as f32 * scale).round() as u32).max(1);
+    let resized = if scale < 1.0 {
+        image.resize_exact(
+            target_width,
+            target_height,
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        image
     };
-    let out = art_dir.join(format!("{hash}.{ext}"));
+
+    let mut encoded = Vec::new();
+    if resized.color().has_alpha() {
+        resized
+            .write_to(&mut std::io::Cursor::new(&mut encoded), image::ImageFormat::Png)
+            .ok()?;
+        Some((encoded, "png"))
+    } else {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, 82);
+        encoder.encode_image(&resized).ok()?;
+        Some((cursor.into_inner(), "jpg"))
+    }
+}
+
+pub fn write_art_cache(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Result<Option<String>> {
+    let cache_dir = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir());
+    let art_dir = cache_dir.join("astra").join("art");
+    fs::create_dir_all(&art_dir)?;
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    path_str.hash(&mut h);
+    let hash = h.finish();
+
+    let (payload, ext) = match resized_art_bytes(data) {
+        Some((payload, ext)) => (payload, ext),
+        None => (data.to_vec(), original_art_extension(mime)),
+    };
+    let out = art_dir.join(format!("{hash}-{ART_CACHE_VERSION}.{ext}"));
     if !out.exists() {
-        fs::write(&out, data)?;
+        fs::write(&out, payload)?;
     }
     Ok(Some(out.to_string_lossy().to_string()))
 }
@@ -2014,6 +2080,40 @@ mod tests {
     fn supported_extensions_known() {
         assert!(EXTENSIONS.contains(&"mp3"));
         assert!(EXTENSIONS.contains(&"flac"));
+    }
+
+    #[test]
+    fn artwork_is_resized_to_the_cache_limit() {
+        let image = image::RgbaImage::from_fn(1000, 500, |x, y| {
+            image::Rgba([(x % 255) as u8, (y % 255) as u8, 180, 255])
+        });
+        let mut source = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut std::io::Cursor::new(&mut source), image::ImageFormat::Png)
+            .unwrap();
+
+        let (thumbnail, extension) = resized_art_bytes(&source).expect("thumbnail");
+        let decoded = image::load_from_memory(&thumbnail).expect("decode thumbnail");
+        assert_eq!(extension, "png");
+        assert_eq!(decoded.width(), ART_CACHE_MAX_EDGE);
+        assert_eq!(decoded.height(), ART_CACHE_MAX_EDGE / 2);
+    }
+
+    #[test]
+    fn small_artwork_is_not_upscaled() {
+        let image = image::RgbImage::from_fn(120, 80, |x, y| {
+            image::Rgb([(x % 255) as u8, (y % 255) as u8, 90])
+        });
+        let mut source = Vec::new();
+        image::DynamicImage::ImageRgb8(image)
+            .write_to(&mut std::io::Cursor::new(&mut source), image::ImageFormat::Png)
+            .unwrap();
+
+        let (thumbnail, extension) = resized_art_bytes(&source).expect("thumbnail");
+        let decoded = image::load_from_memory(&thumbnail).expect("decode thumbnail");
+        assert_eq!(extension, "jpg");
+        assert_eq!(decoded.width(), 120);
+        assert_eq!(decoded.height(), 80);
     }
 
     #[test]

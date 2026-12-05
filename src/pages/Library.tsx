@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback, useMemo, useRef, type ChangeEvent, type CSSProperties } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import {
-  Search, RefreshCw, Music, Play, Disc3, Users,
+  Search, RefreshCw, Music, Play, Users,
   ArrowDownWideNarrow, ArrowUpNarrowWide, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
@@ -8,6 +8,7 @@ import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
 import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
 import { toQueueTracks } from "../lib/queue";
+import { useNearViewport } from "../hooks/useNearViewport";
 
 function uniqueValues(values: (string | null | undefined)[]): string[] {
   return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => !!value))];
@@ -58,6 +59,32 @@ function resizeArtistImage(file: File, maxSize = 512): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+function LazyCover({ src, onNeed, alt = "", className, fallback }: {
+  src?: string;
+  onNeed?: () => void;
+  alt?: string;
+  className: string;
+  fallback: ReactNode;
+}) {
+  const onNeedRef = useRef(onNeed);
+  onNeedRef.current = onNeed;
+  const { ref: containerRef, near: nearViewport } = useNearViewport<HTMLDivElement>();
+
+  useEffect(() => {
+    if (nearViewport && !src) onNeedRef.current?.();
+  }, [nearViewport, src]);
+
+  return (
+    <div className="lazy-cover" ref={containerRef}>
+      {nearViewport && src ? (
+        <img src={src} alt={alt} className={className} loading="lazy" decoding="async" />
+      ) : (
+        fallback
+      )}
+    </div>
+  );
 }
 
 function cssPixels(value: string): number {
@@ -405,54 +432,6 @@ export function Library() {
   }, [scrollTop, containerHeight, shownTracks.length]);
 
   const visibleTracks = shownTracks.slice(visibleRange.start, visibleRange.end);
-
-  // Concurrency-capped cover-art preload so large libraries don't flood the IPC
-  // channel. Each cover still loads; they just arrive a few at a time.
-  const runPreloads = useCallback(
-    (keys: (string | number)[], run: (key: string | number) => Promise<void>) => {
-      const CONCURRENCY = 4;
-      const queue = [...keys];
-      let running = 0;
-      let i = 0;
-      const schedule = () => {
-        while (running < CONCURRENCY && i < queue.length) {
-          const key = queue[i++];
-          running++;
-          void (async () => {
-            try {
-              await run(key);
-            } catch {}
-            running--;
-            schedule();
-          })();
-        }
-      };
-      schedule();
-    },
-    []
-  );
-
-  // Preload album covers from the representative track path of each album.
-  // Concurrency capped so a large library doesn't flood the IPC channel.
-  useEffect(() => {
-    const byId = new Map(shownAlbums.map((a) => [a.id, a.track_path]));
-    void runPreloads(
-      shownAlbums.map((a) => a.id),
-      (key) => {
-        const path = byId.get(key as number);
-        return path ? preloadTrackArt(path) : Promise.resolve();
-      }
-    );
-  }, [shownAlbums, runPreloads, preloadTrackArt]);
-
-  // Preload artist covers from one of their tracks; falls back to the avatar icon.
-  // Concurrency capped so large libraries don't flood IPC.
-  useEffect(() => {
-    void runPreloads(
-      shownArtists.map((a) => a.name),
-      (key) => preloadArtistArt(key as string)
-    );
-  }, [shownArtists, runPreloads, preloadArtistArt]);
 
   const selectFirstTrack = () => {
     if (libraryView === "tracks" || libraryView === "favorites") {
@@ -914,11 +893,18 @@ export function Library() {
                     void fetchAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => queueCollection(tracks));
                   }}
                 >
-                  {artUrl ? (
-                    <img src={artUrl} alt="" className="album-art" loading="lazy" />
-                  ) : (
-                    <div className="album-art-empty"><Disc3 size={27} /></div>
-                  )}
+                  <LazyCover
+                    src={artUrl}
+                    onNeed={album.track_path ? () => preloadTrackArt(album.track_path!) : undefined}
+                    className="album-art"
+                    fallback={
+                      <div className="album-art-empty album-art-initial" aria-hidden="true">
+                        <span className="album-art-initial-letter">
+                          {album.title.trim().charAt(0).toUpperCase() || "♫"}
+                        </span>
+                      </div>
+                    }
+                  />
                   <strong>{album.title}</strong>
                   <span>{album.artist || "Unknown artist"} · {album.track_count} tracks</span>
                   {album.track_path && (
@@ -954,11 +940,18 @@ export function Library() {
                     void fetchArtistTracks(artist.name).then((tracks) => queueCollection(tracks));
                   }}
                 >
-                  {artUrl ? (
-                    <img src={artUrl} alt="" className="album-art" loading="lazy" />
-                  ) : (
-                    <div className="album-art-empty"><Users size={27} /></div>
-                  )}
+                  <LazyCover
+                    src={artUrl}
+                    onNeed={() => preloadArtistArt(artist.name)}
+                    className="album-art"
+                    fallback={
+                      <div className="album-art-empty album-art-initial" aria-hidden="true">
+                        <span className="album-art-initial-letter">
+                          {artist.name.trim().charAt(0).toUpperCase() || "♫"}
+                        </span>
+                      </div>
+                    }
+                  />
                   <strong>{artist.name}</strong>
                   <span>{artist.track_count} tracks</span>
                   <button

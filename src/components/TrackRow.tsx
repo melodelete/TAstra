@@ -1,8 +1,9 @@
 import { BookOpen, MoreHorizontal, Heart, Star, ListPlus, Play } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { formatTime } from "../components/ui";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { useAudioStore } from "@/stores/useAudioStore";
 import type { Track } from "../lib/api";
 
@@ -32,14 +33,14 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [isHovered, setIsHovered] = useState(false);
-  const rowRef = useRef<HTMLDivElement>(null);
+  const { ref: rowRef, near: nearViewport } = useNearViewport<HTMLDivElement>();
 
-  // Fetch this row's cover on demand so artwork appears as soon as the row is
-  // visible, even if the global preload hasn't reached it yet. The store guards
-  // against re-fetching already-cached art.
+  // Long, non-virtualized lists such as a large playlist should not fetch every
+  // cover at once. Fetch once the row is near the viewport, and refetch if a
+  // cached cover was evicted.
   useEffect(() => {
-    void preloadTrackArt(track.path);
-  }, [preloadTrackArt, track.path]);
+    if (nearViewport && !artUrl) void preloadTrackArt(track.path);
+  }, [artUrl, nearViewport, preloadTrackArt, track.path]);
 
   const title = track.title || track.path.split("/").pop() || "Unknown";
   const artist = track.artist || "Unknown Artist";
@@ -76,8 +77,8 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
             index + 1
           )}</span>
         )}
-        {artUrl ? (
-          <img src={artUrl} alt="" className="track-art" />
+        {artUrl && nearViewport ? (
+          <img src={artUrl} alt="" className="track-art" loading="lazy" decoding="async" />
         ) : (
           <div className="track-art track-art-empty">{title.charAt(0).toUpperCase()}</div>
         )}

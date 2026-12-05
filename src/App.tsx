@@ -143,6 +143,9 @@ function MainApp() {
   const normalizationEnabled = useAudioStore((state) => state.normalizationEnabled);
   const normalizationMode = useAudioStore((state) => state.normalizationMode);
   const stereoUpmixEnabled = useAudioStore((state) => state.stereoUpmixEnabled);
+  const [appVisible, setAppVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState !== "hidden",
+  );
 
   useAudioEvents();
   useMediaSession();
@@ -152,16 +155,24 @@ function MainApp() {
   useMiniPlayerHost();
 
   useEffect(() => {
+    const updateVisibility = () => setAppVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
+
+  useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     void invoke("audio_set_visualizer_settings", {
       settings: {
         // The mini player can show a backdrop analyzer even when the rack is off.
-        enabled: masterEnabled || miniVisualizer !== "off",
+        // Stop producing frames while the main window is hidden unless the
+        // separate mini player still needs them.
+        enabled: (masterEnabled && appVisible) || miniVisualizer !== "off",
         fft_size: spectrumSettings.fftSize,
         spectrum_smoothing: spectrumSettings.smoothing,
       },
     }).catch((error: unknown) => console.error("Could not configure analyser", error));
-  }, [masterEnabled, miniVisualizer, spectrumSettings.fftSize, spectrumSettings.smoothing]);
+  }, [appVisible, masterEnabled, miniVisualizer, spectrumSettings.fftSize, spectrumSettings.smoothing]);
 
   useEffect(() => {
     // Bit-perfect must remain untouched. Every processed path receives the

@@ -268,9 +268,12 @@
   .track-actions-message { color: #7ec9e4; }
   .track-artist-mobile { display: none; }
   .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 10px; padding: 14px; }
-  .album-card { min-width: 0; padding: 8px; text-align: left; border: 1px solid transparent; border-radius: 5px; background: #090b0d; cursor: pointer; position: relative; }
+  .album-card { min-width: 0; padding: 8px; text-align: left; border: 1px solid transparent; border-radius: 5px; background: #090b0d; cursor: pointer; position: relative; content-visibility: auto; contain-intrinsic-size: 170px 220px; }
   .album-card:hover { border-color: #28323a; background: #0e1216; }
+  .lazy-cover { display: block; width: 100%; }
   .album-card img, .album-art-empty { display: grid; width: 100%; aspect-ratio: 1; place-items: center; border-radius: 3px; object-fit: cover; background: #101419; color: #5a7684; }
+  .album-art-empty.album-art-initial { background: radial-gradient(circle at 28% 22%, rgba(36, 186, 240, 0.18), transparent 54%), linear-gradient(145deg, #111a20, #080a0d 72%); }
+  .album-card .album-art-initial-letter { display: block; margin: 0; overflow: visible; color: rgba(138, 215, 244, 0.78); font: 700 clamp(24px, 3.2vw, 44px)/1 var(--font-mono); letter-spacing: -0.04em; text-transform: uppercase; text-shadow: 0 0 24px rgba(36, 186, 240, 0.14); }
   .album-card strong, .album-card span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .album-card strong { margin-top: 8px; color: #d0d3d6; font-size: 10px; font-weight: 600; }
   .album-card span { margin-top: 4px; color: #81868c; font-size: 9px; }
@@ -5019,6 +5022,8 @@ button.queue-row-index:hover {
     40px;
   gap: 16px;
   align-items: center;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
   padding: 10px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.03);
   transition: background 0.1s ease;

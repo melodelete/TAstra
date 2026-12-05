@@ -18,9 +18,14 @@ use crate::audio::state::{PlaybackEvent, SharedAudioState};
 
 const SPECTRUM_BANDS: usize = 256;
 const WAVE_SAMPLES: usize = 2048;
+/// The oscilloscope does not need every history sample, and the waveform is the
+/// largest field in each IPC frame. Sending fewer samples keeps the event queue
+/// small without changing the visible scope.
+const WAVE_EMIT_SAMPLES: usize = 1024;
 const VECTOR_POINTS: usize = 256;
 const MAX_TAPPED_SAMPLES: usize = 32_768;
 const MAX_SAMPLES_PER_FRAME: usize = 16_384;
+const FRAME_INTERVAL: Duration = Duration::from_millis(32);
 const MIN_DB: f32 = -100.0;
 const MAX_DB: f32 = 0.0;
 
@@ -448,10 +453,12 @@ impl AnalyzerState {
 
     fn waveform(&self) -> Vec<f32> {
         let len = self.wave_l.len();
-        let mut samples = vec![0.0; WAVE_SAMPLES * 2];
-        for index in 0..len {
-            samples[index * 2] = self.wave_l[index];
-            samples[index * 2 + 1] = self.wave_r[index];
+        let count = len.min(WAVE_EMIT_SAMPLES);
+        let start = len - count;
+        let mut samples = vec![0.0; count * 2];
+        for index in 0..count {
+            samples[index * 2] = self.wave_l[start + index];
+            samples[index * 2 + 1] = self.wave_r[start + index];
         }
         samples
     }
@@ -483,7 +490,7 @@ impl VisualizerEngine {
 
     pub fn spawn(self: Arc<Self>) {
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_millis(16));
+            thread::sleep(FRAME_INTERVAL);
             if !self.settings.lock().map(|s| s.enabled).unwrap_or(false) {
                 continue;
             }
