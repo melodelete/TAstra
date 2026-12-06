@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { accentAlpha, visualizerTheme } from "@/lib/visualizerTheme";
 
 type SpectrumProps = {
   bands: number[];
@@ -38,10 +39,11 @@ export function Spectrum({ bands, rms_l, rms_r, active = false, className, width
     const floor = active ? 0.015 : 0.0;
 
     ctx.clearRect(0, 0, w, h);
+    const theme = visualizerTheme();
     const gradient = ctx.createLinearGradient(0, h, 0, 0);
-    gradient.addColorStop(0, "#258db8");
-    gradient.addColorStop(0.5, "#79d8fa");
-    gradient.addColorStop(1, "#43b9e8");
+    gradient.addColorStop(0, accentAlpha(0.32));
+    gradient.addColorStop(0.5, theme.accent);
+    gradient.addColorStop(1, accentAlpha(0.82));
     ctx.fillStyle = gradient;
 
     const maxMag = Math.max(...bands.map((b) => Math.log1p(b * 6)), 0.05);

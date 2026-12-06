@@ -27,8 +27,8 @@
   flex-basis: var(--analyzer-height, 196px);
   padding: 10px 0;
   border: 0;
-  border-bottom: 1px solid #1a1d21;
-  background: #08090b;
+  border-bottom: 1px solid var(--stage-border);
+  background: var(--stage-bg);
   cursor: pointer;
   transition: background 160ms ease;
 }
@@ -41,7 +41,7 @@
 }
 
 button.sidebar-editor-toggle:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--stage-grid);
 }
 
 .sidebar-editor-placeholder {
@@ -81,7 +81,7 @@ button.sidebar-editor-toggle:hover {
   overflow: hidden;
   flex-shrink: 0;
   border-bottom: 1px solid rgba(var(--tint), 0.06);
-  background: #050607;
+  background: var(--stage-bg);
 }
 
 .analyzer-deck.is-editing {
@@ -250,7 +250,7 @@ button.sidebar-editor-toggle:hover {
   border: 1px solid rgba(var(--accent-rgb), 0.34);
   border-radius: 999px;
   background: rgba(var(--accent-rgb), 0.12);
-  color: #dff5ff;
+  color: var(--stage-text);
   font: 9px var(--font-mono);
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -284,7 +284,7 @@ button.sidebar-editor-toggle:hover {
   border: 1px solid rgba(var(--accent-rgb), 0.34);
   border-radius: 999px;
   background: rgba(var(--accent-rgb), 0.12);
-  color: #dff5ff;
+  color: var(--stage-text);
   font: 9px var(--font-mono);
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -433,7 +433,7 @@ button.sidebar-editor-toggle:hover {
 .analyzer-edit-button,
 .analyzer-edit-badge {
   min-height: 32px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--stage-border);
   border-radius: 999px;
   background: var(--stage-surface);
   color: var(--stage-text);
@@ -468,7 +468,7 @@ button.sidebar-editor-toggle:hover {
 .analyzer-edit-badge-accent {
   border-color: rgba(var(--accent-rgb), 0.36);
   background: rgba(var(--accent-rgb), 0.14);
-  color: #dff5ff;
+  color: var(--stage-text);
 }
 
 .analyzer-edit-badge {
@@ -504,7 +504,7 @@ button.sidebar-editor-toggle:hover {
   padding: 6px 12px;
   border: 1px solid rgba(var(--accent-rgb), 0.2);
   border-radius: 999px;
-  background: rgba(5, 8, 12, 0.86);
+  background: var(--stage-surface);
   color: rgba(var(--accent-rgb), 0.92);
   font: 11px var(--font-mono);
   letter-spacing: 0.08em;
@@ -529,9 +529,9 @@ button.sidebar-editor-toggle:hover {
   width: max-content;
   max-width: min(620px, calc(100vw - 64px));
   padding: 11px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--stage-border);
   border-radius: 16px;
-  background: rgba(8, 10, 14, 0.94);
+  background: var(--stage-surface);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(18px) saturate(1.05);
   pointer-events: auto;
@@ -546,7 +546,7 @@ button.sidebar-editor-toggle:hover {
 }
 
 .analyzer-edit-active-title {
-  color: #eef7fb;
+  color: var(--stage-text);
   font: 10px var(--font-mono);
   letter-spacing: 0.14em;
 }
@@ -613,9 +613,9 @@ button.sidebar-editor-toggle:hover {
 
 .analyzer-edit-help {
   padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--stage-border);
   border-radius: 14px;
-  background: rgba(8, 10, 14, 0.86);
+  background: var(--stage-surface);
   backdrop-filter: blur(14px);
 }
 
@@ -652,9 +652,9 @@ button.sidebar-editor-toggle:hover {
 
 .analyzer-edit-stash-scope {
   padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--stage-border);
   border-radius: 16px;
-  background: rgba(8, 10, 14, 0.94);
+  background: var(--stage-surface);
   cursor: grab;
   transition: border-color 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
@@ -679,7 +679,7 @@ button.sidebar-editor-toggle:hover {
 }
 
 .analyzer-edit-stash-header {
-  color: #dce9ef;
+  color: var(--stage-text);
 }
 
 .analyzer-edit-stash-preview {
@@ -701,15 +701,15 @@ button.sidebar-editor-toggle:hover {
 }
 
 .analyzer-edit-stash-preview .ghost-muted {
-  stroke: rgba(255, 255, 255, 0.08);
+  stroke: var(--stage-border);
   stroke-width: 1;
 }
 
 .analyzer-rack-toggle {
   flex: 0 0 28px;
   border: 0;
-  border-bottom: 1px solid #202328;
-  background: #08090b;
+  border-bottom: 1px solid var(--stage-border);
+  background: var(--stage-bg);
   color: var(--stage-text-muted);
   font: 9px var(--font-mono);
   letter-spacing: 0.1em;
@@ -723,8 +723,8 @@ button.sidebar-editor-toggle:hover {
   height: 100vh;
   flex-direction: column;
   overflow: hidden;
-  background: #05070c;
-  color: #eef2f8;
+  background: var(--stage-bg);
+  color: var(--stage-text);
 }
 
 .scope-popout-header {
@@ -734,8 +734,8 @@ button.sidebar-editor-toggle:hover {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(5, 8, 14, 0.94);
+  border-bottom: 1px solid var(--stage-border);
+  background: var(--stage-surface);
   -webkit-app-region: drag;
 }
 
@@ -752,12 +752,12 @@ button.sidebar-editor-toggle:hover {
 }
 
 .scope-popout-badge {
-  color: rgba(255, 255, 255, 0.48);
+  color: var(--stage-text-muted);
   font-size: 8px;
 }
 
 .scope-popout-title {
-  color: rgba(255, 255, 255, 0.86);
+  color: var(--stage-text);
   font-size: 10px;
 }
 
@@ -775,10 +775,10 @@ button.sidebar-editor-toggle:hover {
 .scope-popout-btn {
   height: 24px;
   padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--stage-border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.86);
+  background: var(--stage-grid);
+  color: var(--stage-text);
   font: 10px var(--font-mono);
   cursor: pointer;
 }
@@ -792,7 +792,7 @@ button.sidebar-editor-toggle:hover {
 .scope-popout-canvas {
   width: 100%;
   height: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--stage-border);
 }
 
 .analyzer-settings-content {
@@ -808,7 +808,7 @@ button.sidebar-editor-toggle:hover {
   justify-content: space-between;
   gap: 20px;
   padding: 14px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--theme-border);
   border-radius: 8px;
   background: var(--surface);
 }
@@ -820,13 +820,13 @@ button.sidebar-editor-toggle:hover {
 }
 
 .analyzer-setting-row strong {
-  color: #dfe3e6;
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
 }
 
 .analyzer-setting-row small {
-  color: #777e85;
+  color: var(--text-secondary);
   font: 9px var(--font-mono);
 }
 
@@ -856,7 +856,7 @@ button.sidebar-editor-toggle:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #aeb5bb;
+  color: var(--text-secondary);
   font: 9px var(--font-mono);
   letter-spacing: 0.06em;
   cursor: pointer;

@@ -79,6 +79,8 @@ export interface MiniPlayerSnapshot {
   canPrevious: boolean;
   canNext: boolean;
   visualizerMode: MiniPlayerVisualizerMode;
+  accent: string;
+  accentRgb: string;
 }
 
 export type MiniPlayerCommand =

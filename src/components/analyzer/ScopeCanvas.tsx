@@ -11,6 +11,7 @@ import {
   prepareCanvas,
 } from "@/lib/visualizerDraw";
 import type { ScopeKind, ScopeSettingsMap } from "@/types/visualizer";
+import { useThemeStore } from "@/stores/themeStore";
 
 interface ScopeCanvasProps {
   scope: ScopeKind;
@@ -24,6 +25,7 @@ export function ScopeCanvas({ scope, settings, className }: ScopeCanvasProps) {
   const stateRef = useRef(createScopeRenderState());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const themeSignature = useThemeStore((state) => `${state.presetId}:${state.accent}`);
 
   renderRef.current = () => {
     const canvas = canvasRef.current;
@@ -58,7 +60,7 @@ export function ScopeCanvas({ scope, settings, className }: ScopeCanvasProps) {
 
   useEffect(() => {
     renderRef.current();
-  }, [settings, scope]);
+  }, [settings, scope, themeSignature]);
 
   return (
     <canvas

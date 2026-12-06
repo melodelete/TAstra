@@ -13,6 +13,7 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
+import { visualizerTheme } from "@/lib/visualizerTheme";
 import { MiniPlayerBackdropVisualizer } from "./MiniPlayerBackdropVisualizer";
 import {
   MINI_PLAYER_CLOSED_EVENT,
@@ -28,7 +29,7 @@ import {
   type MiniPlayerTimeDisplayMode,
 } from "@/types/miniPlayer";
 
-const ACCENT = "#24baf0";
+
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -210,14 +211,19 @@ export function MiniPlayer() {
     }
   };
 
+  const theme = visualizerTheme();
+  const accent = snapshot?.accent?.trim() || theme.accent;
+  const accentRgb = snapshot?.accentRgb?.trim() || theme.accentRgb.join(", ");
+
   return (
     <div
       ref={rootRef}
       className={`mini-player-root mini-player-mode-${layout}`}
       data-tauri-drag-region="deep"
       style={{
-        "--mini-accent": ACCENT,
-        "--mini-accent-rgb": "36, 186, 240",
+        "--mini-accent": accent,
+        "--mini-accent-rgb": accentRgb,
+        "--mini-accent-hover": "var(--accent-hover)",
       } as CSSProperties}
     >
       <div className="mini-player-backdrop" aria-hidden="true">
@@ -231,7 +237,7 @@ export function MiniPlayer() {
         {visualizerMode !== "off" && (
           <MiniPlayerBackdropVisualizer
             mode={visualizerMode}
-            lineColor={ACCENT}
+            lineColor={accent}
             isIdle={!hasTrack || !isPlaying}
           />
         )}

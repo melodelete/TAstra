@@ -10,12 +10,7 @@ import type {
   VuSettings,
   WaveformSettings,
 } from "@/types/visualizer";
-
-const ACCENT = "#24baf0";
-const GRID = "rgba(255,255,255,0.055)";
-const GRID_STRONG = "rgba(255,255,255,0.1)";
-const MUTED = "rgba(220,232,240,0.44)";
-const STAGE = "#0a0e14";
+import { accentAlpha, visualizerTheme } from "@/lib/visualizerTheme";
 
 export const IDLE_FRAME: VisualizerFrame = {
   sample_rate: 48000,
@@ -87,7 +82,7 @@ export function prepareCanvas(canvas: HTMLCanvasElement): CanvasSurface | null {
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = STAGE;
+  ctx.fillStyle = visualizerTheme().stage;
   ctx.fillRect(0, 0, width, height);
   return { ctx, width, height, dpr };
 }
@@ -120,7 +115,7 @@ function roundedRect(
 
 function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, columns = 8, rows = 4) {
   ctx.save();
-  ctx.strokeStyle = GRID;
+  ctx.strokeStyle = visualizerTheme().grid;
   ctx.lineWidth = 1;
   for (let i = 1; i < columns; i += 1) {
     const x = Math.round((i / columns) * width) + 0.5;
@@ -140,11 +135,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, 
 }
 
 function accentRgb(): [number, number, number] {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-  const match = raw.match(/^#([0-9a-f]{6})$/i);
-  if (!match) return [36, 186, 240];
-  const int = parseInt(match[1], 16);
-  return [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+  return visualizerTheme().accentRgb;
 }
 
 function mix(a: number[], b: number[], t: number): [number, number, number] {
@@ -158,10 +149,11 @@ function mix(a: number[], b: number[], t: number): [number, number, number] {
 function heatColor(value: number, palette: SpectrumSettings["heatPalette"]): string {
   const v = clamp01(value);
   if (palette === "accent") {
-    const [r, g, b] = accentRgb();
+    const theme = visualizerTheme();
+    const [r, g, b] = theme.accentRgb;
     const color = v < 0.55
-      ? mix([8, 14, 20], [r, g, b], v / 0.55)
-      : mix([r, g, b], [255, 246, 214], (v - 0.55) / 0.45);
+      ? mix(theme.stageRgb, [r, g, b], v / 0.55)
+      : mix([r, g, b], theme.textRgb, (v - 0.55) / 0.45);
     return `rgba(${color[0]},${color[1]},${color[2]},${0.18 + v * 0.7})`;
   }
   const stops: [number, number[]][] = [
@@ -194,6 +186,7 @@ function drawSpectrum(
   state: ScopeRenderState,
   isIdle: boolean,
 ) {
+  const theme = visualizerTheme();
   const bands = frame.spectrum.length;
   if (state.heat.length !== bands) state.heat = new Float32Array(bands);
   if (isIdle) state.heat.fill(0);
@@ -237,14 +230,14 @@ function drawSpectrum(
       ctx.fill();
       if (settings.peaks) {
         const peakY = height - peakAt(bandIndex) * height;
-        ctx.fillStyle = ACCENT;
+        ctx.fillStyle = theme.accent;
         ctx.fillRect(x, Math.max(0, peakY - 2), barWidth, 2);
       }
     }
   } else {
     const gradient = ctx.createLinearGradient(0, height, 0, 0);
-    gradient.addColorStop(0, "rgba(36,186,240,0.03)");
-    gradient.addColorStop(1, "rgba(36,186,240,0.34)");
+    gradient.addColorStop(0, accentAlpha(0.03));
+    gradient.addColorStop(1, accentAlpha(0.34));
     ctx.beginPath();
     ctx.moveTo(0, height);
     for (let i = 0; i < bands; i += 1) {
@@ -263,7 +256,7 @@ function drawSpectrum(
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = ACCENT;
+    ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -274,14 +267,14 @@ function drawSpectrum(
         const side = clamp01(Math.abs(frame.spectrum_peaks[i] - frame.spectrum[i]) * 2.6);
         ctx.lineTo(x, height - side * height * 0.72);
       }
-      ctx.strokeStyle = "rgba(255,194,92,0.75)";
+      ctx.strokeStyle = theme.text;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
   }
 
   ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = theme.muted;
   ctx.textBaseline = "bottom";
   const labels = ["20", "100", "500", "1k", "5k", "20k"];
   labels.forEach((label, index) => {
@@ -296,7 +289,8 @@ function drawOscilloscope(
   frame: VisualizerFrame,
   settings: OscilloscopeSettings,
 ) {
-  ctx.strokeStyle = GRID;
+  const theme = visualizerTheme();
+  ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 1;
   for (let i = 1; i < 8; i += 1) {
     const x = Math.round((i / 8) * width) + 0.5;
@@ -305,7 +299,7 @@ function drawOscilloscope(
     ctx.lineTo(x, height);
     ctx.stroke();
   }
-  ctx.strokeStyle = GRID_STRONG;
+  ctx.strokeStyle = theme.gridStrong;
   ctx.beginPath();
   ctx.moveTo(0, height / 2 + 0.5);
   ctx.lineTo(width, height / 2 + 0.5);
@@ -332,7 +326,7 @@ function drawOscilloscope(
     points.forEach(([x, y]) => ctx.lineTo(x, y));
     ctx.lineTo(width, height / 2);
     ctx.closePath();
-    ctx.fillStyle = "rgba(36,186,240,0.18)";
+    ctx.fillStyle = accentAlpha(0.18);
     ctx.fill();
   }
 
@@ -341,13 +335,13 @@ function drawOscilloscope(
     if (index === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = ACCENT;
+  ctx.strokeStyle = theme.accent;
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
   if (frame.pitch_hz > 0 && settings.pitch) {
     ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillStyle = MUTED;
+    ctx.fillStyle = theme.muted;
     ctx.fillText(`${frame.pitch_hz.toFixed(1)} Hz`, 9, height - 7);
   }
 }
@@ -359,12 +353,13 @@ function drawVectorscope(
   frame: VisualizerFrame,
   settings: VectorscopeSettings,
 ) {
+  const theme = visualizerTheme();
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.min(width, height) * 0.42;
   drawGrid(ctx, width, height, 6, 4);
 
-  ctx.strokeStyle = GRID_STRONG;
+  ctx.strokeStyle = theme.gridStrong;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx, 0);
@@ -404,7 +399,7 @@ function drawVectorscope(
   const stride = Math.max(1, Math.floor(pairCount / 420));
   const colors: string[] = settings.rgb
     ? ["rgba(36,186,240,0.72)", "rgba(255,194,92,0.72)", "rgba(230,110,220,0.72)"]
-    : ["rgba(73,201,245,0.72)"];
+    : [accentAlpha(0.72)];
   const gain = Math.pow(10, (settings.zoom ?? 0) / 20);
   for (let i = 0; i < pairCount; i += stride) {
     const left = (frame.vectorscope[i * 2] ?? 0) * gain;
@@ -522,19 +517,20 @@ function drawSpectrogram(
   const image = offCtx.createImageData(offscreen.width, offscreen.height);
   const nyquist = (frame.sample_rate || 48000) / 2;
   const gamma = settings.mode === "sharper" ? 0.58 : settings.mode === "sharp" ? 0.78 : 1;
-  const [ar, ag, ab] = accentRgb();
+  const theme = visualizerTheme();
+  const [ar, ag, ab] = theme.accentRgb;
 
   const colorFor = (value: number): [number, number, number] => {
     const v = clamp01(Math.pow(clamp01(value), gamma));
     if (v < 0.45) {
       const t = v / 0.45;
-      return mix([6, 10, 17], [ar * 0.45, ag * 0.45, ab * 0.45], t);
+      return mix(theme.stageRgb, [ar * 0.45, ag * 0.45, ab * 0.45], t);
     }
     if (v < 0.78) {
       const t = (v - 0.45) / 0.33;
       return mix([ar * 0.45, ag * 0.45, ab * 0.45], [ar, ag, ab], t);
     }
-    return mix([ar, ag, ab], [255, 246, 214], (v - 0.78) / 0.22);
+    return mix([ar, ag, ab], theme.textRgb, (v - 0.78) / 0.22);
   };
 
   for (let x = 0; x < offscreen.width; x += 1) {
@@ -573,9 +569,10 @@ function drawVu(
   frame: VisualizerFrame,
   settings: VuSettings,
 ) {
+  const theme = visualizerTheme();
   const ticks = [-40, -30, -20, -14, -10, -5, 0, 3];
   const barColor = (value: number) =>
-    value > 0.88 ? "#e86a55" : value > 0.72 ? "#e5b856" : ACCENT;
+    value > 0.88 ? "#e86a55" : value > 0.72 ? "#e5b856" : theme.accent;
 
   if (settings.mode === "needle") {
     drawGrid(ctx, width, height, 6, 3);
@@ -594,14 +591,14 @@ function drawVu(
       );
       ctx.stroke();
     };
-    ctx.strokeStyle = GRID_STRONG;
+    ctx.strokeStyle = theme.gridStrong;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, Math.PI, 0);
     ctx.stroke();
     ticks.forEach((tick) => {
       const angle = Math.PI - dbToPosition(tick) * Math.PI;
-      ctx.strokeStyle = tick === -14 ? "#e5b856" : GRID_STRONG;
+      ctx.strokeStyle = tick === -14 ? theme.muted : theme.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(centerX + Math.cos(angle) * radius * 0.88, centerY - Math.sin(angle) * radius * 0.88);
@@ -621,7 +618,7 @@ function drawVu(
   levels.forEach((db, channel) => {
     const value = dbToPosition(db);
     const peak = dbToPosition(peaks[channel]);
-    ctx.fillStyle = "rgba(255,255,255,0.045)";
+    ctx.fillStyle = theme.grid;
     if (vertical) {
       const slot = width / 2;
       const barWidth = Math.max(8, slot * 0.44);
@@ -630,7 +627,7 @@ function drawVu(
       const barHeight = value * (height - 20);
       ctx.fillStyle = barColor(value);
       ctx.fillRect(x, height - 8 - barHeight, barWidth, barHeight);
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillStyle = theme.text;
       ctx.fillRect(x, height - 8 - peak * (height - 20), barWidth, 2);
     } else {
       const slot = height / 2;
@@ -640,13 +637,13 @@ function drawVu(
       const barWidth = value * (width - 20);
       ctx.fillStyle = barColor(value);
       ctx.fillRect(10, y, barWidth, barHeight);
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillStyle = theme.text;
       ctx.fillRect(10 + peak * (width - 20), y, 2, barHeight);
     }
   });
 
   ctx.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = theme.muted;
   ticks.forEach((tick) => {
     const position = dbToPosition(tick);
     if (vertical) ctx.fillText(`${tick}`, 3, height - 8 - position * (height - 20) + 3);
@@ -661,6 +658,7 @@ function drawLufs(
   frame: VisualizerFrame,
   _settings: LufsSettings,
 ) {
+  const theme = visualizerTheme();
   drawGrid(ctx, width, height, 10, 3);
   const left = 12;
   const right = width - 12;
@@ -669,20 +667,20 @@ function drawLufs(
   const span = right - left;
   const positionFor = (lufs: number) => clamp01((lufs + 70) / 70);
 
-  ctx.fillStyle = "rgba(255,255,255,0.05)";
+  ctx.fillStyle = theme.grid;
   roundedRect(ctx, left, barY, span, barHeight, 3);
   ctx.fill();
 
   const shortTerm = positionFor(frame.lufs.short_term);
   const gradient = ctx.createLinearGradient(left, 0, right, 0);
-  gradient.addColorStop(0, "rgba(36,186,240,0.42)");
-  gradient.addColorStop(1, ACCENT);
+  gradient.addColorStop(0, accentAlpha(0.42));
+  gradient.addColorStop(1, theme.accent);
   ctx.fillStyle = gradient;
   roundedRect(ctx, left, barY, span * shortTerm, barHeight, 3);
   ctx.fill();
 
   const referenceX = left + positionFor(-14) * span;
-  ctx.strokeStyle = "#e5b856";
+  ctx.strokeStyle = theme.muted;
   ctx.lineWidth = 1;
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
@@ -692,11 +690,11 @@ function drawLufs(
   ctx.setLineDash([]);
 
   const integratedX = left + positionFor(frame.lufs.integrated) * span;
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  ctx.fillStyle = theme.text;
   ctx.fillRect(integratedX - 1, barY - 6, 2, barHeight + 12);
 
   ctx.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillStyle = "#e8f6fc";
+  ctx.fillStyle = theme.text;
   ctx.textAlign = "center";
   ctx.fillText(
     frame.lufs.short_term > -70 ? frame.lufs.short_term.toFixed(1) : "—",
@@ -704,15 +702,15 @@ function drawLufs(
     barY - 14,
   );
   ctx.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = theme.muted;
   ctx.fillText("LUFS · SHORT TERM", width / 2, barY - 26);
 
   const sideY = height - 20;
   [frame.vu.rms_l_db, frame.vu.rms_r_db].forEach((db, index) => {
     const value = dbToPosition(db);
-    ctx.fillStyle = "rgba(255,255,255,0.05)";
+    ctx.fillStyle = theme.grid;
     ctx.fillRect(left, sideY + index * 8, span * 0.55, 4);
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = theme.accent;
     ctx.fillRect(left, sideY + index * 8, span * 0.55 * value, 4);
   });
 
@@ -762,13 +760,14 @@ function drawWaveform(
   state: ScopeRenderState,
   isIdle: boolean,
 ) {
+  const theme = visualizerTheme();
   if (!isIdle && frame.timestamp_ms !== state.lastTimestamp) {
     state.lastTimestamp = frame.timestamp_ms;
     state.waveform.push(downsampleWaveform(frame));
     if (state.waveform.length > 512) state.waveform.shift();
   }
   drawGrid(ctx, width, height, 8, 4);
-  ctx.strokeStyle = GRID_STRONG;
+  ctx.strokeStyle = theme.gridStrong;
   ctx.beginPath();
   ctx.moveTo(0, height / 2 + 0.5);
   ctx.lineTo(width, height / 2 + 0.5);

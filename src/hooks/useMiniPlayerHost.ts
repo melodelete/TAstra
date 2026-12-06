@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { libraryTrack } from "@/lib/api";
+import { visualizerTheme } from "@/lib/visualizerTheme";
 import {
   playNextQueueTrack,
   playPreviousQueueTrack,
   seekPlayback,
   togglePlayback,
 } from "@/lib/playbackTransport";
+import { useThemeStore } from "@/stores/themeStore";
 import { useVisualizerStore } from "@/stores/visualizerStore";
 import { useAudioStore } from "@/stores/useAudioStore";
 import { useStore } from "@/store";
@@ -55,6 +57,7 @@ function buildSnapshot(favorite: FavoriteMeta): MiniPlayerSnapshot {
     && audio.currentIndex >= 0
     && (audio.currentIndex < queueLength - 1 || audio.repeat === "all");
   const artUrl = path ? useStore.getState().artCache[path] ?? null : null;
+  const theme = visualizerTheme();
 
   return {
     playing: audio.state.playing,
@@ -71,6 +74,8 @@ function buildSnapshot(favorite: FavoriteMeta): MiniPlayerSnapshot {
     canPrevious,
     canNext,
     visualizerMode: useVisualizerStore.getState().miniVisualizer,
+    accent: useThemeStore.getState().accent,
+    accentRgb: theme.accentRgb.join(", "),
   };
 }
 
@@ -190,6 +195,9 @@ export function useMiniPlayerHost(): void {
       if (state.artCache !== previous.artCache) publish();
     });
     const unsubscribeVisualizer = useVisualizerStore.subscribe(() => publish());
+    const unsubscribeTheme = useThemeStore.subscribe((state, previous) => {
+      if (state.accent !== previous.accent) publish();
+    });
 
     void listen<MiniPlayerCommand>(MINI_PLAYER_COMMAND_EVENT, (event) => {
       void handleCommand(event.payload, favoriteRef.current).catch((error: unknown) => {
@@ -229,6 +237,7 @@ export function useMiniPlayerHost(): void {
       unsubscribeAudio();
       unsubscribeLibrary();
       unsubscribeVisualizer();
+      unsubscribeTheme();
       unlistenCommand?.();
       unlistenReady?.();
       unlistenClosed?.();

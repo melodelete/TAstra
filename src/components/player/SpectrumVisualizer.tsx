@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useVisualizer } from '@/hooks/useAudioEvents';
+import { accentAlpha, visualizerTheme } from '@/lib/visualizerTheme';
 import { cn } from '@/components/ui';
 
 interface SpectrumVisualizerProps {
@@ -149,11 +150,12 @@ function drawBars(
   const barWidth = width / barCount * 0.8;
   const gap = width / barCount * 0.2;
   
+  const theme = visualizerTheme();
   // Gradient for bars
   const gradient = ctx.createLinearGradient(0, height, 0, 0);
-  gradient.addColorStop(0, 'hsl(220, 100%, 50%)'); // Primary
-  gradient.addColorStop(0.5, 'hsl(280, 100%, 60%)');
-  gradient.addColorStop(1, 'hsl(340, 100%, 65%)');
+  gradient.addColorStop(0, accentAlpha(0.32));
+  gradient.addColorStop(0.5, theme.accent);
+  gradient.addColorStop(1, accentAlpha(0.86));
   
   ctx.fillStyle = gradient;
   
@@ -172,7 +174,7 @@ function drawBars(
     
     // Peak indicator
     if (normalized > 0.9) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.fillStyle = theme.text;
       ctx.fillRect(x, y - 2, barWidth, 2);
       ctx.fillStyle = gradient;
     }
@@ -187,11 +189,12 @@ function drawLine(
 ) {
   const barCount = spectrum.length;
   
+  const theme = visualizerTheme();
   // Gradient stroke
   const gradient = ctx.createLinearGradient(0, 0, width, 0);
-  gradient.addColorStop(0, 'hsl(220, 100%, 50%)');
-  gradient.addColorStop(0.5, 'hsl(280, 100%, 60%)');
-  gradient.addColorStop(1, 'hsl(340, 100%, 65%)');
+  gradient.addColorStop(0, accentAlpha(0.3));
+  gradient.addColorStop(0.5, theme.accent);
+  gradient.addColorStop(1, accentAlpha(0.86));
   
   ctx.strokeStyle = gradient;
   ctx.lineWidth = 2;
@@ -219,8 +222,8 @@ function drawLine(
   ctx.closePath();
   
   const fillGradient = ctx.createLinearGradient(0, height, 0, 0);
-  fillGradient.addColorStop(0, 'hsla(220, 100%, 50%, 0.3)');
-  fillGradient.addColorStop(1, 'hsla(340, 100%, 65%, 0.1)');
+  fillGradient.addColorStop(0, accentAlpha(0.28));
+  fillGradient.addColorStop(1, accentAlpha(0.04));
   ctx.fillStyle = fillGradient;
   ctx.fill();
 }
@@ -232,6 +235,7 @@ function drawCircular(
   spectrum: Float32Array,
   rmsDb: number
 ) {
+  const theme = visualizerTheme();
   const centerX = width / 2;
   const centerY = height / 2;
   const radius = Math.min(width, height) / 2 - 20;
@@ -239,7 +243,7 @@ function drawCircular(
   const innerRadius = radius * 0.3;
 
   // Outer ring
-  ctx.strokeStyle = 'hsl(220, 10%, 20%)';
+  ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
@@ -258,8 +262,7 @@ function drawCircular(
     const x2 = centerX + Math.cos(angle) * (innerRadius + barLength);
     const y2 = centerY + Math.sin(angle) * (innerRadius + barLength);
 
-    const hue = 220 + (i / barCount) * 120;
-    ctx.strokeStyle = `hsl(${hue}, 100%, 60%)`;
+    ctx.strokeStyle = accentAlpha(0.32 + normalized * 0.6);
     ctx.lineWidth = Math.max(1, (width / barCount) * 0.8);
     ctx.lineCap = 'round';
 
@@ -272,7 +275,7 @@ function drawCircular(
   // RMS circle
   const rmsNormalized = Math.max(0, Math.min(1, (rmsDb - minDb) / (maxDb - minDb)));
   const rmsRadius = innerRadius + rmsNormalized * radius * 0.5;
-  ctx.strokeStyle = 'hsla(120, 100%, 50%, 0.8)';
+  ctx.strokeStyle = accentAlpha(0.8);
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 5]);
   ctx.beginPath();
@@ -292,9 +295,9 @@ function drawWaveform(
   const barCount = spectrum.length;
   
   const gradient = ctx.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, 'hsla(220, 100%, 50%, 0.8)');
-  gradient.addColorStop(0.5, 'hsla(280, 100%, 60%, 0.6)');
-  gradient.addColorStop(1, 'hsla(340, 100%, 65%, 0.8)');
+  gradient.addColorStop(0, accentAlpha(0.8));
+  gradient.addColorStop(0.5, accentAlpha(0.6));
+  gradient.addColorStop(1, accentAlpha(0.8));
   
   ctx.fillStyle = gradient;
   
@@ -335,8 +338,9 @@ function drawMeters(
   const meterX = width - meterWidth - 8;
   const meterY = (height - meterHeight) / 2;
   
+  const theme = visualizerTheme();
   // Background
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.fillStyle = theme.grid;
   ctx.fillRect(meterX, meterY, meterWidth, meterHeight);
   
   // RMS level
@@ -348,12 +352,12 @@ function drawMeters(
   // Peak indicator
   const peakNormalized = Math.max(0, Math.min(1, (peakDb - minDb) / (maxDb - minDb)));
   const peakY = meterY + meterHeight - peakNormalized * meterHeight;
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = theme.text;
   ctx.fillRect(meterX - 1, peakY - 1, meterWidth + 2, 2);
-  
+
   // Labels
   ctx.font = '8px monospace';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.fillStyle = theme.muted;
   ctx.textAlign = 'right';
   ctx.fillText(`${Math.round(rmsDb)}`, meterX - 4, meterY + meterHeight - rmsHeight - 2);
 }

@@ -22,6 +22,7 @@ import {
 } from '@/hooks/useVisualizerFrames';
 import { libraryTrack } from '@/lib/api';
 import { selectLyrics } from '@/lib/lyrics';
+import { accentAlpha } from '@/lib/visualizerTheme';
 import { useAudioStore } from '@/stores/useAudioStore';
 import { useFullscreenStore } from '@/stores/useFullscreenStore';
 import { useStore } from '@/store';
@@ -68,8 +69,8 @@ function AmbientSpectrum() {
           const step = frame.spectrum.length / Math.max(1, count);
           const barWidth = width / count;
           const gradient = ctx.createLinearGradient(0, height, 0, height * 0.32);
-          gradient.addColorStop(0, 'rgba(36, 186, 240, 0.55)');
-          gradient.addColorStop(1, 'rgba(36, 186, 240, 0)');
+          gradient.addColorStop(0, accentAlpha(0.55));
+          gradient.addColorStop(1, accentAlpha(0));
           ctx.fillStyle = gradient;
           for (let index = 0; index < count; index += 1) {
             const value = frame.spectrum[Math.floor(index * step)] ?? 0;
