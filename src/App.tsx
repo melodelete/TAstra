@@ -8,6 +8,7 @@ import {
   PictureInPicture2, Settings as SettingsIconComponent, SlidersHorizontal
 } from "lucide-react";
 import { useStore } from "./store";
+import "./stores/themeStore";
 import {
   appStats,
   onFlacIntegrityComplete,
@@ -29,6 +30,7 @@ import { LyricsPanel } from "./components/player/LyricsPanel";
 import { FullscreenMode } from "./components/player/FullscreenMode";
 import { openMiniPlayer } from "./lib/miniPlayerWindow";
 import { useAudioEvents } from "./hooks/useAudioEvents";
+import { useCoverArtAccent } from "./hooks/useCoverArtAccent";
 import { useMediaSession } from "./hooks/useMediaSession";
 import { usePlaybackShortcuts } from "./hooks/usePlaybackShortcuts";
 import { useListeningHistory } from "./hooks/useListeningHistory";
@@ -148,6 +150,7 @@ function MainApp() {
   );
 
   useAudioEvents();
+  useCoverArtAccent();
   useMediaSession();
   usePlaybackShortcuts();
   useListeningHistory();

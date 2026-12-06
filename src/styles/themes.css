@@ -1,0 +1,376 @@
+/* Theme layer: the store sets the base variables, this file maps the older
+   hardcoded chrome/card colors onto them. */
+
+:root[data-theme-tone="dark"] { color-scheme: dark; }
+:root[data-theme-tone="light"] { color-scheme: light; }
+
+.app-shell {
+  width: calc(100vw / var(--ui-scale, 1));
+  height: calc(100vh / var(--ui-scale, 1));
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: top left;
+}
+
+.settings-segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
+  background: var(--theme-input);
+}
+
+.settings-segmented button {
+  min-height: 32px;
+  padding: 0 12px;
+  color: var(--text-secondary);
+  border: 0;
+  border-right: 1px solid var(--theme-border);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-segmented button:last-child {
+  border-right: 0;
+}
+
+.settings-segmented button.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.settings-scale-control {
+  gap: 10px;
+}
+
+.settings-scale-control .settings-range {
+  width: 180px;
+  max-width: 100%;
+}
+
+.settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.settings-theme-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+  color: var(--text);
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.settings-theme-card:hover {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--theme-border));
+}
+
+.settings-theme-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.settings-theme-swatch {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.settings-theme-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-theme-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-theme-copy small {
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.settings-accent-control {
+  gap: 8px;
+}
+
+.settings-accent-hex {
+  min-width: 0;
+  width: 110px;
+  font-family: var(--font-mono);
+  text-transform: lowercase;
+}
+
+:root[data-theme-preset] body {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .app-shell,
+:root[data-theme-preset] .app-main,
+:root[data-theme-preset] .route-content,
+:root[data-theme-preset] .home-page,
+:root[data-theme-preset] .library-page,
+:root[data-theme-preset] .playlist-page,
+:root[data-theme-preset] .stats-page,
+:root[data-theme-preset] .settings-page {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .app-titlebar,
+:root[data-theme-preset] .app-sidebar,
+:root[data-theme-preset] .page-header,
+:root[data-theme-preset] .library-heading,
+:root[data-theme-preset] .library-detail-toolbar,
+:root[data-theme-preset] .playlist-header,
+:root[data-theme-preset] .stats-header,
+:root[data-theme-preset] .settings-header,
+:root[data-theme-preset] .settings-sidebar,
+:root[data-theme-preset] .playlist-detail-header,
+:root[data-theme-preset] .library-detail-header,
+:root[data-theme-preset] .feature-page-heading {
+  background-color: var(--bg-secondary) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .analyzer-deck {
+  background: var(--stage-bg) !important;
+  border-color: var(--stage-border) !important;
+}
+
+:root[data-theme-preset] .player-dock {
+  background: linear-gradient(180deg, var(--bg-secondary) 0%, var(--bg) 100%) !important;
+  border-color: var(--theme-border) !important;
+}
+
+:root[data-theme-preset] .home-collection-card,
+:root[data-theme-preset] .home-media-album,
+:root[data-theme-preset] .home-track-row,
+:root[data-theme-preset] .album-card,
+:root[data-theme-preset] .playlist-card,
+:root[data-theme-preset] .stats-summary article,
+:root[data-theme-preset] .stats-activity-card,
+:root[data-theme-preset] .stats-ranking-card,
+:root[data-theme-preset] .stats-ranking-card h2,
+:root[data-theme-preset] .settings-field,
+:root[data-theme-preset] .settings-scan-progress,
+:root[data-theme-preset] .settings-native-status,
+:root[data-theme-preset] .library-folder-list li,
+:root[data-theme-preset] .track-actions-menu,
+:root[data-theme-preset] .context-menu,
+:root[data-theme-preset] .columns-menu,
+:root[data-theme-preset] .modal-content {
+  background-color: var(--theme-panel) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .home-collection-card:hover,
+:root[data-theme-preset] .home-media-album:hover,
+:root[data-theme-preset] .home-track-row:hover:not(:disabled),
+:root[data-theme-preset] .album-card:hover,
+:root[data-theme-preset] .playlist-card:hover,
+:root[data-theme-preset] .track-row:hover,
+:root[data-theme-preset] .settings-theme-card:hover {
+  background-color: var(--surface-hover) !important;
+}
+
+:root[data-theme-preset] .library-search,
+:root[data-theme-preset] .library-sort,
+:root[data-theme-preset] .library-tool-button,
+:root[data-theme-preset] .library-action,
+:root[data-theme-preset] .home-refresh,
+:root[data-theme-preset] .playlist-search-input,
+:root[data-theme-preset] .playlist-sort-select,
+:root[data-theme-preset] .playlist-action-button,
+:root[data-theme-preset] .settings-select,
+:root[data-theme-preset] .settings-button.secondary,
+:root[data-theme-preset] .stats-share-button,
+:root[data-theme-preset] .stats-range-control,
+:root[data-theme-preset] .stats-metric-control,
+:root[data-theme-preset] .category-card,
+:root[data-theme-preset] .category-back {
+  background-color: var(--theme-input) !important;
+  border-color: var(--theme-border) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .app-shell :is(input:not([type="range"]):not([type="color"]):not([type="checkbox"]), select, textarea) {
+  color: var(--text) !important;
+  background-color: var(--theme-input) !important;
+  border-color: var(--theme-border) !important;
+}
+
+:root[data-theme-preset] .app-shell :is(input, textarea)::placeholder {
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme-preset] .app-shell :is(
+  .library-tab,
+  .library-count,
+  .library-sort,
+  .library-search,
+  .home-refresh,
+  .settings-nav-item,
+  .settings-section-description,
+  .settings-mode-note,
+  .playlist-card-count,
+  .playlist-detail-meta,
+  .stats-baseline,
+  .stats-ranking-subtitle,
+  .dock-device,
+  .time-display,
+  .volume-percent,
+  .home-media-context
+) {
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme-preset] .home-refresh.active {
+  color: var(--accent) !important;
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--theme-input)) !important;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
+}
+
+:root[data-theme-preset] .library-tool-button.active,
+:root[data-theme-preset] .library-play-action,
+:root[data-theme-preset] .settings-theme-card.active {
+  color: var(--accent) !important;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent) !important;
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--theme-input)) !important;
+}
+
+:root[data-theme-preset] .settings-nav-item.active,
+:root[data-theme-preset] .library-tab.active,
+:root[data-theme-preset] .sidebar-link.active,
+:root[data-theme-preset] .sidebar-playlist-link.active {
+  color: var(--accent) !important;
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent) !important;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent) !important;
+}
+
+:root[data-theme-preset] .app-shell :is(h1, h2, h3, h4),
+:root[data-theme-preset] .page-title,
+:root[data-theme-preset] .home-section-title,
+:root[data-theme-preset] .home-media-title,
+:root[data-theme-preset] .home-greeting-message,
+:root[data-theme-preset] .home-greeting-stat-value,
+:root[data-theme-preset] .album-card strong,
+:root[data-theme-preset] .artist-row strong,
+:root[data-theme-preset] .playlist-card-name,
+:root[data-theme-preset] .playlist-detail-name,
+:root[data-theme-preset] .track-title-text,
+:root[data-theme-preset] .track-artist-cell,
+:root[data-theme-preset] .track-album-cell,
+:root[data-theme-preset] .track-duration-cell,
+:root[data-theme-preset] .stats-ranking-title,
+:root[data-theme-preset] .stats-summary article strong,
+:root[data-theme-preset] .settings-title,
+:root[data-theme-preset] .settings-section-title,
+:root[data-theme-preset] .settings-field-label,
+:root[data-theme-preset] .library-detail-copy h2,
+:root[data-theme-preset] .dock-track-title {
+  color: var(--text) !important;
+}
+
+:root[data-theme-preset] .home-media-subtitle,
+:root[data-theme-preset] .album-card span,
+:root[data-theme-preset] .library-count,
+:root[data-theme-preset] .library-tab,
+:root[data-theme-preset] .settings-section-description,
+:root[data-theme-preset] .settings-mode-note,
+:root[data-theme-preset] .settings-nav-item,
+:root[data-theme-preset] .stats-header p,
+:root[data-theme-preset] .stats-ranking-subtitle,
+:root[data-theme-preset] .stats-bar-label,
+:root[data-theme-preset] .stats-eyebrow,
+:root[data-theme-preset] .page-description,
+:root[data-theme-preset] .eyebrow,
+:root[data-theme-preset] .library-detail-meta,
+:root[data-theme-preset] .playlist-detail-meta,
+:root[data-theme-preset] .dock-track-artist,
+:root[data-theme-preset] .track-table-heading,
+:root[data-theme-preset] .home-media-context {
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme-preset] .settings-native-status dt,
+:root[data-theme-preset] .track-index,
+:root[data-theme-preset] .playlist-track-col-number,
+:root[data-theme-preset] .stats-ranking-position {
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme-preset] .track-row.selected,
+:root[data-theme-preset] .playlist-track-row.selected {
+  background-color: color-mix(in srgb, var(--accent) 9%, transparent) !important;
+}
+
+:root[data-theme-preset] .track-row.active,
+:root[data-theme-preset] .playlist-track-row.playing {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+}
+
+:root[data-theme-preset] .track-row,
+:root[data-theme-preset] .playlist-track-row {
+  border-color: var(--theme-border) !important;
+}
+
+:root[data-theme-preset] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+:root[data-theme-tone="light"] .titlebar-brand,
+:root[data-theme-tone="light"] .titlebar-version,
+:root[data-theme-tone="light"] .titlebar-stats,
+:root[data-theme-tone="light"] .sidebar-link,
+:root[data-theme-tone="light"] .sidebar-playlist-link,
+:root[data-theme-tone="light"] .sidebar-editor-label,
+:root[data-theme-tone="light"] .track-table-heading,
+:root[data-theme-tone="light"] .playlist-track-col,
+:root[data-theme-tone="light"] .playlist-track-row,
+:root[data-theme-tone="light"] .stats-baseline,
+:root[data-theme-tone="light"] .stats-section-heading > span,
+:root[data-theme-tone="light"] .settings-native-status dd {
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme-tone="light"] .player-dock::before {
+  background: var(--theme-border) !important;
+}
+
+:root[data-theme-tone="light"] .album-art-empty,
+:root[data-theme-tone="light"] .track-art-empty {
+  background: color-mix(in srgb, var(--text) 7%, var(--surface)) !important;
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme-tone="light"] .home-greeting-card {
+  background: #dce8f1 !important;
+}
+
+:root[data-theme-tone="light"] .home-greeting-message {
+  color: #0b1c2a !important;
+  text-shadow: none !important;
+}
+
+:root[data-theme-tone="light"] .home-greeting-subline {
+  color: color-mix(in srgb, var(--accent) 80%, #0b1c2a) !important;
+}

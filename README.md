@@ -51,14 +51,10 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 ```
 
 ## Current Features
-* **Standard Playback**
-* **Playlists**
 * **Time Tracking**
 * **Audio Visualizers/Scopes**
 * **Bit-Perfect Playback (Expiremental)**
 * **Exclusive DSP Playback**
-* **True Exclusive (Tested Only On MacOS)**
-* **Now Playing Bar**
 * **Ratings**
 * **Queue**
 * **Lyrics**
@@ -76,9 +72,8 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Discord RPC**
 * **Media Server Support**
 * **Phone Controller**
-* **Appearence**
 * **Sleep Timer**
-* **Keybings (Globals)**
+* **Keybings (Global)**
 * **Library Graph**
 * **Final Fixes**
 

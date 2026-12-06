@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, ShieldCheck } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, Palette, ShieldCheck } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
@@ -18,8 +18,21 @@ import {
   type NowPlayingSubtitleMode,
   type PlaybackOutputMode,
 } from "../types/audio";
+import {
+  DEFAULT_UI_SCALE_PERCENT,
+  MAX_UI_SCALE_PERCENT,
+  MIN_UI_SCALE_PERCENT,
+  THEME_PRESETS,
+  UI_SCALE_STEP_PERCENT,
+  normalizeHexColor,
+  useThemeStore,
+  type AccentSource,
+  type CoverArtAccentMethod,
+  type ThemePresetId,
+} from "../stores/themeStore";
 
 const SETTINGS_SECTIONS = [
+  { id: "appearance", label: "Appearance", icon: Palette, keywords: ["theme", "accent", "color", "dark", "light", "appearance"] },
   { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness", "upmix", "surround"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
@@ -35,6 +48,193 @@ interface SettingsSectionProps {
   folderBusy: boolean;
   folderMessage: { text: string; error: boolean } | null;
   chooseFolders: () => Promise<void>;
+}
+
+function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const presetId = useThemeStore((state) => state.presetId);
+  const customAccent = useThemeStore((state) => state.customAccent);
+  const accentSource = useThemeStore((state) => state.accentSource);
+  const coverArtAccentMethod = useThemeStore((state) => state.coverArtAccentMethod);
+  const uiScalePercent = useThemeStore((state) => state.uiScalePercent);
+  const setPreset = useThemeStore((state) => state.setPreset);
+  const setCustomAccent = useThemeStore((state) => state.setCustomAccent);
+  const usePresetAccent = useThemeStore((state) => state.usePresetAccent);
+  const setAccentSource = useThemeStore((state) => state.setAccentSource);
+  const setCoverArtAccentMethod = useThemeStore((state) => state.setCoverArtAccentMethod);
+  const setUiScalePercent = useThemeStore((state) => state.setUiScalePercent);
+  const resetUiScale = useThemeStore((state) => state.resetUiScale);
+  const resetTheme = useThemeStore((state) => state.resetTheme);
+  const selectedPreset = THEME_PRESETS.find((preset) => preset.id === presetId) ?? THEME_PRESETS[0];
+  const fallbackAccent = customAccent ?? selectedPreset.accent;
+  const [accentDraft, setAccentDraft] = useState(fallbackAccent);
+
+  useEffect(() => {
+    setAccentDraft(fallbackAccent);
+  }, [fallbackAccent]);
+
+  if (activeSection !== "appearance") return null;
+
+  const commitAccent = (value: string) => {
+    const normalized = normalizeHexColor(value);
+    if (!normalized) {
+      setAccentDraft(fallbackAccent);
+      return;
+    }
+    setAccentDraft(normalized);
+    setCustomAccent(normalized);
+  };
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Appearance</h2>
+        <p className="settings-section-description">
+          Choose a theme, accent color, and the overall look of the player.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        <div className="settings-theme-grid">
+          {THEME_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={`settings-theme-card${presetId === preset.id ? " active" : ""}`}
+              onClick={() => setPreset(preset.id as ThemePresetId)}
+              aria-pressed={presetId === preset.id}
+            >
+              <span
+                className="settings-theme-swatch"
+                style={{
+                  background: `linear-gradient(135deg, ${preset.bgSecondary} 0%, ${preset.surface} 55%, ${preset.accent} 100%)`,
+                }}
+                aria-hidden="true"
+              />
+              <span className="settings-theme-copy">
+                <strong>{preset.label}</strong>
+                <small>{preset.description}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Accent source</div>
+            <p className="settings-mode-note">
+              Use a fixed color or derive it from the current album cover.
+            </p>
+          </span>
+          <div className="settings-field-control settings-segmented">
+            {(["theme", "cover-art"] as AccentSource[]).map((source) => (
+              <button
+                key={source}
+                type="button"
+                className={accentSource === source ? "active" : ""}
+                onClick={() => setAccentSource(source)}
+                aria-pressed={accentSource === source}
+              >
+                {source === "theme" ? "Theme" : "Cover art"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {accentSource === "cover-art" && (
+          <label className="settings-field">
+            <span>
+              <div className="settings-field-label">Cover art method</div>
+              <p className="settings-mode-note">
+                Dominant is stable; vibrant favors stronger colors; average is calmest.
+              </p>
+            </span>
+            <select
+              className="settings-select"
+              value={coverArtAccentMethod}
+              onChange={(event) => setCoverArtAccentMethod(event.target.value as CoverArtAccentMethod)}
+              aria-label="Cover art accent method"
+            >
+              <option value="dominant">Dominant</option>
+              <option value="vibrant">Vibrant</option>
+              <option value="average">Average</option>
+            </select>
+          </label>
+        )}
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">
+              {accentSource === "cover-art" ? "Fallback accent color" : "Accent color"}
+            </div>
+            <p className="settings-mode-note">
+              {accentSource === "cover-art"
+                ? "Used when the current cover has no usable color."
+                : "Used by active controls, selections, progress, and visualizers."}
+            </p>
+          </span>
+          <div className="settings-field-control settings-accent-control">
+            <input
+              className="settings-color-input"
+              type="color"
+              value={fallbackAccent}
+              onChange={(event) => commitAccent(event.target.value)}
+              aria-label="Accent color"
+            />
+            <input
+              className="settings-select settings-accent-hex"
+              type="text"
+              value={accentDraft}
+              onChange={(event) => setAccentDraft(event.target.value)}
+              onBlur={() => commitAccent(accentDraft)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commitAccent(accentDraft);
+              }}
+              spellCheck={false}
+              aria-label="Accent hex color"
+            />
+            {customAccent && (
+              <button type="button" className="settings-button secondary" onClick={usePresetAccent}>
+                Use preset
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Interface scale</div>
+            <p className="settings-mode-note">{uiScalePercent}% — scale the whole interface up or down.</p>
+          </span>
+          <div className="settings-field-control settings-scale-control">
+            <input
+              className="settings-range"
+              type="range"
+              min={MIN_UI_SCALE_PERCENT}
+              max={MAX_UI_SCALE_PERCENT}
+              step={UI_SCALE_STEP_PERCENT}
+              value={uiScalePercent}
+              onChange={(event) => setUiScalePercent(Number(event.target.value))}
+              aria-label="Interface scale"
+            />
+            <button
+              type="button"
+              className="settings-button secondary"
+              onClick={resetUiScale}
+              disabled={uiScalePercent === DEFAULT_UI_SCALE_PERCENT}
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Theme</div>
+            <p className="settings-mode-note">
+              {customAccent ? "The preset accent has been replaced by a custom color." : "Using the preset accent."}
+            </p>
+          </span>
+          <button type="button" className="settings-button secondary" onClick={resetTheme}>
+            Reset theme
+          </button>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionId }) {
@@ -635,6 +835,7 @@ export function Settings() {
 
         <div className="settings-main">
           <div className="settings-content">
+            <AppearanceSection activeSection={activeSection} />
             <AudioOutputSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
