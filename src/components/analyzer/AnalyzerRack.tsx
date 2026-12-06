@@ -323,6 +323,7 @@ export function AnalyzerRack() {
   };
 
   return (
+    <>
     <header
       className={`analyzer-deck${editing ? " is-editing" : ""}`}
       style={{ "--analyzer-height": `${rackHeight}px` } as CSSProperties}
@@ -457,183 +458,6 @@ export function AnalyzerRack() {
         </div>
       </div>
 
-      {editing && (
-        <div className="analyzer-edit-overlay-backdrop">
-          <div
-            className={`analyzer-edit-stash-dropfield${dragging && !dragging.fromHidden ? " is-active" : ""}`}
-            onDragOver={(event) => {
-              if (!dragging || dragging.fromHidden) return;
-              event.preventDefault();
-            }}
-            onDrop={(event) => {
-              if (!dragging || dragging.fromHidden) return;
-              event.preventDefault();
-              state.stashScope(dragging.scope);
-              resetDrag();
-            }}
-          >
-            <div className="analyzer-edit-stash-dropfield-label">Drop here to stash the scope</div>
-          </div>
-
-          <div className="analyzer-edit-corner analyzer-edit-corner-top-left">
-            <div className="analyzer-edit-profile-toolbar">
-              <div className="analyzer-edit-corner-label">Profile</div>
-              <select
-                className="analyzer-edit-select"
-                value={activeProfileId}
-                onChange={(event) => {
-                  state.loadProfile(event.target.value);
-                  setSaveAsOpen(false);
-                }}
-                aria-label="Analyzer profile"
-              >
-                <optgroup label="Built-in">
-                  {profiles.filter((profile) => profile.builtIn).map(renderProfileOption)}
-                </optgroup>
-                {profiles.some((profile) => !profile.builtIn) && (
-                  <optgroup label="My Profiles">
-                    {profiles.filter((profile) => !profile.builtIn).map(renderProfileOption)}
-                  </optgroup>
-                )}
-              </select>
-              <div className="analyzer-edit-profile-status">
-                <span className="analyzer-edit-badge">{activeProfile?.builtIn ? "Built-in" : "Saved"}</span>
-                {dirty && <span className="analyzer-edit-badge analyzer-edit-badge-accent">Edited</span>}
-              </div>
-              <div className="analyzer-edit-profile-actions">
-                <button type="button" className="analyzer-edit-button" onClick={saveProfileChanges} disabled={!dirty}>
-                  Save
-                </button>
-                {saveAsOpen ? (
-                  <span className="analyzer-edit-saveas">
-                    <input
-                      className="analyzer-edit-input"
-                      value={profileName}
-                      onChange={(event) => setProfileName(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          state.saveProfileAs(profileName);
-                          setSaveAsOpen(false);
-                        } else if (event.key === "Escape") setSaveAsOpen(false);
-                      }}
-                      autoFocus
-                      aria-label="Profile name"
-                    />
-                    <button
-                      type="button"
-                      className="analyzer-edit-button analyzer-edit-button-primary"
-                      onClick={() => {
-                        state.saveProfileAs(profileName);
-                        setSaveAsOpen(false);
-                      }}
-                    >
-                      Create
-                    </button>
-                    <button type="button" className="analyzer-edit-button" onClick={() => setSaveAsOpen(false)}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="analyzer-edit-button"
-                    onClick={() => {
-                      setProfileName(`${activeProfile?.name ?? "My"} Copy`);
-                      setSaveAsOpen(true);
-                    }}
-                  >
-                    Save As
-                  </button>
-                )}
-                <button type="button" className="analyzer-edit-button" onClick={state.revertProfile} disabled={!dirty}>
-                  Revert
-                </button>
-                <button
-                  type="button"
-                  className="analyzer-edit-button"
-                  onClick={() => state.deleteProfile(activeProfileId)}
-                  disabled={activeProfile?.builtIn}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="analyzer-edit-corner analyzer-edit-corner-top-right">
-            <button
-              type="button"
-              className="analyzer-edit-button"
-              onClick={() => {
-                state.setEditing(false);
-                navigate("/settings");
-              }}
-            >
-              Settings
-            </button>
-            <button type="button" className="analyzer-edit-button analyzer-edit-button-primary" onClick={() => state.setEditing(false)}>
-              Done
-            </button>
-          </div>
-
-          {activeScope && (
-            <div className="analyzer-edit-active-track">
-              <div className="analyzer-edit-active-slot">
-                <div
-                  className="analyzer-edit-active-strip"
-                  onMouseEnter={() => state.setHoveredScope(activeScope)}
-                >
-                  <div className="analyzer-edit-active-headline">
-                    <div className="analyzer-edit-active-title">{SCOPE_LABELS[activeScope]}</div>
-                    <div className="analyzer-edit-active-meta">{captionFor(activeScope, settingsByScope)}</div>
-                    {pinnedScope === activeScope && <div className="analyzer-edit-active-pin-note">Pinned</div>}
-                  </div>
-                  <ActiveControls scope={activeScope} settings={settingsByScope} update={state.updateScopeSettings} />
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="analyzer-edit-corner analyzer-edit-corner-bottom-left">
-            <div className="analyzer-edit-help">
-              <div className="analyzer-edit-corner-label">Edit Mode</div>
-              <div className="analyzer-edit-help-copy">
-                Hover a scope to edit it.<br />
-                Click a scope to pin its controls.<br />
-                Drag scopes to reorder or stash them.
-              </div>
-            </div>
-          </div>
-
-          {hidden.length === 0 ? (
-            <div className="analyzer-edit-empty-hint">Nothing is stashed right now.</div>
-          ) : (
-            <div className="analyzer-edit-stash-grid">
-              {hidden.map((scope) => (
-                <div
-                  key={scope}
-                  className={`analyzer-edit-stash-scope${dragging?.scope === scope ? " is-dragging" : ""}`}
-                  draggable
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = "move";
-                    setDragging({ scope, fromHidden: true });
-                  }}
-                  onDragEnd={resetDrag}
-                  onDoubleClick={() => state.restoreScope(scope)}
-                  title="Drag into the rack to restore"
-                >
-                  <div className="analyzer-edit-stash-header">
-                    <span>{SCOPE_LABELS[scope]}</span>
-                    <span>Stashed</span>
-                  </div>
-                  <div className="analyzer-edit-stash-preview"><ScopeGhost scope={scope} /></div>
-                  <div className="analyzer-edit-stash-meta">{captionFor(scope, settingsByScope)}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {editing && (
         <button
@@ -648,6 +472,187 @@ export function AnalyzerRack() {
         </button>
       )}
     </header>
+    {editing && (
+      <div
+        className="analyzer-edit-overlay-backdrop"
+        style={{ "--analyzer-height": `${rackHeight}px` } as CSSProperties}
+      >
+        <div
+          className={`analyzer-edit-stash-dropfield${dragging && !dragging.fromHidden ? " is-active" : ""}`}
+          onDragOver={(event) => {
+            if (!dragging || dragging.fromHidden) return;
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!dragging || dragging.fromHidden) return;
+            event.preventDefault();
+            state.stashScope(dragging.scope);
+            resetDrag();
+          }}
+        >
+          <div className="analyzer-edit-stash-dropfield-label">Drop here to stash the scope</div>
+        </div>
+
+        <div className="analyzer-edit-corner analyzer-edit-corner-top-left">
+          <div className="analyzer-edit-profile-toolbar">
+            <div className="analyzer-edit-corner-label">Profile</div>
+            <select
+              className="analyzer-edit-select"
+              value={activeProfileId}
+              onChange={(event) => {
+                state.loadProfile(event.target.value);
+                setSaveAsOpen(false);
+              }}
+              aria-label="Analyzer profile"
+            >
+              <optgroup label="Built-in">
+                {profiles.filter((profile) => profile.builtIn).map(renderProfileOption)}
+              </optgroup>
+              {profiles.some((profile) => !profile.builtIn) && (
+                <optgroup label="My Profiles">
+                  {profiles.filter((profile) => !profile.builtIn).map(renderProfileOption)}
+                </optgroup>
+              )}
+            </select>
+            <div className="analyzer-edit-profile-status">
+              <span className="analyzer-edit-badge">{activeProfile?.builtIn ? "Built-in" : "Saved"}</span>
+              {dirty && <span className="analyzer-edit-badge analyzer-edit-badge-accent">Edited</span>}
+            </div>
+            <div className="analyzer-edit-profile-actions">
+              <button type="button" className="analyzer-edit-button" onClick={saveProfileChanges} disabled={!dirty}>
+                Save
+              </button>
+              {saveAsOpen ? (
+                <span className="analyzer-edit-saveas">
+                  <input
+                    className="analyzer-edit-input"
+                    value={profileName}
+                    onChange={(event) => setProfileName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        state.saveProfileAs(profileName);
+                        setSaveAsOpen(false);
+                      } else if (event.key === "Escape") setSaveAsOpen(false);
+                    }}
+                    autoFocus
+                    aria-label="Profile name"
+                  />
+                  <button
+                    type="button"
+                    className="analyzer-edit-button analyzer-edit-button-primary"
+                    onClick={() => {
+                      state.saveProfileAs(profileName);
+                      setSaveAsOpen(false);
+                    }}
+                  >
+                    Create
+                  </button>
+                  <button type="button" className="analyzer-edit-button" onClick={() => setSaveAsOpen(false)}>
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="analyzer-edit-button"
+                  onClick={() => {
+                    setProfileName(`${activeProfile?.name ?? "My"} Copy`);
+                    setSaveAsOpen(true);
+                  }}
+                >
+                  Save As
+                </button>
+              )}
+              <button type="button" className="analyzer-edit-button" onClick={state.revertProfile} disabled={!dirty}>
+                Revert
+              </button>
+              <button
+                type="button"
+                className="analyzer-edit-button"
+                onClick={() => state.deleteProfile(activeProfileId)}
+                disabled={activeProfile?.builtIn}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="analyzer-edit-corner analyzer-edit-corner-top-right">
+          <button
+            type="button"
+            className="analyzer-edit-button"
+            onClick={() => {
+              state.setEditing(false);
+              navigate("/settings");
+            }}
+          >
+            Settings
+          </button>
+          <button type="button" className="analyzer-edit-button analyzer-edit-button-primary" onClick={() => state.setEditing(false)}>
+            Done
+          </button>
+        </div>
+
+        {activeScope && (
+          <div className="analyzer-edit-active-track">
+            <div className="analyzer-edit-active-slot">
+              <div
+                className="analyzer-edit-active-strip"
+                onMouseEnter={() => state.setHoveredScope(activeScope)}
+              >
+                <div className="analyzer-edit-active-headline">
+                  <div className="analyzer-edit-active-title">{SCOPE_LABELS[activeScope]}</div>
+                  <div className="analyzer-edit-active-meta">{captionFor(activeScope, settingsByScope)}</div>
+                  {pinnedScope === activeScope && <div className="analyzer-edit-active-pin-note">Pinned</div>}
+                </div>
+                <ActiveControls scope={activeScope} settings={settingsByScope} update={state.updateScopeSettings} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="analyzer-edit-corner analyzer-edit-corner-bottom-left">
+          <div className="analyzer-edit-help">
+            <div className="analyzer-edit-corner-label">Edit Mode</div>
+            <div className="analyzer-edit-help-copy">
+              Hover a scope to edit it.<br />
+              Click a scope to pin its controls.<br />
+              Drag scopes to reorder or stash them.
+            </div>
+          </div>
+        </div>
+
+        {hidden.length === 0 ? (
+          <div className="analyzer-edit-empty-hint">Nothing is stashed right now.</div>
+        ) : (
+          <div className="analyzer-edit-stash-grid">
+            {hidden.map((scope) => (
+              <div
+                key={scope}
+                className={`analyzer-edit-stash-scope${dragging?.scope === scope ? " is-dragging" : ""}`}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = "move";
+                  setDragging({ scope, fromHidden: true });
+                }}
+                onDragEnd={resetDrag}
+                onDoubleClick={() => state.restoreScope(scope)}
+                title="Drag into the rack to restore"
+              >
+                <div className="analyzer-edit-stash-header">
+                  <span>{SCOPE_LABELS[scope]}</span>
+                  <span>Stashed</span>
+                </div>
+                <div className="analyzer-edit-stash-preview"><ScopeGhost scope={scope} /></div>
+                <div className="analyzer-edit-stash-meta">{captionFor(scope, settingsByScope)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
+    </>
   );
 }
 
