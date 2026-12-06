@@ -58,8 +58,8 @@ dirs = "5"
 playwire = "2.1.0"
 url = "2"
 
-# Optional network features (off by default)
-reqwest = { version = "0.12", features = ["json"], optional = true }
+# Used by Discord cover-art lookup and optional network features.
+reqwest = { version = "0.12", features = ["json", "blocking"] }
 mdns = { version = "3", optional = true }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
@@ -90,7 +90,7 @@ alsa = "0.9"
 
 [features]
 default = []
-scrobbling = ["dep:reqwest"]
+scrobbling = []
 lan-playback = ["dep:mdns"]
 
 [profile.release]

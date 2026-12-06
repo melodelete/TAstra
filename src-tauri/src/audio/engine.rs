@@ -78,8 +78,11 @@ impl AudioEngine {
         track: CrossfadeTrack,
         duration_sec: f64,
     ) -> Result<(), String> {
-        self.send_command(DecoderCommand::PrepareCrossfade { track, duration_sec })
-            .map_err(|e| e.to_string())
+        self.send_command(DecoderCommand::PrepareCrossfade {
+            track,
+            duration_sec,
+        })
+        .map_err(|e| e.to_string())
     }
 
     pub async fn clear_crossfade(&self) -> Result<(), String> {
@@ -132,30 +135,34 @@ impl AudioEngine {
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
         self.send_command(DecoderCommand::SetOutputMode(mode, reply_tx))
             .map_err(|e| e.to_string())?;
-        reply_rx
-            .await
-            .map_err(|_| "Audio decoder stopped before the playback path could change".to_string())?
+        reply_rx.await.map_err(|_| {
+            "Audio decoder stopped before the playback path could change".to_string()
+        })?
     }
 
     pub async fn set_native_dsp_settings(&self, settings: NativeDspSettings) -> Result<(), String> {
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
         self.send_command(DecoderCommand::SetNativeDspSettings(settings, reply_tx))
             .map_err(|e| e.to_string())?;
-        reply_rx
-            .await
-            .map_err(|_| "Audio decoder stopped before native DSP could be configured".to_string())?
+        reply_rx.await.map_err(|_| {
+            "Audio decoder stopped before native DSP could be configured".to_string()
+        })?
     }
 
     pub fn set_visualizer_enabled(&self, enabled: bool) -> Result<(), String> {
         let decoder = self.decoder_thread.lock().unwrap();
-        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        let decoder = decoder
+            .as_ref()
+            .ok_or_else(|| "Audio engine not initialized".to_string())?;
         decoder.visualizer().set_enabled(enabled);
         Ok(())
     }
 
     pub fn set_visualizer_settings(&self, settings: VisualizerSettings) -> Result<(), String> {
         let decoder = self.decoder_thread.lock().unwrap();
-        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        let decoder = decoder
+            .as_ref()
+            .ok_or_else(|| "Audio engine not initialized".to_string())?;
         let visualizer = decoder.visualizer();
         visualizer.set_enabled(settings.enabled);
         visualizer.set_fft_size(settings.fft_size);
@@ -165,7 +172,9 @@ impl AudioEngine {
 
     pub fn get_visualizer_settings(&self) -> Result<VisualizerSettings, String> {
         let decoder = self.decoder_thread.lock().unwrap();
-        let decoder = decoder.as_ref().ok_or_else(|| "Audio engine not initialized".to_string())?;
+        let decoder = decoder
+            .as_ref()
+            .ok_or_else(|| "Audio engine not initialized".to_string())?;
         Ok(decoder.visualizer().get_settings())
     }
 
@@ -239,43 +248,31 @@ pub async fn audio_clear_crossfade(engine: State<'_, AudioEngine>) -> Result<(),
 
 /// Tauri command: Toggle play/pause
 #[tauri::command]
-pub async fn audio_toggle_playback(
-    engine: State<'_, AudioEngine>,
-) -> Result<(), String> {
+pub async fn audio_toggle_playback(engine: State<'_, AudioEngine>) -> Result<(), String> {
     engine.toggle_playback().await
 }
 
 /// Tauri command: Pause playback
 #[tauri::command]
-pub async fn audio_pause(
-    engine: State<'_, AudioEngine>,
-) -> Result<(), String> {
+pub async fn audio_pause(engine: State<'_, AudioEngine>) -> Result<(), String> {
     engine.pause().await
 }
 
 /// Tauri command: Resume playback
 #[tauri::command]
-pub async fn audio_resume(
-    engine: State<'_, AudioEngine>,
-) -> Result<(), String> {
+pub async fn audio_resume(engine: State<'_, AudioEngine>) -> Result<(), String> {
     engine.resume().await
 }
 
 /// Tauri command: Seek to position
 #[tauri::command]
-pub async fn audio_seek(
-    engine: State<'_, AudioEngine>,
-    position: f64,
-) -> Result<(), String> {
+pub async fn audio_seek(engine: State<'_, AudioEngine>, position: f64) -> Result<(), String> {
     engine.seek(position).await
 }
 
 /// Tauri command: Set volume
 #[tauri::command]
-pub async fn audio_set_volume(
-    engine: State<'_, AudioEngine>,
-    volume: f32,
-) -> Result<(), String> {
+pub async fn audio_set_volume(engine: State<'_, AudioEngine>, volume: f32) -> Result<(), String> {
     engine.set_volume(volume).await
 }
 
@@ -316,9 +313,7 @@ pub async fn audio_set_native_dsp_settings(
 
 /// Tauri command: Get current playback state
 #[tauri::command]
-pub async fn audio_get_state(
-    engine: State<'_, AudioEngine>,
-) -> Result<PlaybackState, String> {
+pub async fn audio_get_state(engine: State<'_, AudioEngine>) -> Result<PlaybackState, String> {
     Ok(engine.get_state())
 }
 

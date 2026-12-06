@@ -2,20 +2,20 @@
 //! bit-perfect playback because it is a shared software route.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use alsa::pcm::{Access, Format, Frames, HwParams, IO, PCM};
 use alsa::ValueOr;
-use anyhow::{anyhow, bail, Context, Result};
+use alsa::pcm::{Access, Format, Frames, HwParams, IO, PCM};
+use anyhow::{Context, Result, anyhow, bail};
 
-use crate::audio::state::PlaybackOutputMode;
 use super::{
-    report_native_error, update_status, write_native_samples, NativeBackend, NativeOutputStatus,
-    NativeThreadOutput, OutputConfig, OutputHandle, OutputParams, OutputSink, PcmRenderer,
-    SourceFormat, WireFormat,
+    NativeBackend, NativeOutputStatus, NativeThreadOutput, OutputConfig, OutputHandle,
+    OutputParams, OutputSink, PcmRenderer, SourceFormat, WireFormat, report_native_error,
+    update_status, write_native_samples,
 };
+use crate::audio::state::PlaybackOutputMode;
 
 #[derive(Clone, Copy)]
 struct Candidate {
@@ -42,7 +42,14 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
     let thread_stop = stop.clone();
 
     let thread = thread::spawn(move || {
-        if let Err(error) = render_loop(params, device_id, requested_format, strict, thread_stop, &ready_tx) {
+        if let Err(error) = render_loop(
+            params,
+            device_id,
+            requested_format,
+            strict,
+            thread_stop,
+            &ready_tx,
+        ) {
             let _ = ready_tx.send(Err(error));
         }
     });
@@ -124,9 +131,7 @@ fn render_loop(
 
     pcm.prepare()
         .context("Could not prepare the ALSA hardware stream")?;
-    let actual_channels = pcm
-        .hw_params_current()
-        .and_then(|hw| hw.get_channels())? as u16;
+    let actual_channels = pcm.hw_params_current().and_then(|hw| hw.get_channels())? as u16;
     if strict
         && params
             .desired
@@ -143,9 +148,7 @@ fn render_loop(
     let wire_format = selected.wire;
     let label = format!(
         "{} Hz / {} ch / {}",
-        selected.sample_rate,
-        actual_channels,
-        wire_format
+        selected.sample_rate, actual_channels, wire_format
     );
     let bit_perfect_active = params.mode == PlaybackOutputMode::BitPerfect;
     let status = Arc::new(Mutex::new(NativeOutputStatus {
@@ -227,14 +230,20 @@ fn render_loop(
         let written = match write {
             Ok(written) => written,
             Err(error) => {
-                report_native_error(&status, &shared_state, &format!("ALSA write error: {error}"));
+                report_native_error(
+                    &status,
+                    &shared_state,
+                    &format!("ALSA write error: {error}"),
+                );
                 break;
             }
         };
 
         if first_write {
             first_write = false;
-            update_status(&status, |status| status.bit_perfect_active = bit_perfect_active);
+            update_status(&status, |status| {
+                status.bit_perfect_active = bit_perfect_active
+            });
         }
         if written < period {
             thread::sleep(Duration::from_millis(1));
@@ -347,10 +356,13 @@ fn resolve_device(id: Option<&str>) -> Result<String> {
 
     // CPAL names often look like "default:CARD=USB". Map the card name to a
     // direct hardware device; shared and conversion plugin routes are rejected.
-    if let Some(card) = id.split("CARD=").nth(1).and_then(|rest| rest.split(',').next()) {
+    if let Some(card) = id
+        .split("CARD=")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+    {
         return Ok(format!("hw:CARD={card},DEV=0"));
     }
 
     bail!("Exclusive playback requires an ALSA hw: device; current selection is {id}")
 }
-

@@ -67,9 +67,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Multichannel**  
 * **Normalization**
 * **Stereo Upmix**
+* **Discord RPC**
 
 ## To-Do    
-* **Discord RPC**
 * **Media Server Support**
 * **Phone Controller**
 * **Sleep Timer**

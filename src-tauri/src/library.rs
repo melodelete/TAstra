@@ -232,7 +232,11 @@ fn now_ms() -> i64 {
 
 fn meta_i64(conn: &Connection, key: &str, fallback: i64) -> anyhow::Result<i64> {
     let value: Option<String> = conn
-        .query_row("SELECT value FROM listening_history_meta WHERE key = ?1", params![key], |row| row.get(0))
+        .query_row(
+            "SELECT value FROM listening_history_meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
         .optional()?;
     Ok(value.and_then(|raw| raw.parse().ok()).unwrap_or(fallback))
 }
@@ -247,11 +251,16 @@ fn set_meta_i64(conn: &Connection, key: &str, value: i64) -> anyhow::Result<()> 
 }
 
 fn utc_from_ms(ms: i64) -> chrono::DateTime<Utc> {
-    Utc.timestamp_millis_opt(ms).single().unwrap_or_else(Utc::now)
+    Utc.timestamp_millis_opt(ms)
+        .single()
+        .unwrap_or_else(Utc::now)
 }
 
 fn local_from_ms(ms: i64) -> chrono::DateTime<Local> {
-    Local.timestamp_millis_opt(ms).single().unwrap_or_else(Local::now)
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .unwrap_or_else(Local::now)
 }
 
 fn iso_timestamp(ms: i64) -> String {
@@ -401,10 +410,7 @@ impl LibraryDb {
     /// upgrade caches written by older builds without forcing a full rescan.
     pub fn refresh_art_cache(&self, track_path: &str) -> anyhow::Result<Option<String>> {
         let meta = read_tags(Path::new(track_path))?;
-        let Some((mime, data)) = meta
-            .art
-            .or_else(|| read_local_art(Path::new(track_path)))
-        else {
+        let Some((mime, data)) = meta.art.or_else(|| read_local_art(Path::new(track_path))) else {
             return Ok(None);
         };
         let Some(art_path) = write_art_cache(track_path, &mime, &data)? else {
@@ -760,7 +766,10 @@ impl LibraryDb {
             params![id],
         )?;
         conn.execute("DELETE FROM playlists WHERE id = ?1", params![id])?;
-        conn.execute("DELETE FROM playlist_stats WHERE playlist_id = ?1", params![id])?;
+        conn.execute(
+            "DELETE FROM playlist_stats WHERE playlist_id = ?1",
+            params![id],
+        )?;
         Ok(())
     }
 
@@ -999,8 +1008,14 @@ impl LibraryDb {
                 && checkpoint.session_listened_seconds >= 0.0,
             "listened seconds must be a finite, non-negative number"
         );
-        anyhow::ensure!(!checkpoint.session_key.trim().is_empty(), "session key is required");
-        anyhow::ensure!(!checkpoint.track_path.trim().is_empty(), "track path is required");
+        anyhow::ensure!(
+            !checkpoint.session_key.trim().is_empty(),
+            "session key is required"
+        );
+        anyhow::ensure!(
+            !checkpoint.track_path.trim().is_empty(),
+            "track path is required"
+        );
 
         let mut conn = self.conn.lock().unwrap();
         let transaction = conn.transaction()?;
@@ -1108,7 +1123,11 @@ impl LibraryDb {
                  WHERE session_key = ?1",
                 params![
                     checkpoint.session_key,
-                    if checkpoint.completed_naturally { 1_i64 } else { 0_i64 },
+                    if checkpoint.completed_naturally {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
                 ],
             )?;
             if let Some(track_id) = track_id {
@@ -1149,7 +1168,11 @@ impl LibraryDb {
                 params![
                     checkpoint.session_key,
                     observed_at,
-                    if checkpoint.completed_naturally { 1_i64 } else { 0_i64 },
+                    if checkpoint.completed_naturally {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
                 ],
             )?;
         }
@@ -1352,8 +1375,12 @@ impl LibraryDb {
             art_path,
         ) in rows
         {
-            let artist = current_artist.or(snapshot_artist).unwrap_or_else(|| "Unknown".to_string());
-            let album = current_album.or(snapshot_album).unwrap_or_else(|| "Unknown".to_string());
+            let artist = current_artist
+                .or(snapshot_artist)
+                .unwrap_or_else(|| "Unknown".to_string());
+            let album = current_album
+                .or(snapshot_album)
+                .unwrap_or_else(|| "Unknown".to_string());
             let title = snapshot_title.unwrap_or_else(|| {
                 Path::new(&path)
                     .file_stem()
@@ -1417,13 +1444,7 @@ impl LibraryDb {
             let album_key = format!("{}\u{0}{}", artist, album);
             let album_entry = album_aggregates
                 .entry(album_key.clone())
-                .or_insert_with(|| {
-                    (
-                        album_key.clone(),
-                        album.clone(),
-                        NameAggregate::default(),
-                    )
-                });
+                .or_insert_with(|| (album_key.clone(), album.clone(), NameAggregate::default()));
             album_entry.2.plays += qualified;
             album_entry.2.seconds += seconds;
             album_entry.2.available |= available;
@@ -1583,7 +1604,7 @@ impl LibraryDb {
 
         thread::spawn(move || {
             let mut done = 0i64;
-            
+
             // First pass: check which files need scanning
             let mut new_or_changed: Vec<PathBuf> = Vec::new();
             for path in &files {
@@ -1593,7 +1614,7 @@ impl LibraryDb {
             }
 
             let actual_total = new_or_changed.len() as i64;
-            
+
             // Emit initial progress
             let _ = emit(
                 &handle_for_thread,
@@ -2035,7 +2056,10 @@ fn resized_art_bytes(data: &[u8]) -> Option<(Vec<u8>, &'static str)> {
     let mut encoded = Vec::new();
     if resized.color().has_alpha() {
         resized
-            .write_to(&mut std::io::Cursor::new(&mut encoded), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut encoded),
+                image::ImageFormat::Png,
+            )
             .ok()?;
         Some((encoded, "png"))
     } else {
@@ -2089,7 +2113,10 @@ mod tests {
         });
         let mut source = Vec::new();
         image::DynamicImage::ImageRgba8(image)
-            .write_to(&mut std::io::Cursor::new(&mut source), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut source),
+                image::ImageFormat::Png,
+            )
             .unwrap();
 
         let (thumbnail, extension) = resized_art_bytes(&source).expect("thumbnail");
@@ -2106,7 +2133,10 @@ mod tests {
         });
         let mut source = Vec::new();
         image::DynamicImage::ImageRgb8(image)
-            .write_to(&mut std::io::Cursor::new(&mut source), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut source),
+                image::ImageFormat::Png,
+            )
             .unwrap();
 
         let (thumbnail, extension) = resized_art_bytes(&source).expect("thumbnail");
@@ -2204,10 +2234,11 @@ mod tests {
 
         let playlist_id = db.create_playlist("Road Trip")?;
         db.add_track_to_playlist(playlist_id, 1)?;
-        assert!(db
-            .playlists()?
-            .iter()
-            .any(|playlist| playlist.id == playlist_id && playlist.track_count == 1));
+        assert!(
+            db.playlists()?
+                .iter()
+                .any(|playlist| playlist.id == playlist_id && playlist.track_count == 1)
+        );
         assert_eq!(
             db.playlist_tracks(playlist_id)?[0].title.as_deref(),
             Some("Track")
@@ -2216,7 +2247,9 @@ mod tests {
         db.add_track_to_playlist(FAVORITES_PLAYLIST_ID, 1)?;
         assert_eq!(db.playlists()?[0].track_count, 1);
         assert_eq!(
-            db.playlist_tracks(FAVORITES_PLAYLIST_ID)?[0].title.as_deref(),
+            db.playlist_tracks(FAVORITES_PLAYLIST_ID)?[0]
+                .title
+                .as_deref(),
             Some("Track")
         );
 
@@ -2228,7 +2261,10 @@ mod tests {
         let playlists = db.playlists()?;
         assert_eq!(playlists[1].id, playlist_id);
         assert_eq!(playlists[1].track_count, 1);
-        assert_eq!(playlists[1].track_path.as_deref(), Some("/music/track.flac"));
+        assert_eq!(
+            playlists[1].track_path.as_deref(),
+            Some("/music/track.flac")
+        );
         assert_eq!(playlists[1].last_played, None);
 
         db.record_playlist_play(playlist_id)?;
@@ -2339,10 +2375,8 @@ mod tests {
         ))?;
         assert!(short.qualified_now);
 
-        let dashboard = db.listening_stats_dashboard(
-            Some("all".to_string()),
-            Some("plays".to_string()),
-        )?;
+        let dashboard =
+            db.listening_stats_dashboard(Some("all".to_string()), Some("plays".to_string()))?;
         assert_eq!(dashboard.summary.qualified_plays, 2);
         assert_eq!(dashboard.summary.tracks_played, 2);
         assert_eq!(dashboard.summary.active_days, 1);
@@ -2361,8 +2395,8 @@ mod tests {
         let compact_after_clear = db.listening_stats()?;
         assert_eq!(compact_after_clear.total_plays, 2);
         assert!((compact_after_clear.listened_seconds - 22.1).abs() < 0.01);
-        assert!(db
-            .checkpoint_listening_session(checkpoint(
+        assert!(
+            db.checkpoint_listening_session(checkpoint(
                 3,
                 "/music/long.flac",
                 "Long",
@@ -2370,7 +2404,8 @@ mod tests {
                 1.0,
                 false,
             ))
-            .is_err());
+            .is_err()
+        );
 
         drop(db);
         for suffix in ["", "-wal", "-shm"] {
@@ -2453,7 +2488,10 @@ mod tests {
         }
 
         let albums = db.albums(None, false, None, false)?;
-        let sweet_boy: Vec<_> = albums.iter().filter(|album| album.title == "Sweet Boy").collect();
+        let sweet_boy: Vec<_> = albums
+            .iter()
+            .filter(|album| album.title == "Sweet Boy")
+            .collect();
         assert_eq!(sweet_boy.len(), 2);
         let malcolm = sweet_boy
             .iter()

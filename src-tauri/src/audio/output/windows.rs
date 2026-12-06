@@ -4,31 +4,31 @@
 use std::ptr;
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::S_OK;
 use windows::Win32::Media::Audio::{
-    IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
-    AUDCLNT_SHAREMODE_EXCLUSIVE, DEVICE_STATE_ACTIVE, MMDeviceEnumerator, eMultimedia, eRender,
+    AUDCLNT_SHAREMODE_EXCLUSIVE, DEVICE_STATE_ACTIVE, IAudioClient, IAudioRenderClient, IMMDevice,
+    IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender,
 };
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
 use windows::Win32::System::Com::{
-    CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, STGM_READ,
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
-use crate::audio::state::PlaybackOutputMode;
 use super::{
-    report_native_error, update_status, write_native_samples, NativeBackend, NativeOutputStatus,
-    NativeThreadOutput, OutputConfig, OutputHandle, OutputParams, OutputSink, PcmRenderer,
-    SourceFormat, WireFormat,
+    NativeBackend, NativeOutputStatus, NativeThreadOutput, OutputConfig, OutputHandle,
+    OutputParams, OutputSink, PcmRenderer, SourceFormat, WireFormat, report_native_error,
+    update_status, write_native_samples,
 };
+use crate::audio::state::PlaybackOutputMode;
 use crate::audio::state::SharedAudioState;
 use std::sync::Mutex;
 
@@ -54,11 +54,7 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
             return;
         }
 
-        let result = render_loop(
-            params,
-            thread_stop,
-            &ready_tx,
-        );
+        let result = render_loop(params, thread_stop, &ready_tx);
         if let Err(error) = result {
             let _ = ready_tx.send(Err(error));
         }
@@ -101,17 +97,10 @@ fn render_loop(
         .into_iter()
         .find(|candidate| unsafe {
             let format = wave_format(*candidate);
-            client
-                .IsFormatSupported(
-                    AUDCLNT_SHAREMODE_EXCLUSIVE,
-                    &format.Format,
-                    None,
-                ) == S_OK
+            client.IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, &format.Format, None) == S_OK
         })
         .ok_or_else(|| {
-            anyhow!(
-                "WASAPI exclusive mode rejected every lossless format for the requested source"
-            )
+            anyhow!("WASAPI exclusive mode rejected every lossless format for the requested source")
         })?;
 
     let format = wave_format(selected);
@@ -119,9 +108,7 @@ fn render_loop(
     let requested_format = params.desired.map(|format| format.label());
     let label = format!(
         "{} Hz / {} ch / {}",
-        selected.sample_rate,
-        selected.channels,
-        wire_format
+        selected.sample_rate, selected.channels, wire_format
     );
 
     unsafe {
@@ -136,8 +123,8 @@ fn render_loop(
     }
     .context("Could not initialize the WASAPI exclusive stream")?;
 
-    let render_client: IAudioRenderClient = unsafe { client.GetService() }
-        .context("Could not open the WASAPI render client")?;
+    let render_client: IAudioRenderClient =
+        unsafe { client.GetService() }.context("Could not open the WASAPI render client")?;
     let buffer_size = unsafe { client.GetBufferSize() }? as usize;
     let block_align = (selected.channels * selected.container_bits / 8) as usize;
     let bit_perfect_active = params.mode == PlaybackOutputMode::BitPerfect;
@@ -215,14 +202,22 @@ fn render_loop(
             bytes.resize(frames * block_align, 0);
         }
         renderer.render(&mut scratch[..needed]);
-        write_native_samples(&scratch[..needed], wire_format, &mut bytes[..frames * block_align]);
+        write_native_samples(
+            &scratch[..needed],
+            wire_format,
+            &mut bytes[..frames * block_align],
+        );
 
         let data = unsafe { render_client.GetBuffer(frames as u32) }?;
         unsafe {
             ptr::copy_nonoverlapping(bytes.as_ptr(), data, frames * block_align);
         }
         if let Err(error) = unsafe { render_client.ReleaseBuffer(frames as u32, 0) } {
-            report_native_error(&status, &shared_state, &format!("WASAPI render error: {error}"));
+            report_native_error(
+                &status,
+                &shared_state,
+                &format!("WASAPI render error: {error}"),
+            );
             break;
         }
     }
@@ -290,7 +285,13 @@ fn build_candidates(desired: Option<SourceFormat>, strict: bool) -> Vec<Candidat
         for channel_count in channels.iter().copied() {
             match source.bits_per_sample {
                 bits if bits <= 16 => {
-                    candidates.push(integer_candidate(rate, channel_count, 16, 16, WireFormat::I16));
+                    candidates.push(integer_candidate(
+                        rate,
+                        channel_count,
+                        16,
+                        16,
+                        WireFormat::I16,
+                    ));
                     candidates.push(float_candidate(rate, channel_count, WireFormat::F32));
                 }
                 bits if bits <= 24 => {
@@ -313,7 +314,13 @@ fn build_candidates(desired: Option<SourceFormat>, strict: bool) -> Vec<Candidat
                     }
                 }
                 _ => {
-                    candidates.push(integer_candidate(rate, channel_count, 32, 32, WireFormat::I32));
+                    candidates.push(integer_candidate(
+                        rate,
+                        channel_count,
+                        32,
+                        32,
+                        WireFormat::I32,
+                    ));
                     if !strict {
                         candidates.push(float_candidate(rate, channel_count, WireFormat::F32));
                     }
@@ -329,13 +336,13 @@ fn build_candidates(desired: Option<SourceFormat>, strict: bool) -> Vec<Candidat
 /// mask unspecified so WASAPI can reject the format instead of guessing.
 fn channel_mask(channels: u16) -> u32 {
     match channels {
-        1 => 0x4,     // front center
-        2 => 0x3,     // front left + front right
-        3 => 0x7,     // front left + front right + front center
-        4 => 0x33,    // front + back
-        5 => 0x37,    // front + center + back
-        6 => 0x3f,    // 5.1
-        8 => 0x63f,   // 7.1
+        1 => 0x4,   // front center
+        2 => 0x3,   // front left + front right
+        3 => 0x7,   // front left + front right + front center
+        4 => 0x33,  // front + back
+        5 => 0x37,  // front + center + back
+        6 => 0x3f,  // 5.1
+        8 => 0x63f, // 7.1
         _ => 0,
     }
 }
@@ -391,19 +398,18 @@ fn wave_format(candidate: Candidate) -> windows::Win32::Media::Audio::WAVEFORMAT
 }
 
 fn select_device(id: Option<&str>) -> Result<IMMDevice> {
-    let enumerator: IMMDeviceEnumerator =
-        unsafe { windows::Win32::System::Com::CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .context("Could not create the WASAPI device enumerator")?;
+    let enumerator: IMMDeviceEnumerator = unsafe {
+        windows::Win32::System::Com::CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    }
+    .context("Could not create the WASAPI device enumerator")?;
 
     if let Some(id) = id {
-        let collection: IMMDeviceCollection = unsafe {
-            enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
-        }?;
+        let collection: IMMDeviceCollection =
+            unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }?;
         let count = unsafe { collection.GetCount() }?;
         for index in 0..count {
             let device = unsafe { collection.Item(index) }?;
-            if device_id_label(&device)?
-                .eq_ignore_ascii_case(id)
+            if device_id_label(&device)?.eq_ignore_ascii_case(id)
                 || endpoint_id(&device)?.eq_ignore_ascii_case(id)
             {
                 return Ok(device);
@@ -426,7 +432,9 @@ fn endpoint_id(device: &IMMDevice) -> Result<String> {
     while unsafe { *ptr.add(len) } != 0 {
         len += 1;
     }
-    Ok(String::from_utf16_lossy(unsafe { slice::from_raw_parts(ptr, len) }))
+    Ok(String::from_utf16_lossy(unsafe {
+        slice::from_raw_parts(ptr, len)
+    }))
 }
 
 fn device_id_label(device: &IMMDevice) -> Result<String> {
@@ -448,5 +456,7 @@ fn device_id_label(device: &IMMDevice) -> Result<String> {
     while unsafe { *ptr.add(len) } != 0 {
         len += 1;
     }
-    Ok(String::from_utf16_lossy(unsafe { slice::from_raw_parts(ptr, len) }))
+    Ok(String::from_utf16_lossy(unsafe {
+        slice::from_raw_parts(ptr, len)
+    }))
 }

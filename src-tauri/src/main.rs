@@ -17,7 +17,9 @@ use tauri::Manager;
 fn main() {
     // Create and initialize audio engine
     let audio_engine = AudioEngine::new(Default::default());
-    audio_engine.initialize().expect("failed to initialize audio engine");
+    audio_engine
+        .initialize()
+        .expect("failed to initialize audio engine");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -32,7 +34,7 @@ fn main() {
             let db_path = cache_dir.join("library.sqlite");
             let db = LibraryDb::open(&db_path).expect("failed to open library database");
 
-            app.manage(AppState::new(db));
+            app.manage(AppState::new(db, (*audio_engine.shared_state()).clone()));
             app.manage(audio_engine);
 
             // Start the audio event emitter
@@ -90,6 +92,8 @@ fn main() {
             // Network
             commands::scrobble_submit,
             commands::lan_devices,
+            commands::discord_set_enabled,
+            commands::discord_get_status,
             // Audio
             audio::engine::audio_play_track,
             audio::engine::audio_queue_next_track,

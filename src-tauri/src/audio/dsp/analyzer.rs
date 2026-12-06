@@ -489,20 +489,22 @@ impl VisualizerEngine {
     }
 
     pub fn spawn(self: Arc<Self>) {
-        thread::spawn(move || loop {
-            thread::sleep(FRAME_INTERVAL);
-            if !self.settings.lock().map(|s| s.enabled).unwrap_or(false) {
-                continue;
-            }
-            // Hold the last frame while paused. Drain anything already tapped so a
-            // pause at a frame boundary still gets its final update.
-            let has_samples = self.tapped.lock().map(|t| !t.is_empty()).unwrap_or(false);
-            if !has_samples && !self.shared_state.get_state().playing {
-                continue;
-            }
-            if let Some(frame) = self.analyze() {
-                self.shared_state
-                    .emit_event(PlaybackEvent::VisualizerData(frame));
+        thread::spawn(move || {
+            loop {
+                thread::sleep(FRAME_INTERVAL);
+                if !self.settings.lock().map(|s| s.enabled).unwrap_or(false) {
+                    continue;
+                }
+                // Hold the last frame while paused. Drain anything already tapped so a
+                // pause at a frame boundary still gets its final update.
+                let has_samples = self.tapped.lock().map(|t| !t.is_empty()).unwrap_or(false);
+                if !has_samples && !self.shared_state.get_state().playing {
+                    continue;
+                }
+                if let Some(frame) = self.analyze() {
+                    self.shared_state
+                        .emit_event(PlaybackEvent::VisualizerData(frame));
+                }
             }
         });
     }

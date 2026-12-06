@@ -127,11 +127,13 @@ fn verify_flac(path: &Path) -> Vec<FlacFinding> {
         }
     };
 
-    let Some(track) = format
-        .tracks()
-        .iter()
-        .find(|track| track.codec_params.as_ref().and_then(|params| params.audio()).is_some())
-    else {
+    let Some(track) = format.tracks().iter().find(|track| {
+        track
+            .codec_params
+            .as_ref()
+            .and_then(|params| params.audio())
+            .is_some()
+    }) else {
         return vec![finding(
             FlacIntegritySeverity::Error,
             "flac_unreadable",
@@ -140,7 +142,11 @@ fn verify_flac(path: &Path) -> Vec<FlacFinding> {
     };
     let track_id = track.id;
     let expected_frames = track.num_frames.filter(|frames| *frames > 0);
-    let Some(params) = track.codec_params.as_ref().and_then(|params| params.audio()) else {
+    let Some(params) = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+    else {
         return vec![finding(
             FlacIntegritySeverity::Error,
             "flac_unreadable",
@@ -154,10 +160,7 @@ fn verify_flac(path: &Path) -> Vec<FlacFinding> {
             "File is not encoded as FLAC.",
         )];
     }
-    let expects_checksum = matches!(
-        params.verification_check,
-        Some(VerificationCheck::Md5(_))
-    );
+    let expects_checksum = matches!(params.verification_check, Some(VerificationCheck::Md5(_)));
 
     let Some(decoder_registration) = get_codecs().get_audio_decoder(params.codec) else {
         return vec![finding(
@@ -356,7 +359,10 @@ mod tests {
         assert_eq!(progress.len(), 3);
         assert!(!progress[0].finished);
         assert_eq!(progress[1].done, 0);
-        assert_eq!(progress[1].current.as_deref(), Some(path.to_string_lossy().as_ref()));
+        assert_eq!(
+            progress[1].current.as_deref(),
+            Some(path.to_string_lossy().as_ref())
+        );
         assert!(progress[2].finished);
         assert_eq!(progress[2].done, 1);
     }

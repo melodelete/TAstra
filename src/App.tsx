@@ -31,6 +31,7 @@ import { FullscreenMode } from "./components/player/FullscreenMode";
 import { openMiniPlayer } from "./lib/miniPlayerWindow";
 import { useAudioEvents } from "./hooks/useAudioEvents";
 import { useCoverArtAccent } from "./hooks/useCoverArtAccent";
+import { useDiscordStore } from "./stores/discordStore";
 import { useMediaSession } from "./hooks/useMediaSession";
 import { usePlaybackShortcuts } from "./hooks/usePlaybackShortcuts";
 import { useListeningHistory } from "./hooks/useListeningHistory";
@@ -152,6 +153,9 @@ function MainApp() {
   useAudioEvents();
   useCoverArtAccent();
   useMediaSession();
+  useEffect(() => {
+    void useDiscordStore.getState().initialize();
+  }, []);
   usePlaybackShortcuts();
   useListeningHistory();
   useVisualizerFrames();

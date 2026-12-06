@@ -4,14 +4,15 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use serde::Serialize;
-use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, get_current_pid};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::audio::state::SharedAudioState;
 use crate::integrity::{FlacIntegrityTarget, scan_flac_files};
 use crate::library::{
-    ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
-    ListeningStats, ListeningStatsDashboard, LibraryDb, Playlist, RankedTrack, ScanProgress,
-    Track, TrackPreference,
+    LibraryDb, ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
+    ListeningStats, ListeningStatsDashboard, Playlist, RankedTrack, ScanProgress, Track,
+    TrackPreference,
 };
 use crate::tags::{read_lrc_sidecar, read_tags};
 
@@ -36,7 +37,10 @@ fn app_process_ids(system: &System, root_pid: sysinfo::Pid) -> Vec<sysinfo::Pid>
             if pids.contains(pid) {
                 continue;
             }
-            if process.parent().is_some_and(|parent| pids.contains(&parent)) {
+            if process
+                .parent()
+                .is_some_and(|parent| pids.contains(&parent))
+            {
                 pids.push(*pid);
                 found_child = true;
             }
@@ -49,11 +53,15 @@ fn app_process_ids(system: &System, root_pid: sysinfo::Pid) -> Vec<sysinfo::Pid>
 
 pub struct AppState {
     pub db: LibraryDb,
+    pub discord: crate::network::discord::DiscordRpcService,
 }
 
 impl AppState {
-    pub fn new(db: LibraryDb) -> Self {
-        Self { db }
+    pub fn new(db: LibraryDb, shared_state: SharedAudioState) -> Self {
+        Self {
+            db,
+            discord: crate::network::discord::DiscordRpcService::new(shared_state),
+        }
     }
 }
 
@@ -176,9 +184,7 @@ pub fn library_artists(state: State<'_, AppState>) -> Result<Vec<crate::library:
 }
 
 #[tauri::command]
-pub fn library_counts(
-    state: State<'_, AppState>,
-) -> Result<crate::library::LibraryCounts, String> {
+pub fn library_counts(state: State<'_, AppState>) -> Result<crate::library::LibraryCounts, String> {
     state.db.counts().map_err(|e| e.to_string())
 }
 
@@ -218,10 +224,7 @@ pub fn library_artist_tracks(
     state: State<'_, AppState>,
     artist: String,
 ) -> Result<Vec<Track>, String> {
-    state
-        .db
-        .artist_tracks(&artist)
-        .map_err(|e| e.to_string())
+    state.db.artist_tracks(&artist).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -302,9 +305,7 @@ pub fn library_track_preferences(
 }
 
 #[tauri::command]
-pub fn library_favorite_tracks(
-    state: State<'_, AppState>,
-) -> Result<Vec<Track>, String> {
+pub fn library_favorite_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     state
         .db
         .favorite_tracks()
@@ -407,7 +408,10 @@ pub fn library_clear_detailed_listening_history(
 }
 
 #[tauri::command]
-pub fn library_recent_tracks(state: State<'_, AppState>, limit: Option<i64>) -> Result<Vec<RankedTrack>, String> {
+pub fn library_recent_tracks(
+    state: State<'_, AppState>,
+    limit: Option<i64>,
+) -> Result<Vec<RankedTrack>, String> {
     state
         .db
         .recent_tracks(limit.unwrap_or(10))
@@ -485,7 +489,13 @@ pub fn library_track_art(
 }
 
 fn art_mime(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "png" => "image/png",
         "webp" => "image/webp",
         "gif" => "image/gif",
@@ -536,6 +546,23 @@ pub fn app_stats() -> Result<AppStats, String> {
 // ---------------------------------------------------------------------------
 // Settings (key/value, persisted in the library database)
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Discord Rich Presence
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn discord_set_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> crate::network::discord::DiscordStatus {
+    state.discord.set_enabled(enabled)
+}
+
+#[tauri::command]
+pub fn discord_get_status(state: State<'_, AppState>) -> crate::network::discord::DiscordStatus {
+    state.discord.status()
+}
 
 // ---------------------------------------------------------------------------
 // Optional network features (compiled out unless the feature flag is on)

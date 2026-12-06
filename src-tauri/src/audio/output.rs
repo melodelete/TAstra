@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 #[cfg(any(windows, target_os = "linux"))]
 use std::thread::JoinHandle;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use cpal::{
-    traits::{DeviceTrait, HostTrait, StreamTrait},
     Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use crossbeam_channel::Receiver;
 use serde::{Deserialize, Serialize};
@@ -22,10 +22,10 @@ use super::channel::ChannelMapper;
 use super::dsp::VisualizerEngine;
 use super::state::{PlaybackOutputMode, SharedAudioState};
 
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -205,9 +205,7 @@ pub fn open_output(params: OutputParams) -> Result<OutputHandle> {
 
 fn open_shared(params: OutputParams) -> Result<OutputHandle> {
     let device = select_cpal_device(params.device_id.as_deref())?;
-    let device_id = device
-        .name()
-        .context("Could not read output device name")?;
+    let device_id = device.name().context("Could not read output device name")?;
     let selection = select_cpal_config(&device, params.desired, false)?;
     let sample_rate = selection.config.sample_rate.0;
     let channels = selection.channels;
@@ -333,8 +331,7 @@ pub(crate) fn widest_output_channels(
     Ok(device
         .supported_output_configs()?
         .filter(|config| {
-            config.min_sample_rate().0 <= sample_rate
-                && sample_rate <= config.max_sample_rate().0
+            config.min_sample_rate().0 <= sample_rate && sample_rate <= config.max_sample_rate().0
         })
         .map(|config| config.channels())
         .filter(|channels| *channels > 2)
@@ -355,9 +352,7 @@ pub(crate) fn select_cpal_config(
     strict: bool,
 ) -> Result<CpalConfigSelection> {
     let supported_config = match desired {
-        Some(source)
-            if strict || source.channels > 2 || source.bits_per_sample <= 24 =>
-        {
+        Some(source) if strict || source.channels > 2 || source.bits_per_sample <= 24 => {
             let candidates: Vec<_> = device
                 .supported_output_configs()?
                 .filter(|config| {
@@ -384,7 +379,9 @@ pub(crate) fn select_cpal_config(
                 .or_else(|| candidates.first());
 
             match preferred {
-                Some(config) => config.clone().with_sample_rate(cpal::SampleRate(source.sample_rate)),
+                Some(config) => config
+                    .clone()
+                    .with_sample_rate(cpal::SampleRate(source.sample_rate)),
                 None if strict => {
                     return Err(anyhow!(
                         "Exclusive bit-perfect playback needs a lossless {} Hz / {} ch / {}-bit wire format, but this device does not offer one",
@@ -464,7 +461,10 @@ fn wire_format_from_cpal(format: SampleFormat) -> Result<WireFormat> {
         SampleFormat::F32 => Ok(WireFormat::F32),
         SampleFormat::I16 => Ok(WireFormat::I16),
         SampleFormat::I32 => Ok(WireFormat::I32),
-        _ => Err(anyhow!("Unsupported output sample format: {}", cpal_format_label(format))),
+        _ => Err(anyhow!(
+            "Unsupported output sample format: {}",
+            cpal_format_label(format)
+        )),
     }
 }
 
@@ -490,10 +490,7 @@ where
             if scratch.len() < needed {
                 scratch.resize(needed, 0.0);
             }
-            renderer
-                .lock()
-                .unwrap()
-                .render(&mut scratch[..needed]);
+            renderer.lock().unwrap().render(&mut scratch[..needed]);
             for (output, sample) in data.iter_mut().zip(scratch.iter().copied()) {
                 *output = T::from_sample_(sample);
             }
@@ -575,7 +572,8 @@ impl PcmRenderer {
             let needed = frames * 2;
             self.visualizer_scratch.resize(needed, 0.0);
             mapper.map_interleaved(samples, &mut self.visualizer_scratch[..needed]);
-            self.visualizer.push_samples(&self.visualizer_scratch[..needed]);
+            self.visualizer
+                .push_samples(&self.visualizer_scratch[..needed]);
         } else {
             self.visualizer.push_samples(samples);
         }
@@ -610,7 +608,8 @@ impl PcmRenderer {
                 Ok(chunk) if self.bypass_volume => self.ring.extend(chunk),
                 Ok(chunk) => {
                     let volume = *self.volume.lock().unwrap();
-                    self.ring.extend(chunk.into_iter().map(|sample| sample * volume));
+                    self.ring
+                        .extend(chunk.into_iter().map(|sample| sample * volume));
                 }
                 Err(_) => break,
             }

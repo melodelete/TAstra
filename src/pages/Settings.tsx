@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, Palette, ShieldCheck } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
@@ -30,12 +30,14 @@ import {
   type CoverArtAccentMethod,
   type ThemePresetId,
 } from "../stores/themeStore";
+import { useDiscordStore } from "../stores/discordStore";
 
 const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", icon: Palette, keywords: ["theme", "accent", "color", "dark", "light", "appearance"] },
   { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness", "upmix", "surround"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
+  { id: "discord", label: "Discord", icon: MessageCircle, keywords: ["discord", "rich presence", "rpc", "status"] },
   { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
 ] as const;
 
@@ -603,6 +605,61 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
   );
 }
 
+function DiscordSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const enabled = useDiscordStore((state) => state.enabled);
+  const status = useDiscordStore((state) => state.status);
+  const busy = useDiscordStore((state) => state.busy);
+  const setEnabled = useDiscordStore((state) => state.setEnabled);
+  const refreshStatus = useDiscordStore((state) => state.refreshStatus);
+
+  if (activeSection !== "discord") return null;
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Discord</h2>
+        <p className="settings-section-description">
+          Show the current track and playback state on your Discord profile.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Discord Rich Presence</div>
+            <p className="settings-mode-note">
+              Uses the local Discord desktop client. Album covers are looked up from public catalog services when a track starts.
+            </p>
+          </span>
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={busy}
+            onChange={(event) => void setEnabled(event.target.checked)}
+            aria-label="Discord Rich Presence"
+          />
+        </div>
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Connection</div>
+            <p className={`settings-mode-note${enabled && status && !status.connected ? " settings-discord-warning" : ""}`}>
+              {status?.message ?? (enabled ? "Connecting to Discord…" : "Discord Rich Presence is disabled.")}
+            </p>
+          </span>
+          <div className="settings-field-control settings-discord-status">
+            <span className={`settings-discord-dot${status?.connected ? " connected" : ""}`} aria-hidden="true" />
+            <span>{status?.connected ? "Connected" : "Disconnected"}</span>
+            {enabled && (
+              <button type="button" className="settings-button secondary" onClick={() => void refreshStatus()} disabled={busy}>
+                Refresh
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function IntegritySection({ activeSection }: { activeSection: SettingsSectionId }) {
   const running = useIntegrityStore((state) => state.running);
   const progress = useIntegrityStore((state) => state.progress);
@@ -839,6 +896,7 @@ export function Settings() {
             <AudioOutputSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
+            <DiscordSection activeSection={activeSection} />
             <IntegritySection activeSection={activeSection} />
           </div>
         </div>

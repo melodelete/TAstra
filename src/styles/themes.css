@@ -40,6 +40,31 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+.settings-discord-status {
+  gap: 8px;
+  width: auto;
+  max-width: none;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.settings-discord-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b7280;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #6b7280 18%, transparent);
+}
+
+.settings-discord-dot.connected {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 18%, transparent);
+}
+
+.settings-discord-warning {
+  color: #f59e0b !important;
+}
+
 .settings-scale-control {
   gap: 10px;
 }

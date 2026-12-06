@@ -78,8 +78,8 @@ impl SpatialProcessor {
             return;
         }
         self.sample_rate = sample_rate;
-        self.lowpass_coeff = 1.0
-            - (-2.0 * std::f32::consts::PI * CROSSFEED_CUTOFF_HZ / sample_rate as f32).exp();
+        self.lowpass_coeff =
+            1.0 - (-2.0 * std::f32::consts::PI * CROSSFEED_CUTOFF_HZ / sample_rate as f32).exp();
         self.reset();
     }
 }

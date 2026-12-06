@@ -315,16 +315,27 @@ pub struct CrossfadeTrack {
 /// Internal command sent to the decoder thread
 #[derive(Debug)]
 pub enum DecoderCommand {
-    Play { path: String, start_pos: Option<f64> },
+    Play {
+        path: String,
+        start_pos: Option<f64>,
+    },
     Pause,
     Resume,
     Seek(f64),
     SetVolume(f32),
-    QueueNext { path: String },
-    PrepareCrossfade { track: CrossfadeTrack, duration_sec: f64 },
+    QueueNext {
+        path: String,
+    },
+    PrepareCrossfade {
+        track: CrossfadeTrack,
+        duration_sec: f64,
+    },
     ClearCrossfade,
     SetDevice(String),
-    SetOutputMode(PlaybackOutputMode, tokio::sync::oneshot::Sender<Result<(), String>>),
+    SetOutputMode(
+        PlaybackOutputMode,
+        tokio::sync::oneshot::Sender<Result<(), String>>,
+    ),
     SetNativeDspSettings(
         NativeDspSettings,
         tokio::sync::oneshot::Sender<Result<(), String>>,

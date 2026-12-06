@@ -42,10 +42,7 @@ impl ReplayGain {
 
 fn parse_gain_db(value: &str) -> Option<f32> {
     let number = value.split_whitespace().next()?;
-    number
-        .parse::<f32>()
-        .ok()
-        .filter(|value| value.is_finite())
+    number.parse::<f32>().ok().filter(|value| value.is_finite())
 }
 
 fn parse_peak(value: &str) -> Option<f32> {
@@ -174,7 +171,10 @@ fn meta_from_lofty_tag(tag: &lofty::tag::Tag) -> TrackMeta {
             .get_string(&ItemKey::RecordingDate)
             .and_then(parse_year)
             .or_else(|| tag.get_string(&ItemKey::Year).and_then(parse_year))
-            .or_else(|| tag.get_string(&ItemKey::OriginalReleaseDate).and_then(parse_year))
+            .or_else(|| {
+                tag.get_string(&ItemKey::OriginalReleaseDate)
+                    .and_then(parse_year)
+            })
             .or_else(|| tag.year().map(|value| value.to_string())),
         track_no: tag.track(),
         track_total: tag.track_total(),
@@ -313,7 +313,8 @@ pub fn read_lyrics_sidecar(path: &Path) -> Option<(String, &'static str)> {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if let Some((_, format)) = expected.iter().find(|(candidate, _)| candidate == &name) {
+                if let Some((_, format)) = expected.iter().find(|(candidate, _)| candidate == &name)
+                {
                     if let Ok(text) = std::fs::read_to_string(entry.path()) {
                         if !text.trim().is_empty() {
                             return Some((text, format));
@@ -394,10 +395,11 @@ mod tests {
 
     #[test]
     fn lrc_sidecar_is_found_with_variant_names() -> anyhow::Result<()> {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("astra-lyrics-test-{unique}-{}.dir", std::process::id()));
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "astra-lyrics-test-{unique}-{}.dir",
+            std::process::id()
+        ));
         fs::create_dir_all(&dir)?;
         let audio = dir.join("Track.MP3");
         fs::write(&audio, b"not audio")?;

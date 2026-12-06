@@ -86,11 +86,7 @@ fn fold_gain(source: Role, target: Role, targets: &[Role]) -> f32 {
             Role::Center if !has(targets, Role::Center) => 0.707_106_77,
             Role::Lfe if !has(targets, Role::Lfe) => 0.5,
             Role::SideLeft if !has(targets, Role::SideLeft) => 0.707_106_77,
-            Role::BackLeft
-                if !has(targets, Role::BackLeft) && !has(targets, Role::SideLeft) =>
-            {
-                0.5
-            }
+            Role::BackLeft if !has(targets, Role::BackLeft) && !has(targets, Role::SideLeft) => 0.5,
             Role::BackCenter
                 if !has(targets, Role::BackCenter) && !has(targets, Role::SideLeft) =>
             {
@@ -104,9 +100,7 @@ fn fold_gain(source: Role, target: Role, targets: &[Role]) -> f32 {
             Role::Center if !has(targets, Role::Center) => 0.707_106_77,
             Role::Lfe if !has(targets, Role::Lfe) => 0.5,
             Role::SideRight if !has(targets, Role::SideRight) => 0.707_106_77,
-            Role::BackRight
-                if !has(targets, Role::BackRight) && !has(targets, Role::SideRight) =>
-            {
+            Role::BackRight if !has(targets, Role::BackRight) && !has(targets, Role::SideRight) => {
                 0.5
             }
             Role::BackCenter
@@ -252,8 +246,8 @@ impl ChannelMapper {
     pub fn map_planar(&self, input: &[Vec<f32>], frames: usize) -> Vec<Vec<f32>> {
         let mut output = vec![vec![0.0f32; frames]; self.target_channels];
         for (target_index, target) in output.iter_mut().enumerate() {
-            let row = &self.matrix[target_index * self.source_channels
-                ..(target_index + 1) * self.source_channels];
+            let row = &self.matrix
+                [target_index * self.source_channels..(target_index + 1) * self.source_channels];
             for (source_index, gain) in row.iter().copied().enumerate() {
                 if gain == 0.0 {
                     continue;
@@ -272,8 +266,7 @@ impl ChannelMapper {
     }
 
     pub fn map_interleaved(&self, input: &[f32], output: &mut [f32]) {
-        let frames = (input.len() / self.source_channels)
-            .min(output.len() / self.target_channels);
+        let frames = (input.len() / self.source_channels).min(output.len() / self.target_channels);
         for frame in 0..frames {
             for target_index in 0..self.target_channels {
                 let row = &self.matrix[target_index * self.source_channels
@@ -323,8 +316,14 @@ mod tests {
         );
 
         let surround = 0.707_106_77;
-        close(output[0][0], left + center * surround + lfe * 0.5 + side_left * surround);
-        close(output[1][0], right + center * surround + lfe * 0.5 + side_right * surround);
+        close(
+            output[0][0],
+            left + center * surround + lfe * 0.5 + side_left * surround,
+        );
+        close(
+            output[1][0],
+            right + center * surround + lfe * 0.5 + side_right * surround,
+        );
     }
 
     #[test]

@@ -2,21 +2,21 @@
 //! module has taken and verified device ownership for the process.
 
 use std::ffi::c_void;
-use std::mem::{size_of, MaybeUninit};
+use std::mem::{MaybeUninit, size_of};
 use std::ptr;
 
-use anyhow::{anyhow, bail, Context, Result};
-use cpal::traits::DeviceTrait;
+use anyhow::{Context, Result, anyhow, bail};
 use core_foundation_sys::base::CFIndex;
 use core_foundation_sys::string::{CFStringGetCString, CFStringRef};
 use coreaudio_sys as ca;
+use cpal::traits::DeviceTrait;
 
-use crate::audio::state::PlaybackOutputMode;
 use super::{
-    build_cpal_stream_for_format, select_cpal_config, select_cpal_device, update_status,
     NativeBackend, NativeOutputStatus, OutputHandle, OutputParams, OutputSink, PcmRenderer,
-    SharedOutput, WireFormat,
+    SharedOutput, WireFormat, build_cpal_stream_for_format, select_cpal_config, select_cpal_device,
+    update_status,
 };
+use crate::audio::state::PlaybackOutputMode;
 use std::sync::Arc;
 
 const K_CFSTRING_ENCODING_UTF8: u32 = 0x0800_0100;
@@ -25,9 +25,7 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
     let requested_format = params.desired.map(|format| format.label());
     let strict = params.strict_format && params.mode == PlaybackOutputMode::BitPerfect;
     let device = select_cpal_device(params.device_id.as_deref())?;
-    let device_id = device
-        .name()
-        .context("Could not read output device name")?;
+    let device_id = device.name().context("Could not read output device name")?;
 
     let selected = select_cpal_config(&device, params.desired, strict)?;
 
@@ -70,9 +68,7 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
 
     if let Err(error) = hog.verify() {
         drop(stream);
-        return Err(error.context(
-            "CoreAudio lost hog mode before the output stream could start",
-        ));
+        return Err(error.context("CoreAudio lost hog mode before the output stream could start"));
     }
 
     let format = asbd_wire_format(&physical)?;
@@ -126,9 +122,9 @@ fn physical_format(device: ca::AudioDeviceID) -> Result<ca::AudioStreamBasicDesc
         ca::kAudioDevicePropertyStreams,
         ca::kAudioDevicePropertyScopeOutput,
     )?;
-    let stream = streams.first().ok_or_else(|| {
-        anyhow!("CoreAudio output device {} has no output stream", device)
-    })?;
+    let stream = streams
+        .first()
+        .ok_or_else(|| anyhow!("CoreAudio output device {} has no output stream", device))?;
     get_property::<ca::AudioStreamBasicDescription>(
         *stream,
         ca::kAudioStreamPropertyPhysicalFormat,
@@ -165,9 +161,9 @@ fn asbd_wire_format(format: &ca::AudioStreamBasicDescription) -> Result<WireForm
         (24, 3) => Ok(WireFormat::I24),
         (24, 4) => Ok(WireFormat::I24In32),
         (32, _) => Ok(WireFormat::I32),
-        (bits, bytes) => bail!(
-            "Unsupported CoreAudio integer physical format: {bits}-bit in {bytes} bytes"
-        ),
+        (bits, bytes) => {
+            bail!("Unsupported CoreAudio integer physical format: {bits}-bit in {bytes} bytes")
+        }
     }
 }
 
@@ -351,7 +347,10 @@ fn device_name(device: ca::AudioDeviceID) -> Result<String> {
         bail!("Could not convert the CoreAudio device name to UTF-8");
     }
     let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr() as *const u8, buffer.len()) };
-    let len = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let len = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     Ok(String::from_utf8_lossy(&bytes[..len]).into_owned())
 }
 
@@ -393,15 +392,8 @@ fn get_property_vec<T>(object: ca::AudioObjectID, selector: u32, scope: u32) -> 
         mElement: ca::kAudioObjectPropertyElementMain,
     };
     let mut size = 0u32;
-    let status = unsafe {
-        ca::AudioObjectGetPropertyDataSize(
-            object,
-            &address,
-            0,
-            ptr::null(),
-            &mut size,
-        )
-    };
+    let status =
+        unsafe { ca::AudioObjectGetPropertyDataSize(object, &address, 0, ptr::null(), &mut size) };
     if status != ca::kAudioHardwareNoError as i32 {
         bail!("CoreAudio property {selector} size read failed (OSStatus {status})");
     }

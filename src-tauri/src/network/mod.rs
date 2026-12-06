@@ -7,5 +7,7 @@
 #[cfg(feature = "scrobbling")]
 pub mod scrobbling;
 
+pub mod discord;
+
 #[cfg(feature = "lan-playback")]
 pub mod lan;

@@ -131,10 +131,7 @@ impl MediaSession {
             let Some((action, value)) = command_from_event(event) else {
                 return;
             };
-            let _ = handler_app.emit(
-                "media:command",
-                MediaCommandPayload { action, value },
-            );
+            let _ = handler_app.emit("media:command", MediaCommandPayload { action, value });
         }) {
             Ok(controls) => {
                 eprintln!("[MEDIA] Registered OS Now Playing / media key controls");
@@ -244,8 +241,7 @@ impl MediaSession {
                 && (context.current_index + 1 < len
                     || context.repeat == "all"
                     || context.shuffle && len > 1),
-            can_go_previous: context.current_index > 0
-                || (context.repeat == "all" && len > 1),
+            can_go_previous: context.current_index > 0 || (context.repeat == "all" && len > 1),
             can_seek: duration.is_some(),
         };
 
@@ -277,11 +273,7 @@ impl MediaSession {
         }
     }
 
-    fn artwork_url_locked(
-        &self,
-        inner: &mut MediaSessionInner,
-        path: Option<&str>,
-    ) -> String {
+    fn artwork_url_locked(&self, inner: &mut MediaSessionInner, path: Option<&str>) -> String {
         let Some(path) = path else {
             inner.art_path = None;
             inner.art_url = None;
@@ -443,7 +435,8 @@ mod tests {
         let (action, _value) = command_from_event(MediaEvent::Next).unwrap();
         assert_eq!(action, "next");
 
-        let (action, value) = command_from_event(MediaEvent::SeekTo(Duration::from_secs(12))).unwrap();
+        let (action, value) =
+            command_from_event(MediaEvent::SeekTo(Duration::from_secs(12))).unwrap();
         assert_eq!(action, "seek");
         assert_eq!(value, Some(json!(12.0)));
 

@@ -1,15 +1,15 @@
 mod audio;
-mod library;
-mod network;
-mod tags;
 mod commands;
 mod integrity;
+mod library;
 mod media;
+mod network;
+mod tags;
 
 use audio::AudioEngine;
 use commands::AppState;
-use media::MediaSession;
 use library::LibraryDb;
+use media::MediaSession;
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -23,14 +23,16 @@ pub fn run() {
 
     // Create and initialize audio engine
     let audio_engine = AudioEngine::new(Default::default());
-    audio_engine.initialize().expect("failed to initialize audio engine");
+    audio_engine
+        .initialize()
+        .expect("failed to initialize audio engine");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_log::Builder::default().build())
-        .manage(AppState::new(db))
+        .manage(AppState::new(db, (*audio_engine.shared_state()).clone()))
         .manage(audio_engine)
         .setup(|app| {
             // Start the audio event emitter
@@ -89,6 +91,8 @@ pub fn run() {
             // Network
             commands::scrobble_submit,
             commands::lan_devices,
+            commands::discord_set_enabled,
+            commands::discord_get_status,
             // Audio
             audio::engine::audio_play_track,
             audio::engine::audio_queue_next_track,
