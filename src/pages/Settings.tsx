@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck, Smartphone, Timer } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, Server, ShieldCheck, Smartphone, Timer } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
+import { MEDIA_SERVER_LABELS, onMediaServerSyncProgress, type MediaServerKind } from "../lib/api";
 import { useVisualizerStore } from "../stores/visualizerStore";
 import { useIntegrityStore } from "../stores/integrityStore";
 import { useAudioStore } from "../stores/useAudioStore";
+import { useMediaServerStore } from "../stores/mediaServerStore";
 import { useAudioControls } from "../hooks/useAudioEvents";
 import { SCOPE_KINDS, SCOPE_LABELS } from "../types/visualizer";
 import {
@@ -46,6 +48,7 @@ const SETTINGS_SECTIONS = [
   { id: "sleep", label: "Sleep Timer", icon: Timer, keywords: ["sleep", "timer", "stop", "pause", "bedtime"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
+  { id: "servers", label: "Media Servers", icon: Server, keywords: ["jellyfin", "plex", "subsonic", "navidrome", "stream", "remote", "server"] },
   { id: "discord", label: "Discord", icon: MessageCircle, keywords: ["discord", "rich presence", "rpc", "status"] },
   { id: "remote", label: "Phone Remote", icon: Smartphone, keywords: ["phone", "remote", "qr", "controller", "lan"] },
   { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
@@ -727,6 +730,295 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
   );
 }
 
+type MediaServerFormState = {
+  kind: MediaServerKind;
+  name: string;
+  baseUrl: string;
+  username: string;
+  secret: string;
+};
+
+const EMPTY_MEDIA_SERVER_FORM: MediaServerFormState = {
+  kind: "jellyfin",
+  name: "",
+  baseUrl: "",
+  username: "",
+  secret: "",
+};
+
+function formatSyncTime(value: number | null): string {
+  if (!value) return "Never synced";
+  return `Synced ${new Date(value).toLocaleString()}`;
+}
+
+function MediaServersSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const servers = useMediaServerStore((state) => state.servers);
+  const loading = useMediaServerStore((state) => state.loading);
+  const busy = useMediaServerStore((state) => state.busy);
+  const syncingId = useMediaServerStore((state) => state.syncingId);
+  const progress = useMediaServerStore((state) => state.progress);
+  const error = useMediaServerStore((state) => state.error);
+  const message = useMediaServerStore((state) => state.message);
+  const load = useMediaServerStore((state) => state.load);
+  const add = useMediaServerStore((state) => state.add);
+  const update = useMediaServerStore((state) => state.update);
+  const remove = useMediaServerStore((state) => state.remove);
+  const test = useMediaServerStore((state) => state.test);
+  const sync = useMediaServerStore((state) => state.sync);
+  const setProgress = useMediaServerStore((state) => state.setProgress);
+  const clearMessages = useMediaServerStore((state) => state.clearMessages);
+  const [form, setForm] = useState<MediaServerFormState>(EMPTY_MEDIA_SERVER_FORM);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [showForm, setShowForm] = useState(false);
+
+  useEffect(() => {
+    if (activeSection === "servers") void load();
+  }, [activeSection, load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void (async () => {
+      unsubscribe = await onMediaServerSyncProgress(setProgress);
+      if (cancelled) unsubscribe();
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [setProgress]);
+
+  if (activeSection !== "servers") return null;
+
+  const setField = <Key extends keyof MediaServerFormState>(key: Key, value: MediaServerFormState[Key]) => {
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const resetForm = () => {
+    setForm(EMPTY_MEDIA_SERVER_FORM);
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const startEdit = (server: (typeof servers)[number]) => {
+    setEditingId(server.id);
+    setShowForm(true);
+    setForm({
+      kind: server.kind,
+      name: server.name,
+      baseUrl: server.base_url,
+      username: server.username,
+      secret: "",
+    });
+    clearMessages();
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      if (editingId !== null) {
+        await update(editingId, {
+          name: form.name,
+          baseUrl: form.baseUrl,
+          username: form.kind === "plex" ? undefined : form.username,
+          secret: form.secret.trim() || undefined,
+        });
+        resetForm();
+      } else {
+        await add({
+          kind: form.kind,
+          name: form.name,
+          baseUrl: form.baseUrl,
+          username: form.kind === "plex" ? undefined : form.username,
+          secret: form.secret,
+        });
+        resetForm();
+      }
+    } catch {
+      // The store surfaces the error next to the form.
+    }
+  };
+
+  const handleRemove = async (server: (typeof servers)[number]) => {
+    if (!window.confirm(`Remove “${server.name}” and its synced tracks from the library?`)) return;
+    try {
+      await remove(server.id);
+      if (editingId === server.id) resetForm();
+    } catch {
+      // The store surfaces the error.
+    }
+  };
+
+  const progressLabel = progress?.server_id === syncingId
+    ? progress.phase === "albums"
+      ? `Reading the album list… ${progress.fetched}`
+      : `Reading tracks… ${progress.fetched}${progress.total ? ` / ${progress.total}` : ""}`
+    : null;
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Media Servers</h2>
+        <p className="settings-section-description">
+          Connect Jellyfin, Plex, or Subsonic-compatible servers. Synced tracks join your library;
+          audio is downloaded to a local cache before playback.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        {error && <p className="settings-message error" role="alert">{error}</p>}
+        {message && <p className="settings-message" role="status">{message}</p>}
+        {progressLabel && <p className="settings-message" role="status">{progressLabel}</p>}
+
+        {!showForm && (
+          <div className="media-server-toolbar">
+            <button
+              type="button"
+              className="settings-button primary"
+              onClick={() => { setShowForm(true); clearMessages(); }}
+              disabled={busy || syncingId !== null}
+            >
+              Add server
+            </button>
+          </div>
+        )}
+
+        {showForm && (
+          <form className="media-server-form" onSubmit={handleSubmit}>
+            <div className="media-server-form-grid">
+              <label className="settings-field">
+                <span className="settings-field-label">Server type</span>
+                <div className="settings-field-control">
+                  <select
+                    className="settings-select"
+                    value={form.kind}
+                    disabled={editingId !== null}
+                    onChange={(event) => setField("kind", event.target.value as MediaServerKind)}
+                  >
+                    {(["jellyfin", "plex", "subsonic"] as MediaServerKind[]).map((kind) => (
+                      <option key={kind} value={kind}>{MEDIA_SERVER_LABELS[kind]}</option>
+                    ))}
+                  </select>
+                </div>
+              </label>
+              <label className="settings-field">
+                <span className="settings-field-label">Name</span>
+                <div className="settings-field-control">
+                  <input
+                    className="input"
+                    value={form.name}
+                    onChange={(event) => setField("name", event.target.value)}
+                    placeholder="Home server"
+                    required
+                  />
+                </div>
+              </label>
+              <label className="settings-field media-server-form-wide">
+                <span className="settings-field-label">Server URL</span>
+                <div className="settings-field-control">
+                  <input
+                    className="input"
+                    type="url"
+                    value={form.baseUrl}
+                    onChange={(event) => setField("baseUrl", event.target.value)}
+                    placeholder="https://music.example.com"
+                    required
+                  />
+                </div>
+              </label>
+              {form.kind !== "plex" && (
+                <label className="settings-field">
+                  <span className="settings-field-label">Username</span>
+                  <div className="settings-field-control">
+                    <input
+                      className="input"
+                      value={form.username}
+                      onChange={(event) => setField("username", event.target.value)}
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
+                </label>
+              )}
+              <label className="settings-field">
+                <span className="settings-field-label">
+                  {form.kind === "plex" ? "Plex token" : "Password"}
+                </span>
+                <div className="settings-field-control">
+                  <input
+                    className="input"
+                    type="password"
+                    value={form.secret}
+                    onChange={(event) => setField("secret", event.target.value)}
+                    autoComplete="off"
+                    placeholder={editingId !== null ? "Leave blank to keep current" : ""}
+                    required={editingId === null}
+                  />
+                </div>
+              </label>
+            </div>
+            <div className="media-server-form-actions">
+              <button type="submit" className="settings-button primary" disabled={busy || syncingId !== null}>
+                {editingId !== null ? "Save changes" : "Add server"}
+              </button>
+              <button
+                type="button"
+                className="settings-button"
+                onClick={() => { resetForm(); clearMessages(); }}
+                disabled={busy || syncingId !== null}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {loading && servers.length === 0 && <p className="media-server-empty">Loading media servers…</p>}
+        {!loading && servers.length === 0 && !showForm && (
+          <p className="media-server-empty">No media servers configured.</p>
+        )}
+
+        <div className="media-server-list">
+          {servers.map((server) => (
+            <div className="media-server-card" key={server.id}>
+              <div className="media-server-card-main">
+                <div className="media-server-card-title">
+                  <span className={`media-server-kind is-${server.kind}`}>{MEDIA_SERVER_LABELS[server.kind]}</span>
+                  <strong>{server.name}</strong>
+                </div>
+                <div className="media-server-card-meta">
+                  <span>{server.base_url}</span>
+                  <span>{server.track_count} track{server.track_count === 1 ? "" : "s"}</span>
+                  <span>{formatSyncTime(server.last_sync_at)}</span>
+                </div>
+                {server.last_error && (
+                  <p className="media-server-card-error" role="alert">{server.last_error}</p>
+                )}
+                {progress?.server_id === server.id && syncingId === server.id && progressLabel && (
+                  <p className="media-server-card-progress" role="status">{progressLabel}</p>
+                )}
+              </div>
+              <div className="media-server-card-actions">
+                <button type="button" className="settings-button" onClick={() => void test(server.id).catch(() => {})} disabled={busy || syncingId !== null}>
+                  Test
+                </button>
+                <button type="button" className="settings-button primary" onClick={() => void sync(server.id).catch(() => {})} disabled={busy || syncingId !== null}>
+                  {syncingId === server.id ? "Syncing…" : "Sync"}
+                </button>
+                <button type="button" className="settings-button" onClick={() => startEdit(server)} disabled={busy || syncingId !== null}>
+                  Edit
+                </button>
+                <button type="button" className="settings-button danger" onClick={() => void handleRemove(server)} disabled={busy || syncingId !== null}>
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DiscordSection({ activeSection }: { activeSection: SettingsSectionId }) {
   const enabled = useDiscordStore((state) => state.enabled);
   const status = useDiscordStore((state) => state.status);
@@ -1141,6 +1433,7 @@ export function Settings() {
             <SleepTimerSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
+            <MediaServersSection activeSection={activeSection} />
             <DiscordSection activeSection={activeSection} />
             <PhoneRemoteSection activeSection={activeSection} />
             <IntegritySection activeSection={activeSection} />

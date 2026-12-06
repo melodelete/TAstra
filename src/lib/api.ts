@@ -245,6 +245,92 @@ export const libraryTrackArt = (path: string) =>
   invoke<{ mime: string; path: string } | null>("library_track_art", { path });
 
 // ---------------------------------------------------------------------------
+// Media servers
+// ---------------------------------------------------------------------------
+
+export type MediaServerKind = "jellyfin" | "plex" | "subsonic";
+
+export const MEDIA_SERVER_LABELS: Record<MediaServerKind, string> = {
+  jellyfin: "Jellyfin",
+  plex: "Plex",
+  subsonic: "Subsonic",
+};
+
+export type MediaServer = {
+  id: number;
+  kind: MediaServerKind;
+  name: string;
+  base_url: string;
+  username: string;
+  last_sync_at: number | null;
+  last_error: string | null;
+  track_count: number;
+};
+
+export type MediaServerInput = {
+  kind: MediaServerKind;
+  name: string;
+  baseUrl: string;
+  username?: string;
+  secret: string;
+};
+
+export type MediaServerUpdateInput = {
+  name: string;
+  baseUrl: string;
+  username?: string;
+  secret?: string;
+};
+
+export type MediaServerSyncResult = {
+  total: number;
+  removed: number;
+  synced_at: number;
+};
+
+export type MediaServerSyncProgress = {
+  server_id: number;
+  phase: "albums" | "tracks";
+  fetched: number;
+  total: number | null;
+};
+
+const REMOTE_TRACK_PATH = /^(jellyfin|plex|subsonic):\/\/(\d+)\//;
+
+export function trackSourceKind(path: string): MediaServerKind | null {
+  const match = REMOTE_TRACK_PATH.exec(path);
+  return match ? (match[1] as MediaServerKind) : null;
+}
+
+export function trackSourceKey(path: string): string {
+  const match = REMOTE_TRACK_PATH.exec(path);
+  return match ? `${match[1]}:${match[2]}` : "local";
+}
+
+export function trackSourceLabel(path: string): string {
+  const kind = trackSourceKind(path);
+  return kind ? MEDIA_SERVER_LABELS[kind] : "Local";
+}
+
+export function mediaServerKey(server: Pick<MediaServer, "kind" | "id">): string {
+  return `${server.kind}:${server.id}`;
+}
+
+export const mediaServersList = () => invoke<MediaServer[]>("media_servers_list");
+export const mediaServerAdd = (input: MediaServerInput) =>
+  invoke<MediaServer>("media_server_add", { input });
+export const mediaServerUpdate = (id: number, input: MediaServerUpdateInput) =>
+  invoke<MediaServer>("media_server_update", { id, input });
+export const mediaServerRemove = (id: number) => invoke<void>("media_server_remove", { id });
+export const mediaServerTest = (id: number) => invoke<void>("media_server_test", { id });
+export const mediaServerSync = (serverId: number) =>
+  invoke<MediaServerSyncResult>("media_server_sync", { serverId });
+export const onMediaServerSyncProgress = async (
+  cb: (progress: MediaServerSyncProgress) => void,
+): Promise<Listener> =>
+  listen<MediaServerSyncProgress>("media-server:sync-progress", (event) => cb(event.payload));
+
+// ---------------------------------------------------------------------------
 // App stats
 // ---------------------------------------------------------------------------
 

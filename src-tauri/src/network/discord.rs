@@ -389,6 +389,9 @@ fn build_activity(state: &PlaybackState, cover_url: Option<&str>) -> Option<Valu
         .clone()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
+            if crate::library::is_remote_track_path(path) {
+                return None;
+            }
             std::path::Path::new(path)
                 .file_stem()
                 .map(|value| value.to_string_lossy().to_string())

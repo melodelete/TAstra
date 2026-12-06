@@ -5,7 +5,7 @@ import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
 import { useNearViewport } from "@/hooks/useNearViewport";
 import { useAudioStore } from "@/stores/useAudioStore";
-import type { Track } from "../lib/api";
+import { trackSourceKind, trackSourceLabel, type Track } from "../lib/api";
 
 type TrackRowProps = {
   track: Track;
@@ -46,7 +46,8 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
   const artist = track.artist || "Unknown Artist";
   const album = track.album || "—";
   const duration = track.duration_sec ? formatTime(track.duration_sec) : "";
-  const codec = track.path.split(".").pop()?.toUpperCase() || "—";
+  const sourceKind = trackSourceKind(track.path);
+  const codec = sourceKind ? "STREAM" : track.path.split(".").pop()?.toUpperCase() || "—";
 
   return (
     <div
@@ -83,7 +84,14 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
           <div className="track-art track-art-empty">{title.charAt(0).toUpperCase()}</div>
         )}
         <div className="track-title-copy">
-          <div className="track-title-text">{title}</div>
+          <div className="track-title-text">
+            {title}
+            {sourceKind && (
+              <span className={`track-source-badge is-${sourceKind}`} title={`Streamed from ${trackSourceLabel(track.path)}`}>
+                {trackSourceLabel(track.path)}
+              </span>
+            )}
+          </div>
           <div className="track-artist-mobile">{artist}</div>
         </div>
       </div>

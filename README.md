@@ -1,5 +1,4 @@
 # TAstra
-### WIP NOT READY TO USE
 A Recration of the local desktop music player, Astra by Boof2015 but built with Tauri v2.
 
 ## Stack
@@ -69,10 +68,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Stereo Upmix**
 * **Discord RPC**
 * **Sleep Timer**
+* **Media Server Support (untested)**
 
 ## To-Do    
-* **Media Server Support**
-
 * **Keybings (Global)**
 * **Library Graph**
 * **Final Fixes**

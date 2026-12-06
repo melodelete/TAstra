@@ -39,6 +39,56 @@ fn is_builtin_playlist_name(name: &str) -> bool {
     name.trim().eq_ignore_ascii_case("favorites")
 }
 
+/// Remote tracks use synthetic `kind://server/item` paths. They are streamed
+/// from a media server and are not present on the local filesystem, so every
+/// local-file-only code path must skip them.
+pub fn is_remote_track_path(path: &str) -> bool {
+    path.starts_with("jellyfin://") || path.starts_with("plex://") || path.starts_with("subsonic://")
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaServerInfo {
+    pub id: i64,
+    pub kind: String,
+    pub name: String,
+    pub base_url: String,
+    pub username: String,
+    #[serde(skip_serializing)]
+    pub remote_user_id: String,
+    pub last_sync_at: Option<i64>,
+    pub last_error: Option<String>,
+    pub track_count: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct RemoteTrackRef {
+    pub server_id: i64,
+    pub remote_id: String,
+    pub stream_ref: Option<String>,
+    pub art_ref: Option<String>,
+    pub ext: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RemoteTrackInput {
+    pub path: String,
+    pub remote_id: String,
+    pub stream_ref: Option<String>,
+    pub art_ref: Option<String>,
+    pub ext: Option<String>,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub track_no: Option<u32>,
+    pub track_total: Option<u32>,
+    pub disc_no: Option<u32>,
+    pub disc_total: Option<u32>,
+    pub duration_sec: Option<i64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Track {
     pub id: i64,
@@ -365,6 +415,27 @@ impl LibraryDb {
             );
             CREATE INDEX IF NOT EXISTS idx_listening_sessions_observed
                 ON listening_sessions(last_observed_at);
+            CREATE TABLE IF NOT EXISTS media_servers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                username TEXT NOT NULL DEFAULT '',
+                remote_user_id TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                last_sync_at INTEGER,
+                last_error TEXT
+            );
+            CREATE TABLE IF NOT EXISTS remote_track_refs (
+                path TEXT PRIMARY KEY,
+                server_id INTEGER NOT NULL,
+                remote_id TEXT NOT NULL,
+                stream_ref TEXT,
+                art_ref TEXT,
+                ext TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_remote_track_refs_server
+                ON remote_track_refs(server_id);
         ",
         )?;
         conn.execute(
@@ -1731,6 +1802,9 @@ impl LibraryDb {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut removed = 0usize;
         for path in rows {
+            if is_remote_track_path(&path) {
+                continue;
+            }
             if !Path::new(&path).exists() {
                 conn.execute("DELETE FROM tracks WHERE path = ?1", params![path])?;
                 removed += 1;
@@ -2146,6 +2220,282 @@ pub fn write_art_cache(path_str: &str, mime: &str, data: &[u8]) -> anyhow::Resul
         fs::write(&out, payload)?;
     }
     Ok(Some(out.to_string_lossy().to_string()))
+}
+
+impl LibraryDb {
+    pub fn media_servers(&self) -> anyhow::Result<Vec<MediaServerInfo>> {
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT s.id, s.kind, s.name, s.base_url, s.username, s.remote_user_id,
+                    s.last_sync_at, s.last_error,
+                    (SELECT COUNT(*) FROM remote_track_refs r WHERE r.server_id = s.id)
+             FROM media_servers s
+             ORDER BY s.name COLLATE NOCASE",
+        )?;
+        let rows = statement
+            .query_map([], media_server_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn media_server(&self, id: i64) -> anyhow::Result<Option<MediaServerInfo>> {
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT s.id, s.kind, s.name, s.base_url, s.username, s.remote_user_id,
+                    s.last_sync_at, s.last_error,
+                    (SELECT COUNT(*) FROM remote_track_refs r WHERE r.server_id = s.id)
+             FROM media_servers s
+             WHERE s.id = ?1",
+        )?;
+        Ok(statement.query_row(params![id], media_server_from_row).optional()?)
+    }
+
+    pub fn create_media_server(
+        &self,
+        kind: &str,
+        name: &str,
+        base_url: &str,
+        username: &str,
+    ) -> anyhow::Result<i64> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO media_servers (kind, name, base_url, username, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![kind, name, base_url, username, Utc::now().timestamp_millis()],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn update_media_server(
+        &self,
+        id: i64,
+        name: &str,
+        base_url: &str,
+        username: &str,
+        remote_user_id: &str,
+    ) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE media_servers
+             SET name = ?2, base_url = ?3, username = ?4, remote_user_id = ?5
+             WHERE id = ?1",
+            params![id, name, base_url, username, remote_user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_media_server_synced(&self, id: i64, synced_at_ms: i64) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE media_servers SET last_sync_at = ?2, last_error = NULL WHERE id = ?1",
+            params![id, synced_at_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_media_server_error(&self, id: i64, error: Option<&str>) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE media_servers SET last_error = ?2 WHERE id = ?1",
+            params![id, error],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_media_server(&self, id: i64) -> anyhow::Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn.transaction()?;
+        delete_remote_tracks_for_server(&transaction, id)?;
+        transaction.execute("DELETE FROM media_servers WHERE id = ?1", params![id])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Replace a server's catalog with the freshly fetched track list. Generation
+    /// is atomic so a failed sync never leaves a half-updated library behind.
+    pub fn replace_remote_tracks(
+        &self,
+        server_id: i64,
+        tracks: &[RemoteTrackInput],
+    ) -> anyhow::Result<usize> {
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn.transaction()?;
+        let updated_at = Utc::now().to_rfc3339();
+        let mut seen = HashSet::with_capacity(tracks.len());
+
+        {
+            let mut upsert_track = transaction.prepare(
+                "INSERT INTO tracks (path, title, artist, album, album_artist, genre, year,
+                                     track_no, track_total, disc_no, disc_total, duration_sec,
+                                     art_path, mtime, size, updated_at, metadata_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, 0, 0, ?13, ?14)
+                 ON CONFLICT(path) DO UPDATE SET
+                    title = excluded.title,
+                    artist = excluded.artist,
+                    album = excluded.album,
+                    album_artist = excluded.album_artist,
+                    genre = excluded.genre,
+                    year = excluded.year,
+                    track_no = excluded.track_no,
+                    track_total = excluded.track_total,
+                    disc_no = excluded.disc_no,
+                    disc_total = excluded.disc_total,
+                    duration_sec = excluded.duration_sec,
+                    updated_at = excluded.updated_at,
+                    metadata_version = excluded.metadata_version",
+            )?;
+            let mut upsert_ref = transaction.prepare(
+                "INSERT INTO remote_track_refs (path, server_id, remote_id, stream_ref, art_ref, ext)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(path) DO UPDATE SET
+                    server_id = excluded.server_id,
+                    remote_id = excluded.remote_id,
+                    stream_ref = excluded.stream_ref,
+                    art_ref = excluded.art_ref,
+                    ext = excluded.ext",
+            )?;
+
+            for track in tracks {
+                if track.path.is_empty() || track.remote_id.is_empty() {
+                    continue;
+                }
+                seen.insert(track.path.clone());
+                upsert_track.execute(params![
+                    track.path,
+                    track.title,
+                    track.artist,
+                    track.album,
+                    track.album_artist,
+                    track.genre,
+                    track.year,
+                    track.track_no,
+                    track.track_total,
+                    track.disc_no,
+                    track.disc_total,
+                    track.duration_sec,
+                    updated_at,
+                    TRACK_METADATA_VERSION,
+                ])?;
+                upsert_ref.execute(params![
+                    track.path,
+                    server_id,
+                    track.remote_id,
+                    track.stream_ref,
+                    track.art_ref,
+                    track.ext,
+                ])?;
+            }
+        }
+
+        let existing: Vec<String> = {
+            let mut statement =
+                transaction.prepare("SELECT path FROM remote_track_refs WHERE server_id = ?1")?;
+            statement
+                .query_map(params![server_id], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut removed = 0usize;
+        for path in existing {
+            if seen.contains(&path) {
+                continue;
+            }
+            delete_remote_track(&transaction, &path)?;
+            removed += 1;
+        }
+
+        transaction.commit()?;
+        Ok(removed)
+    }
+
+    pub fn remote_track_ref(&self, path: &str) -> anyhow::Result<Option<RemoteTrackRef>> {
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT server_id, remote_id, stream_ref, art_ref, ext
+             FROM remote_track_refs WHERE path = ?1",
+        )?;
+        Ok(statement
+            .query_row(params![path], |row| {
+                Ok(RemoteTrackRef {
+                    server_id: row.get(0)?,
+                    remote_id: row.get(1)?,
+                    stream_ref: row.get(2)?,
+                    art_ref: row.get(3)?,
+                    ext: row.get(4)?,
+                })
+            })
+            .optional()?)
+    }
+
+    pub fn set_track_art(&self, path: &str, art_path: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tracks SET art_path = ?2 WHERE path = ?1",
+            params![path, art_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_media_server_art(&self, server_id: i64) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tracks SET art_path = NULL
+             WHERE path IN (SELECT path FROM remote_track_refs WHERE server_id = ?1)",
+            params![server_id],
+        )?;
+        Ok(())
+    }
+}
+
+fn media_server_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaServerInfo> {
+    Ok(MediaServerInfo {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        name: row.get(2)?,
+        base_url: row.get(3)?,
+        username: row.get(4)?,
+        remote_user_id: row.get(5)?,
+        last_sync_at: row.get(6)?,
+        last_error: row.get(7)?,
+        track_count: row.get(8)?,
+    })
+}
+
+fn delete_remote_tracks_for_server(
+    transaction: &rusqlite::Transaction<'_>,
+    server_id: i64,
+) -> anyhow::Result<()> {
+    let paths: Vec<String> = {
+        let mut statement =
+            transaction.prepare("SELECT path FROM remote_track_refs WHERE server_id = ?1")?;
+        statement
+            .query_map(params![server_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for path in paths {
+        delete_remote_track(transaction, &path)?;
+    }
+    Ok(())
+}
+
+fn delete_remote_track(transaction: &rusqlite::Transaction<'_>, path: &str) -> anyhow::Result<()> {
+    transaction.execute(
+        "DELETE FROM playlist_tracks
+         WHERE track_id IN (SELECT id FROM tracks WHERE path = ?1)",
+        params![path],
+    )?;
+    transaction.execute(
+        "DELETE FROM track_preferences
+         WHERE track_id IN (SELECT id FROM tracks WHERE path = ?1)",
+        params![path],
+    )?;
+    transaction.execute(
+        "DELETE FROM track_stats
+         WHERE track_id IN (SELECT id FROM tracks WHERE path = ?1)",
+        params![path],
+    )?;
+    transaction.execute("DELETE FROM tracks WHERE path = ?1", params![path])?;
+    transaction.execute("DELETE FROM remote_track_refs WHERE path = ?1", params![path])?;
+    Ok(())
 }
 
 fn emit(handle: &AppHandle, event: &str, payload: &impl Serialize) -> anyhow::Result<()> {
@@ -2669,5 +3019,84 @@ mod tests {
             let _ = fs::remove_file(file);
         }
         Ok(())
+    }
+
+    #[test]
+    fn remote_tracks_sync_reconcile_and_delete() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-media-server-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        let server_id = db.create_media_server(
+            "jellyfin",
+            "Home",
+            "http://127.0.0.1:8096",
+            "listener",
+        )?;
+        db.update_media_server(
+            server_id,
+            "Home",
+            "http://127.0.0.1:8096",
+            "listener",
+            "user-id",
+        )?;
+
+        let first = RemoteTrackInput {
+            path: "jellyfin://1/616263".to_string(),
+            remote_id: "abc".to_string(),
+            title: "First".to_string(),
+            artist: Some("Artist".to_string()),
+            album: Some("Album".to_string()),
+            album_artist: Some("Artist".to_string()),
+            ext: Some("flac".to_string()),
+            ..RemoteTrackInput::default()
+        };
+        let second = RemoteTrackInput {
+            path: "jellyfin://1/646566".to_string(),
+            remote_id: "def".to_string(),
+            title: "Second".to_string(),
+            album: Some("Album".to_string()),
+            ..RemoteTrackInput::default()
+        };
+
+        assert_eq!(db.replace_remote_tracks(server_id, &[first.clone(), second])?, 0);
+        assert_eq!(db.tracks(0, 100, None, None, None)?.len(), 2);
+        assert_eq!(db.media_server(server_id)?.unwrap().track_count, 2);
+        assert!(db.remote_track_ref("jellyfin://1/616263")?.is_some());
+
+        db.set_track_art("jellyfin://1/616263", "/tmp/cover.jpg")?;
+        assert_eq!(
+            db.track("jellyfin://1/616263")?.unwrap().art_path.as_deref(),
+            Some("/tmp/cover.jpg")
+        );
+
+        assert_eq!(db.replace_remote_tracks(server_id, &[first])?, 1);
+        assert_eq!(db.tracks(0, 100, None, None, None)?.len(), 1);
+        assert!(db.remote_track_ref("jellyfin://1/646566")?.is_none());
+
+        db.delete_media_server(server_id)?;
+        assert!(db.media_server(server_id)?.is_none());
+        assert!(db.tracks(0, 100, None, None, None)?.is_empty());
+        assert!(db.remote_track_ref("jellyfin://1/616263")?.is_none());
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn remote_paths_are_recognized() {
+        assert!(is_remote_track_path("jellyfin://1/616263"));
+        assert!(is_remote_track_path("plex://2/313233"));
+        assert!(is_remote_track_path("subsonic://3/343536"));
+        assert!(!is_remote_track_path("/music/local.flac"));
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::fs::File;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -202,6 +202,7 @@ struct OpenedTrack {
     duration_sec: f64,
     total_frames: u64,
     start_frames: u64,
+    media_path: PathBuf,
 }
 
 impl AudioDecoder {
@@ -520,14 +521,15 @@ impl AudioDecoder {
             duration_sec,
             total_frames,
             start_frames,
-        } = Self::open_track(&path, start_pos)?;
+            media_path,
+        } = self.open_track(&path, start_pos)?;
 
         // ReplayGain normalization is a processed-path feature. Bit-perfect
         // PCM must stay untouched. A missing tag or disabled setting is unity.
         let normalization_gain =
             if self.normalization.enabled && self.output_mode != PlaybackOutputMode::BitPerfect {
                 replay_gain_linear(
-                    crate::tags::read_replay_gain(Path::new(&path)),
+                    crate::tags::read_replay_gain(&media_path),
                     self.normalization.mode,
                 )
             } else {
@@ -617,14 +619,18 @@ impl AudioDecoder {
         Ok(())
     }
 
-    fn open_track(path: &str, start_pos: Option<f64>) -> Result<OpenedTrack> {
+    fn open_track(&self, path: &str, start_pos: Option<f64>) -> Result<OpenedTrack> {
+        let media_path = match self.config.remote_playback.as_ref() {
+            Some(remote) => remote.resolve(path)?.unwrap_or_else(|| PathBuf::from(path)),
+            None => PathBuf::from(path),
+        };
         // Open file and probe format
-        let file =
-            File::open(&path).with_context(|| format!("Failed to open audio file: {}", path))?;
+        let file = File::open(&media_path)
+            .with_context(|| format!("Failed to open audio file: {}", media_path.display()))?;
         let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
 
         let mut hint = Hint::new();
-        if let Some(ext) = Path::new(&path).extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = media_path.extension().and_then(|e| e.to_str()) {
             hint.with_extension(ext);
         }
 
@@ -693,6 +699,7 @@ impl AudioDecoder {
             duration_sec,
             total_frames,
             start_frames,
+            media_path,
         })
     }
 

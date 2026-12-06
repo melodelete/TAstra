@@ -160,7 +160,7 @@ impl MediaSession {
                         artists: artist_list(&entry.artist),
                         album: entry.album.clone(),
                         artwork_url: String::new(),
-                        url: file_url(Path::new(&entry.path)),
+                        url: media_track_url(&entry.path),
                     },
                     duration: positive_duration(entry.duration_sec),
                 })
@@ -251,7 +251,7 @@ impl MediaSession {
             artists: artist_list(&artist),
             album,
             artwork_url,
-            url: file_url(Path::new(value)),
+            url: media_track_url(value),
         });
         let state = PlaybackState {
             track,
@@ -279,7 +279,9 @@ impl MediaSession {
             inner.art_url = None;
             return String::new();
         };
-        if inner.art_path.as_deref() == Some(path) {
+        if inner.art_path.as_deref() == Some(path)
+            && (inner.art_url.is_some() || !crate::library::is_remote_track_path(path))
+        {
             return inner.art_url.clone().unwrap_or_default();
         }
         inner.art_path = Some(path.to_string());
@@ -295,7 +297,7 @@ impl MediaSession {
             }
         }
 
-        if url.is_empty() {
+        if url.is_empty() && !crate::library::is_remote_track_path(path) {
             if let Ok(meta) = read_tags(Path::new(path)) {
                 if let Some((mime, data)) = meta.art {
                     if let Some(file) = write_artwork_cache(path, &mime, &data) {
@@ -305,7 +307,7 @@ impl MediaSession {
             }
         }
 
-        inner.art_url = Some(url.clone());
+        inner.art_url = (!url.is_empty()).then(|| url.clone());
         url
     }
 }
@@ -388,6 +390,14 @@ fn positive_duration(seconds: f64) -> Option<Duration> {
         Some(Duration::from_secs_f64(seconds))
     } else {
         None
+    }
+}
+
+fn media_track_url(path: &str) -> String {
+    if crate::library::is_remote_track_path(path) {
+        String::new()
+    } else {
+        file_url(Path::new(path))
     }
 }
 

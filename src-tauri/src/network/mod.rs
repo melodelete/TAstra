@@ -8,6 +8,7 @@
 pub mod scrobbling;
 
 pub mod discord;
+pub mod media_server;
 pub mod remote;
 
 #[cfg(feature = "lan-playback")]

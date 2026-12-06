@@ -279,6 +279,8 @@ impl Default for SharedAudioState {
 pub struct AudioEngineConfig {
     pub channels: u16,
     pub sample_rate: u32,
+    pub remote_playback:
+        Option<Arc<crate::network::media_server::playback::RemotePlaybackResolver>>,
 }
 
 impl Default for AudioEngineConfig {
@@ -286,6 +288,7 @@ impl Default for AudioEngineConfig {
         Self {
             channels: 2,
             sample_rate: 48000,
+            remote_playback: None,
         }
     }
 }

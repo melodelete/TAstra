@@ -11,8 +11,11 @@ use crate::audio::state::SharedAudioState;
 use crate::integrity::{FlacIntegrityTarget, scan_flac_files};
 use crate::library::{
     LibraryDb, ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
-    ListeningStats, ListeningStatsDashboard, Playlist, RankedTrack, ScanProgress, Track,
-    TrackPreference,
+    ListeningStats, ListeningStatsDashboard, MediaServerInfo, Playlist, RankedTrack, ScanProgress,
+    Track, TrackPreference,
+};
+use crate::network::media_server::{
+    MediaServerInput, MediaServerSyncProgress, MediaServerSyncResult, MediaServerUpdateInput,
 };
 use crate::tags::{read_lrc_sidecar, read_tags};
 
@@ -429,6 +432,12 @@ pub struct LyricsPayload {
 
 #[tauri::command]
 pub fn library_lyrics(_state: State<'_, AppState>, path: String) -> Result<LyricsPayload, String> {
+    if crate::library::is_remote_track_path(&path) {
+        return Ok(LyricsPayload {
+            embedded: None,
+            sidecar: None,
+        });
+    }
     let file = Path::new(&path);
     // A sidecar should still work when the audio file has no readable tag
     // (or no supported metadata at all), so tag errors are not fatal here.
@@ -454,21 +463,28 @@ pub struct ArtPayload {
 /// and local cover.jpg / folder.jpg sidecars alike), falling back to re-reading
 /// the file's tags and writing them into the art cache.
 #[tauri::command]
-pub fn library_track_art(
+pub async fn library_track_art(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<Option<ArtPayload>, String> {
-    if let Some(art_path) = state
-        .db
-        .track(&path)
-        .map_err(|e| e.to_string())?
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || track_art_for_path(&db, &path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn track_art_for_path(db: &LibraryDb, path: &str) -> Result<Option<ArtPayload>, String> {
+    let remote = crate::library::is_remote_track_path(path);
+    if let Some(art_path) = db
+        .track(path)
+        .map_err(|error| error.to_string())?
         .and_then(|track| track.art_path)
     {
         let art_path_buf = Path::new(&art_path);
         if art_path_buf.is_file() {
             let version_marker = format!("-{}.", crate::library::ART_CACHE_VERSION);
-            if !art_path.contains(&version_marker) {
-                if let Ok(Some(upgraded)) = state.db.refresh_art_cache(&path) {
+            if !remote && !art_path.contains(&version_marker) {
+                if let Ok(Some(upgraded)) = db.refresh_art_cache(path) {
                     let upgraded_path = Path::new(&upgraded);
                     return Ok(Some(ArtPayload {
                         mime: art_mime(upgraded_path).to_string(),
@@ -483,11 +499,22 @@ pub fn library_track_art(
         }
     }
 
-    let meta = read_tags(Path::new(&path)).map_err(|e| e.to_string())?;
+    if remote {
+        return crate::network::media_server::fetch_art(db, path)
+            .map(|art| {
+                art.map(|path| ArtPayload {
+                    mime: art_mime(Path::new(&path)).to_string(),
+                    path,
+                })
+            })
+            .map_err(|error| error.to_string());
+    }
+
+    let meta = read_tags(Path::new(path)).map_err(|error| error.to_string())?;
     let Some((mime, data)) = meta.art else {
         return Ok(None);
     };
-    let cached = crate::library::write_art_cache(&path, &mime, &data).map_err(|e| e.to_string())?;
+    let cached = crate::library::write_art_cache(path, &mime, &data).map_err(|e| e.to_string())?;
     Ok(cached.map(|path| ArtPayload { mime, path }))
 }
 
@@ -612,6 +639,84 @@ pub fn phone_remote_revoke(
     device_id: String,
 ) -> crate::network::remote::PhoneRemoteStatus {
     state.phone_remote.revoke(&device_id)
+}
+
+// ---------------------------------------------------------------------------
+// Media servers
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn media_servers_list(state: State<'_, AppState>) -> Result<Vec<MediaServerInfo>, String> {
+    state.db.media_servers().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_server_add(
+    state: State<'_, AppState>,
+    input: MediaServerInput,
+) -> Result<MediaServerInfo, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::network::media_server::add_server(&db, input)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_server_update(
+    state: State<'_, AppState>,
+    id: i64,
+    input: MediaServerUpdateInput,
+) -> Result<MediaServerInfo, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::network::media_server::update_server(&db, id, input)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_server_remove(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::network::media_server::remove_server(&db, id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_server_test(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::network::media_server::test_server(&db, id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn media_server_sync(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_id: i64,
+) -> Result<MediaServerSyncResult, String> {
+    let db = state.db.clone();
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::network::media_server::sync_server(&db, server_id, &|progress: MediaServerSyncProgress| {
+            let _ = handle.emit("media-server:sync-progress", &progress);
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 // ---------------------------------------------------------------------------

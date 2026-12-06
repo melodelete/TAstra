@@ -1,12 +1,20 @@
 import { useEffect, useState, useCallback, useMemo, useRef, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
 import {
   Search, RefreshCw, Music, Play, Users,
-  ArrowDownWideNarrow, ArrowUpNarrowWide, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil
+  ArrowDownWideNarrow, ArrowUpNarrowWide, Columns3, Shuffle, Filter, ChevronLeft, ListPlus, Pencil, Server
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
-import { libraryAlbumTracks, libraryArtistTracks, type Track } from "../lib/api";
+import {
+  libraryAlbumTracks,
+  libraryArtistTracks,
+  mediaServerKey,
+  trackSourceKey,
+  trackSourceLabel,
+  type Track,
+} from "../lib/api";
+import { useMediaServerStore } from "../stores/mediaServerStore";
 import { toQueueTracks } from "../lib/queue";
 import { useNearViewport } from "../hooks/useNearViewport";
 
@@ -132,8 +140,15 @@ export function Library() {
   const playingTrackId = useStore((s) => s.playingTrackId);
   const artCache = useStore((s) => s.artCache);
   const preloadTrackArt = useStore((s) => s.preloadTrackArt);
+  const mediaServers = useMediaServerStore((s) => s.servers);
+  const loadMediaServers = useMediaServerStore((s) => s.load);
   const { playCollection, queueCollection, addToQueue, setShuffle } = useAudioControls();
+  const sourceNames = useMemo(
+    () => new Map(mediaServers.map((server) => [mediaServerKey(server), server.name])),
+    [mediaServers],
+  );
 
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("title");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -157,6 +172,16 @@ export function Library() {
   useEffect(() => {
     if (trackListRef.current) setContainerHeight(trackListRef.current.clientHeight);
   }, []);
+
+  useEffect(() => {
+    void loadMediaServers();
+  }, [loadMediaServers]);
+
+  useEffect(() => {
+    if (sourceFilter !== "all" && sourceFilter !== "local" && !sourceNames.has(sourceFilter)) {
+      setSourceFilter("all");
+    }
+  }, [sourceFilter, sourceNames]);
 
   useEffect(() => {
     if (!queueNotice) return;
@@ -265,17 +290,20 @@ export function Library() {
   const closeDetail = () => selectView(detail?.kind === "album" ? "albums" : "artists");
 
   const handleDetailPlay = () => {
-    if (tracks.length) void playCollection(tracks);
+    const filtered = filterTracksBySource(tracks);
+    if (filtered.length) void playCollection(filtered);
   };
 
   const handleDetailShuffle = () => {
     setShuffle(true);
-    if (tracks.length) void playCollection(tracks, undefined, { shuffleStart: true });
+    const filtered = filterTracksBySource(tracks);
+    if (filtered.length) void playCollection(filtered, undefined, { shuffleStart: true });
   };
 
   const handleDetailQueue = () => {
-    if (!tracks.length) return;
-    addToQueue(toQueueTracks(tracks));
+    const filtered = filterTracksBySource(tracks);
+    if (!filtered.length) return;
+    addToQueue(toQueueTracks(filtered));
     setQueueNotice(`Added ${tracks.length} track${tracks.length === 1 ? "" : "s"} to queue`);
   };
 
@@ -333,14 +361,23 @@ export function Library() {
     setIsBrowsingAlbum(false);
   };
 
+  const folderLabel = useCallback((track: Track) => {
+    const source = trackSourceKey(track.path);
+    if (source !== "local") {
+      return sourceNames.get(source) ?? trackSourceLabel(track.path);
+    }
+    return track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music";
+  }, [sourceNames]);
+
   const categories = useMemo(() => {
     const categoryKey: (track: Track) => string | null = libView === "genres"
       ? (track) => track.genre?.trim() || null
       : libView === "years"
         ? (track) => track.year?.trim() || null
-        : (track) => track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music";
+        : folderLabel;
     const counts = new Map<string, number>();
     for (const track of tracks) {
+      if (sourceFilter !== "all" && trackSourceKey(track.path) !== sourceFilter) continue;
       const key = categoryKey(track);
       if (!key) continue;
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -350,7 +387,40 @@ export function Library() {
     return [...counts]
       .filter(([name]) => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery))
       .sort(([a], [b]) => direction * a.localeCompare(b, undefined, { numeric: true }));
-  }, [libView, query, sortDirection, tracks]);
+  }, [folderLabel, libView, query, sortDirection, sourceFilter, tracks]);
+
+  const sourcesByAlbum = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const track of tracks) {
+      if (!track.album) continue;
+      const key = `${track.album}\u0000${track.album_artist ?? ""}`;
+      const sources = map.get(key) ?? new Set<string>();
+      sources.add(trackSourceKey(track.path));
+      map.set(key, sources);
+    }
+    return map;
+  }, [tracks]);
+
+  const sourcesByArtist = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const track of tracks) {
+      const sources = trackSourceKey(track.path);
+      for (const name of [track.artist, track.album_artist]) {
+        if (!name) continue;
+        const set = map.get(name) ?? new Set<string>();
+        set.add(sources);
+        map.set(name, set);
+      }
+    }
+    return map;
+  }, [tracks]);
+
+  const filterTracksBySource = useCallback(
+    (list: Track[]) => sourceFilter === "all"
+      ? list
+      : list.filter((track) => trackSourceKey(track.path) === sourceFilter),
+    [sourceFilter],
+  );
 
   // Albums/artists are rendered from these filtered lists so the shared search
   // box and sort control work in every library tab, not just Tracks.
@@ -359,6 +429,11 @@ export function Library() {
     const direction = sortDirection === "asc" ? 1 : -1;
     return albums
       .filter((album) => {
+        if (sourceFilter !== "all") {
+          const key = `${album.title}\u0000${album.album_artist ?? ""}`;
+          const sources = sourcesByAlbum.get(key);
+          if (sources && !sources.has(sourceFilter)) return false;
+        }
         if (!normalizedQuery) return true;
         return `${album.title} ${album.artist ?? ""}`.toLocaleLowerCase().includes(normalizedQuery);
       })
@@ -369,7 +444,7 @@ export function Library() {
         }
         return direction * a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [albums, query, sortBy, sortDirection]);
+  }, [albums, query, sortBy, sortDirection, sourceFilter, sourcesByAlbum]);
 
   const shownArtists = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -377,6 +452,10 @@ export function Library() {
     return artists
       .filter((artist) => {
         if (!showCollaborations && artist.collaboration) return false;
+        if (sourceFilter !== "all") {
+          const sources = sourcesByArtist.get(artist.name);
+          if (sources && !sources.has(sourceFilter)) return false;
+        }
         if (!normalizedQuery) return true;
         return artist.name.toLocaleLowerCase().includes(normalizedQuery);
       })
@@ -384,7 +463,7 @@ export function Library() {
         if (sortBy === "duration") return direction * (a.track_count - b.track_count);
         return direction * a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [artists, query, showCollaborations, sortBy, sortDirection]);
+  }, [artists, query, showCollaborations, sortBy, sortDirection, sourceFilter, sourcesByArtist]);
 
   const shownTracks = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -396,15 +475,17 @@ export function Library() {
           : libView === "years"
             ? (track.year || "Unknown year")
             : libView === "folders"
-              ? (track.path.replace(/\\/g, "/").split("/").slice(0, -1).pop() || "Music")
+              ? folderLabel(track)
               : null;
+        const matchesSource = sourceFilter === "all" || trackSourceKey(track.path) === sourceFilter;
         const matchesCategory = !categoryFilter || category === categoryFilter;
         const text = `${track.title ?? ""} ${track.artist ?? ""} ${track.album ?? ""} ${track.genre ?? ""} ${track.path}`.toLocaleLowerCase();
         const matchesQuery = !normalizedQuery || text.includes(normalizedQuery);
-        // Filter singles: hide tracks that appear to be singles (track_total === 1 or missing)
-        const isSingle = !track.track_total || track.track_total === 1;
+        // Only hide tracks explicitly tagged as singles; remote libraries often
+        // omit the album track count.
+        const isSingle = track.track_total === 1;
         const matchesSinglesFilter = showSingles || !isSingle;
-        return matchesCategory && matchesQuery && matchesSinglesFilter;
+        return matchesSource && matchesCategory && matchesQuery && matchesSinglesFilter;
       })
       .sort((a, b) => {
         // Album browse keeps the backend's disc/track/path order.
@@ -415,7 +496,7 @@ export function Library() {
         const bValue = sortBy === "artist" ? b.artist : sortBy === "album" ? b.album : b.title;
         return direction * (aValue ?? "").localeCompare(bValue ?? "", undefined, { numeric: true, sensitivity: "base" });
       });
-  }, [categoryFilter, favoriteTracks, libView, query, sortBy, sortDirection, tracks, showSingles]);
+  }, [categoryFilter, favoriteTracks, folderLabel, libView, query, sortBy, sortDirection, sourceFilter, tracks, showSingles]);
 
   // Virtualized track list: only rows inside the scroll window (+ buffer) are
   // mounted, so artwork IPC and DOM work scale with what's visible, not library size.
@@ -443,14 +524,14 @@ export function Library() {
       // Titles can repeat across artists, so disambiguate when the album has
       // an album artist. Compilations intentionally pass none.
       void libraryAlbumTracks(firstAlbum.title, firstAlbum.album_artist ?? undefined).then((tracks) =>
-        playCollection(tracks, 0)
+        playCollection(filterTracksBySource(tracks), 0)
       );
       return;
     }
     if (libraryView === "artists" && shownArtists.length > 0) {
       const firstArtist = shownArtists[0];
       void libraryArtistTracks(firstArtist.name).then((tracks) =>
-        playCollection(tracks, 0)
+        playCollection(filterTracksBySource(tracks), 0)
       );
     }
   };
@@ -650,6 +731,26 @@ export function Library() {
           </span>
         </div>
         <div className="library-actions">
+          {mediaServers.length > 0 && (
+            <label className="library-sort library-source-filter">
+              <Server size={12} />
+              <span>Source:</span>
+              <select
+                value={sourceFilter}
+                onChange={(event) => setSourceFilter(event.target.value)}
+                disabled={isScanning}
+                aria-label="Filter by source"
+              >
+                <option value="all">All</option>
+                <option value="local">Local</option>
+                {mediaServers.map((server) => (
+                  <option key={mediaServerKey(server)} value={mediaServerKey(server)}>
+                    {server.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {(libraryView === "tracks" || libraryView === "favorites") && (
             <>
               <label className="library-sort">
@@ -890,7 +991,7 @@ export function Library() {
                   key={album.id}
                   className={`album-card${isScanning ? " disabled" : ""}`}
                   onClick={isScanning ? undefined : () => {
-                    void fetchAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => queueCollection(tracks));
+                    void fetchAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => queueCollection(filterTracksBySource(tracks)));
                   }}
                 >
                   <LazyCover
@@ -913,7 +1014,7 @@ export function Library() {
                       onClick={(e) => {
                         e.stopPropagation();
                         if (isScanning) return;
-                        void libraryAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => playCollection(tracks));
+                        void libraryAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => playCollection(filterTracksBySource(tracks)));
                       }}
                       disabled={isScanning}
                       aria-label={`Play ${album.title}`}
@@ -937,7 +1038,7 @@ export function Library() {
                   key={artist.name}
                   className={`album-card artist-card${isScanning ? " disabled" : ""}`}
                   onClick={isScanning ? undefined : () => {
-                    void fetchArtistTracks(artist.name).then((tracks) => queueCollection(tracks));
+                    void fetchArtistTracks(artist.name).then((tracks) => queueCollection(filterTracksBySource(tracks)));
                   }}
                 >
                   <LazyCover
@@ -959,7 +1060,7 @@ export function Library() {
                     onClick={(e) => {
                       e.stopPropagation();
                       if (isScanning) return;
-                      void libraryArtistTracks(artist.name).then((tracks) => playCollection(tracks));
+                      void libraryArtistTracks(artist.name).then((tracks) => playCollection(filterTracksBySource(tracks)));
                     }}
                     disabled={isScanning}
                     aria-label={`Play ${artist.name}`}

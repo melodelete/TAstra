@@ -61,6 +61,9 @@ url = "2"
 
 # Used by Discord cover-art lookup and optional network features.
 reqwest = { version = "0.12", features = ["json", "blocking"] }
+# Media server credentials live in the OS keychain; Subsonic auth uses MD5 tokens.
+keyring = { version = "4", features = ["v1"] }
+md-5 = "0.10"
 mdns = { version = "3", optional = true }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"

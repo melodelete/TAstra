@@ -7,10 +7,13 @@ mod network;
 mod tags;
 
 use audio::AudioEngine;
+use audio::state::AudioEngineConfig;
 use commands::AppState;
 use library::LibraryDb;
 use media::MediaSession;
+use network::media_server::playback::RemotePlaybackResolver;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,7 +25,10 @@ pub fn run() {
     let db = LibraryDb::open(&db_path).expect("failed to open library database");
 
     // Create and initialize audio engine
-    let audio_engine = AudioEngine::new(Default::default());
+    let audio_engine = AudioEngine::new(AudioEngineConfig {
+        remote_playback: Some(Arc::new(RemotePlaybackResolver::new(db.clone()))),
+        ..Default::default()
+    });
     audio_engine
         .initialize()
         .expect("failed to initialize audio engine");
@@ -99,6 +105,13 @@ pub fn run() {
             commands::phone_remote_approve,
             commands::phone_remote_deny,
             commands::phone_remote_revoke,
+            // Media servers
+            commands::media_servers_list,
+            commands::media_server_add,
+            commands::media_server_update,
+            commands::media_server_remove,
+            commands::media_server_test,
+            commands::media_server_sync,
             // Audio
             audio::engine::audio_play_track,
             audio::engine::audio_queue_next_track,
