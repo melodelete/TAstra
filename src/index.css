@@ -3964,6 +3964,114 @@ button.queue-row-index:hover {
   color: var(--text-muted);
 }
 
+.settings-sleep-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+
+.settings-sleep-status-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-sleep-status-row > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-sleep-status-row strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-sleep-status-row span:not(.settings-sleep-dot) {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.settings-sleep-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.45;
+}
+
+.settings-sleep-dot.active {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 4px var(--ring);
+}
+
+.settings-sleep-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.settings-sleep-presets .settings-button {
+  justify-content: center;
+}
+
+.settings-sleep-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.settings-sleep-custom input {
+  width: 110px;
+  min-width: 0;
+}
+
+.settings-sleep-custom .settings-button {
+  margin-left: auto;
+}
+
+.settings-sleep-feedback {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.settings-sleep-feedback.error {
+  color: #ef4444;
+}
+
+@media (max-width: 640px) {
+  .settings-sleep-status-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .settings-sleep-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-sleep-custom {
+    flex-wrap: wrap;
+  }
+
+  .settings-sleep-custom .settings-button {
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+  }
+}
+
 .settings-experimental-badge {
   display: inline-flex;
   align-items: center;

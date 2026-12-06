@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck, Smartphone } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck, Smartphone, Timer } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
@@ -32,10 +32,18 @@ import {
 } from "../stores/themeStore";
 import { useDiscordStore } from "../stores/discordStore";
 import { usePhoneRemoteStore } from "../stores/phoneRemoteStore";
+import {
+  SLEEP_TIMER_MAX_MINUTES,
+  SLEEP_TIMER_MIN_MINUTES,
+  SLEEP_TIMER_PRESET_MINUTES,
+  formatSleepTimerRemaining,
+  useSleepTimerStore,
+} from "../stores/sleepTimerStore";
 
 const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", icon: Palette, keywords: ["theme", "accent", "color", "dark", "light", "appearance"] },
   { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness", "upmix", "surround"] },
+  { id: "sleep", label: "Sleep Timer", icon: Timer, keywords: ["sleep", "timer", "stop", "pause", "bedtime"] },
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
   { id: "discord", label: "Discord", icon: MessageCircle, keywords: ["discord", "rich presence", "rpc", "status"] },
@@ -607,6 +615,118 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
   );
 }
 
+function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const track = useAudioStore((state) => state.state.track);
+  const isActive = useSleepTimerStore((state) => state.isActive);
+  const remainingMs = useSleepTimerStore((state) => state.remainingMs);
+  const expiresAtMs = useSleepTimerStore((state) => state.expiresAtMs);
+  const startTimer = useSleepTimerStore((state) => state.startTimer);
+  const cancelTimer = useSleepTimerStore((state) => state.cancelTimer);
+  const [customMinutes, setCustomMinutes] = useState("30");
+  const [feedback, setFeedback] = useState("");
+  const [feedbackError, setFeedbackError] = useState(false);
+
+  if (activeSection !== "sleep") return null;
+
+  const start = (minutes: number) => {
+    if (!Number.isInteger(minutes) || minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
+      setFeedbackError(true);
+      setFeedback(`Use a whole number between ${SLEEP_TIMER_MIN_MINUTES} and ${SLEEP_TIMER_MAX_MINUTES} minutes.`);
+      return;
+    }
+    if (!startTimer(minutes)) {
+      setFeedbackError(true);
+      setFeedback("Load a track before starting a sleep timer.");
+      return;
+    }
+    setFeedbackError(false);
+    setFeedback(`Sleep timer ${isActive ? "replaced" : "started"} for ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+  };
+
+  const startCustom = () => {
+    start(Number(customMinutes));
+  };
+
+  const remainingLabel = formatSleepTimerRemaining(remainingMs);
+  const endsAtLabel = expiresAtMs
+    ? new Date(expiresAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : null;
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Sleep Timer</h2>
+        <p className="settings-section-description">
+          Pause playback automatically after a set amount of time.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        <div className={`settings-sleep-panel${isActive ? " active" : ""}`}>
+          <div className="settings-sleep-status-row">
+            <span className={`settings-sleep-dot${isActive ? " active" : ""}`} aria-hidden="true" />
+            <div>
+              <strong>{isActive ? `${remainingLabel} remaining` : "No active sleep timer"}</strong>
+              <span>
+                {isActive && endsAtLabel
+                  ? `Playback pauses at ${endsAtLabel}.`
+                  : track
+                    ? "Choose a preset or enter a custom duration."
+                    : "Load a track to start a sleep timer."}
+              </span>
+            </div>
+            {isActive && (
+              <button type="button" className="settings-button secondary" onClick={cancelTimer}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <div className="settings-sleep-presets" role="group" aria-label="Sleep timer presets">
+            {SLEEP_TIMER_PRESET_MINUTES.map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                className="settings-button secondary"
+                onClick={() => start(minutes)}
+                disabled={!track}
+              >
+                {minutes} min
+              </button>
+            ))}
+          </div>
+          <div className="settings-sleep-custom">
+            <label htmlFor="sleep-timer-custom">Custom</label>
+            <input
+              id="sleep-timer-custom"
+              className="settings-select"
+              type="number"
+              min={SLEEP_TIMER_MIN_MINUTES}
+              max={SLEEP_TIMER_MAX_MINUTES}
+              step={1}
+              value={customMinutes}
+              onChange={(event) => setCustomMinutes(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  startCustom();
+                }
+              }}
+            />
+            <span>minutes</span>
+            <button type="button" className="settings-button primary" onClick={startCustom} disabled={!track}>
+              {isActive ? "Replace timer" : "Start timer"}
+            </button>
+          </div>
+          {feedback && (
+            <p className={`settings-sleep-feedback${feedbackError ? " error" : ""}`} role={feedbackError ? "alert" : "status"}>
+              {feedback}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DiscordSection({ activeSection }: { activeSection: SettingsSectionId }) {
   const enabled = useDiscordStore((state) => state.enabled);
   const status = useDiscordStore((state) => state.status);
@@ -1018,6 +1138,7 @@ export function Settings() {
           <div className="settings-content">
             <AppearanceSection activeSection={activeSection} />
             <AudioOutputSection activeSection={activeSection} />
+            <SleepTimerSection activeSection={activeSection} />
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
             <DiscordSection activeSection={activeSection} />
