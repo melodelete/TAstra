@@ -71,7 +71,6 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 
 ## To-Do    
 * **Media Server Support**
-* **Phone Controller**
 * **Sleep Timer**
 * **Keybings (Global)**
 * **Library Graph**

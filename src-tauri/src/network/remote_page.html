@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#06080b" />
+<title>TAstra Remote</title>
+<style>
+  :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #06080b; color: #e8edf2; padding: 20px; }
+  main { width: min(100%, 420px); padding: 24px; border: 1px solid rgba(255,255,255,.1); border-radius: 22px; background: linear-gradient(160deg, #111820, #080b10 70%); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+  .eyebrow { color: #38bdf8; font: 700 10px ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; }
+  h1 { margin: 8px 0 4px; font-size: 25px; line-height: 1.15; overflow-wrap: anywhere; }
+  .meta { color: #8b96a3; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .art { position: relative; display: grid; width: 152px; height: 152px; place-items: center; margin: 22px auto; overflow: hidden; border-radius: 14px; background: radial-gradient(circle at 30% 20%, rgba(56,189,248,.25), #0c1218 65%); color: #8ad7f4; font: 700 48px ui-monospace, monospace; }
+  .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .time { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; color: #83909e; font: 11px ui-monospace, monospace; }
+  input[type="range"] { width: 100%; accent-color: #38bdf8; margin: 10px 0; }
+  .transport { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+  button { display: grid; place-items: center; appearance: none; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; background: #0d1319; color: #e8edf2; min-height: 58px; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .1s ease; }
+  button:hover:not(:disabled) { background: #121b23; border-color: rgba(255,255,255,.22); }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button.primary { color: #041017; background: #38bdf8; border-color: #38bdf8; }
+  button.primary:hover:not(:disabled) { background: #56cefa; border-color: #56cefa; }
+  button:disabled { opacity: .35; cursor: default; }
+  button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button.primary svg { fill: currentColor; stroke: none; }
+  .pause-icon { display: none; }
+  #toggle.is-playing .play-icon { display: none; }
+  #toggle.is-playing .pause-icon { display: block; }
+  .volume { display: flex; align-items: center; gap: 10px; margin-top: 18px; color: #8b96a3; font-size: 12px; }
+  .volume svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .volume input { flex: 1; }
+  .status { min-height: 18px; margin-top: 14px; color: #6f7c89; font-size: 11px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">TAstra · Phone Remote</div>
+  <h1 id="title">Nothing playing</h1>
+  <div class="meta" id="meta">Start a track on the desktop.</div>
+  <div class="art" aria-hidden="true">
+    <span id="artFallback">TA</span>
+    <img id="artImage" alt="" hidden />
+  </div>
+  <div class="time"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+  <div class="transport">
+    <button id="previous" type="button" aria-label="Previous track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20 9 12l10-8v16Z" fill="currentColor" stroke="none"/><path d="M5 19V5"/></svg>
+    </button>
+    <button id="toggle" class="primary" type="button" aria-label="Play or pause">
+      <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z"/></svg>
+      <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM14 5h3v14h-3z" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button id="next" type="button" aria-label="Next track">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l10 8-10 8V4Z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></svg>
+    </button>
+  </div>
+  <div class="volume">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    <input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" />
+  </div>
+  <div class="status" id="status"></div>
+</main>
+<script>
+(() => {
+  const token = new URLSearchParams(location.search).get("token") || "";
+  const api = (path) => `${path}?token=${encodeURIComponent(token)}`;
+  const $ = (id) => document.getElementById(id);
+  const title = $("title"), meta = $("meta");
+  const artFallback = $("artFallback"), artImage = $("artImage");
+  const elapsed = $("elapsed"), duration = $("duration"), seek = $("seek");
+  const toggle = $("toggle"), previous = $("previous"), next = $("next");
+  const volume = $("volume"), status = $("status");
+  let current = null;
+  let seeking = false;
+  let volumeBusy = false;
+  let lastArtKey = "";
+
+  artImage.addEventListener("load", () => {
+    artImage.hidden = false;
+    artFallback.style.display = "none";
+  });
+  artImage.addEventListener("error", () => {
+    artImage.hidden = true;
+    artFallback.style.display = "";
+  });
+
+  const formatTime = (value) => {
+    const seconds = Math.max(0, Math.floor(Number(value) || 0));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  };
+
+  const send = async (action, value) => {
+    status.textContent = "";
+    try {
+      const response = await fetch(api("api/command"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, value }),
+      });
+      if (!response.ok) throw new Error("Command rejected");
+      setTimeout(refresh, 180);
+    } catch (error) {
+      status.textContent = error.message || "Could not reach TAstra";
+    }
+  };
+
+  const render = (state) => {
+    current = state;
+    title.textContent = state.title || (state.has_track ? "Unknown track" : "Nothing playing");
+    meta.textContent = [state.artist, state.album].filter(Boolean).join(" · ") || (state.has_track ? "" : "Start a track on the desktop.");
+    artFallback.textContent = (state.title || "TA").trim().charAt(0).toUpperCase() || "TA";
+    if (!state.has_track) {
+      artImage.hidden = true;
+      artImage.removeAttribute("src");
+      artFallback.style.display = "";
+      lastArtKey = "";
+    } else {
+      const artKey = state.track_path || `${state.title || ""}|${state.album || ""}`;
+      if (artKey !== lastArtKey) {
+        lastArtKey = artKey;
+        artImage.hidden = true;
+        artFallback.style.display = "";
+        artImage.src = `${api("api/art")}&v=${encodeURIComponent(artKey)}`;
+      }
+    }
+    duration.textContent = formatTime(state.duration);
+    elapsed.textContent = formatTime(state.position);
+    toggle.classList.toggle("is-playing", Boolean(state.playing));
+    toggle.disabled = !state.has_track;
+    previous.disabled = !state.has_track;
+    next.disabled = !state.has_track;
+    if (!seeking) {
+      seek.value = String(state.duration > 0 ? Math.round((state.position / state.duration) * 1000) : 0);
+    }
+    if (!volumeBusy) volume.value = String(Math.round((Number(state.volume) || 0) * 100));
+  };
+
+  const refresh = async () => {
+    try {
+      const response = await fetch(api("api/state"), { cache: "no-store" });
+      if (response.status === 403) {
+        status.textContent = "This device is no longer paired. Scan the QR code again.";
+        return;
+      }
+      if (!response.ok) throw new Error("Unauthorized");
+      render(await response.json());
+    } catch (error) {
+      status.textContent = "Waiting for TAstra…";
+    }
+  };
+
+  toggle.addEventListener("click", () => send("toggle"));
+  previous.addEventListener("click", () => send("previous"));
+  next.addEventListener("click", () => send("next"));
+  seek.addEventListener("pointerdown", () => { seeking = true; });
+  seek.addEventListener("input", () => {
+    if (!current || !current.duration) return;
+    elapsed.textContent = formatTime((Number(seek.value) / 1000) * current.duration);
+  });
+  seek.addEventListener("change", () => {
+    seeking = false;
+    if (!current || !current.duration) return;
+    send("seek", (Number(seek.value) / 1000) * current.duration);
+  });
+  volume.addEventListener("input", () => { volumeBusy = true; });
+  volume.addEventListener("change", () => {
+    volumeBusy = false;
+    send("volume", Number(volume.value) / 100);
+  });
+
+  refresh();
+  setInterval(refresh, 900);
+})();
+</script>
+</body>
+</html>

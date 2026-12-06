@@ -93,6 +93,12 @@ pub fn run() {
             commands::lan_devices,
             commands::discord_set_enabled,
             commands::discord_get_status,
+            commands::phone_remote_start,
+            commands::phone_remote_stop,
+            commands::phone_remote_status,
+            commands::phone_remote_approve,
+            commands::phone_remote_deny,
+            commands::phone_remote_revoke,
             // Audio
             audio::engine::audio_play_track,
             audio::engine::audio_queue_next_track,

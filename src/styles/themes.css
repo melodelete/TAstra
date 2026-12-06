@@ -40,6 +40,120 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+.settings-remote-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.settings-remote-qr {
+  width: 176px;
+  height: 176px;
+  flex: 0 0 176px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #e8f7ff;
+}
+
+.settings-remote-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.settings-remote-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.settings-remote-copy strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.settings-remote-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.settings-remote-copy code {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  font: 10px/1.5 var(--font-mono);
+}
+
+.settings-remote-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-border);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.settings-remote-list-title {
+  color: var(--text-secondary);
+  font: 700 9px var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.settings-remote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--theme-border);
+}
+
+.settings-remote-row > div:first-child {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-remote-row strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-remote-row span {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.settings-remote-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .settings-remote-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .settings-remote-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .settings-discord-status {
   gap: 8px;
   width: auto;

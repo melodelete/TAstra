@@ -123,6 +123,14 @@ impl DecodeState {
                 return;
             }
 
+            // Pause gates the decoder itself. Without this the decoder keeps
+            // consuming packets and advancing the published position while the
+            // output renders silence, so resuming skips ahead by the pause time.
+            if !self.playing.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+
             // Once the overlap completes, this decoder stops producing its
             // own PCM; the forwarding path below carries the incoming track.
             {

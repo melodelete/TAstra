@@ -89,6 +89,15 @@ pub struct LibraryCounts {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct PhoneRemoteDevice {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub created_at: String,
+    pub last_seen_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Playlist {
     pub id: i64,
     pub name: String,
@@ -304,6 +313,13 @@ impl LibraryDb {
             CREATE TABLE IF NOT EXISTS playlist_stats (
                 playlist_id INTEGER PRIMARY KEY,
                 last_played TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS phone_remote_devices (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                token TEXT UNIQUE NOT NULL,
+                created_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS track_preferences (
                 track_id INTEGER PRIMARY KEY,
@@ -693,6 +709,47 @@ impl LibraryDb {
             .query_map(params![artist], |r| Ok(track_from_row(r)?))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    pub fn phone_remote_devices(&self) -> anyhow::Result<Vec<PhoneRemoteDevice>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, token, created_at, last_seen_at FROM phone_remote_devices ORDER BY created_at",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(PhoneRemoteDevice {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    token: row.get(2)?,
+                    created_at: row.get(3)?,
+                    last_seen_at: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn add_phone_remote_device(
+        &self,
+        id: &str,
+        name: &str,
+        token: &str,
+    ) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO phone_remote_devices (id, name, token, created_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![id, name, token, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_phone_remote_device(&self, id: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM phone_remote_devices WHERE id = ?1", params![id])?;
+        Ok(())
     }
 
     pub fn playlists(&self) -> anyhow::Result<Vec<Playlist>> {
@@ -2099,6 +2156,32 @@ fn emit(handle: &AppHandle, event: &str, payload: &impl Serialize) -> anyhow::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_remote_devices_persist_and_can_be_removed() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-phone-remote-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        db.add_phone_remote_device("device-1", "Phone browser", "token-1")?;
+        let devices = db.phone_remote_devices()?;
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].name, "Phone browser");
+        assert_eq!(devices[0].token, "token-1");
+        db.remove_phone_remote_device("device-1")?;
+        assert!(db.phone_remote_devices()?.is_empty());
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
 
     #[test]
     fn supported_extensions_known() {

@@ -53,6 +53,7 @@ walkdir = "2"
 
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 # OS Now Playing / media key integration (MPNowPlayingInfoCenter, SMTC, MPRIS)
 playwire = "2.1.0"

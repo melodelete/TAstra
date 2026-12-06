@@ -54,13 +54,16 @@ fn app_process_ids(system: &System, root_pid: sysinfo::Pid) -> Vec<sysinfo::Pid>
 pub struct AppState {
     pub db: LibraryDb,
     pub discord: crate::network::discord::DiscordRpcService,
+    pub phone_remote: crate::network::remote::PhoneRemoteService,
 }
 
 impl AppState {
     pub fn new(db: LibraryDb, shared_state: SharedAudioState) -> Self {
+        let phone_remote = crate::network::remote::PhoneRemoteService::new(shared_state.clone(), db.clone());
         Self {
             db,
             discord: crate::network::discord::DiscordRpcService::new(shared_state),
+            phone_remote,
         }
     }
 }
@@ -562,6 +565,53 @@ pub fn discord_set_enabled(
 #[tauri::command]
 pub fn discord_get_status(state: State<'_, AppState>) -> crate::network::discord::DiscordStatus {
     state.discord.status()
+}
+
+#[tauri::command]
+pub fn phone_remote_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    port: Option<u16>,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.start(app, port)
+}
+
+#[tauri::command]
+pub fn phone_remote_stop(
+    state: State<'_, AppState>,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.stop()
+}
+
+#[tauri::command]
+pub fn phone_remote_status(
+    state: State<'_, AppState>,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.status()
+}
+
+#[tauri::command]
+pub fn phone_remote_approve(
+    state: State<'_, AppState>,
+    request_id: String,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.approve(&request_id)
+}
+
+#[tauri::command]
+pub fn phone_remote_deny(
+    state: State<'_, AppState>,
+    request_id: String,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.deny(&request_id)
+}
+
+#[tauri::command]
+pub fn phone_remote_revoke(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> crate::network::remote::PhoneRemoteStatus {
+    state.phone_remote.revoke(&device_id)
 }
 
 // ---------------------------------------------------------------------------

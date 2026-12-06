@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck } from "lucide-react";
+import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, ShieldCheck, Smartphone } from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
 import { useVisualizerStore } from "../stores/visualizerStore";
@@ -31,6 +31,7 @@ import {
   type ThemePresetId,
 } from "../stores/themeStore";
 import { useDiscordStore } from "../stores/discordStore";
+import { usePhoneRemoteStore } from "../stores/phoneRemoteStore";
 
 const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance", icon: Palette, keywords: ["theme", "accent", "color", "dark", "light", "appearance"] },
@@ -38,6 +39,7 @@ const SETTINGS_SECTIONS = [
   { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
   { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
   { id: "discord", label: "Discord", icon: MessageCircle, keywords: ["discord", "rich presence", "rpc", "status"] },
+  { id: "remote", label: "Phone Remote", icon: Smartphone, keywords: ["phone", "remote", "qr", "controller", "lan"] },
   { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
 ] as const;
 
@@ -660,6 +662,128 @@ function DiscordSection({ activeSection }: { activeSection: SettingsSectionId })
   );
 }
 
+function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionId }) {
+  const enabled = usePhoneRemoteStore((state) => state.enabled);
+  const status = usePhoneRemoteStore((state) => state.status);
+  const busy = usePhoneRemoteStore((state) => state.busy);
+  const setEnabled = usePhoneRemoteStore((state) => state.setEnabled);
+  const refresh = usePhoneRemoteStore((state) => state.refresh);
+  const approve = usePhoneRemoteStore((state) => state.approve);
+  const deny = usePhoneRemoteStore((state) => state.deny);
+  const revoke = usePhoneRemoteStore((state) => state.revoke);
+
+  useEffect(() => {
+    if (activeSection !== "remote" || !enabled) return;
+    const timer = window.setInterval(() => void refresh(), 1500);
+    return () => window.clearInterval(timer);
+  }, [activeSection, enabled, refresh]);
+
+  if (activeSection !== "remote") return null;
+
+  const pending = status?.pending_requests ?? [];
+  const devices = status?.devices ?? [];
+
+  return (
+    <section className="settings-section">
+      <div className="settings-section-header">
+        <h2 className="settings-section-title">Phone Remote</h2>
+        <p className="settings-section-description">
+          Control playback from a phone on the same local network.
+        </p>
+      </div>
+      <div className="settings-section-content">
+        <div className="settings-field">
+          <span>
+            <div className="settings-field-label">Enable Phone Remote</div>
+            <p className="settings-mode-note">
+              Starts a token-protected controller on your LAN. Allow TAstra through the macOS firewall if prompted.
+            </p>
+          </span>
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={busy}
+            onChange={(event) => void setEnabled(event.target.checked)}
+            aria-label="Enable Phone Remote"
+          />
+        </div>
+        {enabled && (
+          <>
+            <div className="settings-field">
+              <span>
+                <div className="settings-field-label">Connection</div>
+                <p className={`settings-mode-note${status && !status.url ? " settings-discord-warning" : ""}`}>
+                  {status?.message ?? "Starting Phone Remote…"}
+                </p>
+              </span>
+              <div className="settings-field-control settings-discord-status">
+                <span className={`settings-discord-dot${status?.url ? " connected" : ""}`} aria-hidden="true" />
+                <span>{status?.url ? "Ready" : "Not ready"}</span>
+                <button type="button" className="settings-button secondary" onClick={() => void refresh()} disabled={busy}>
+                  Refresh
+                </button>
+              </div>
+            </div>
+            {status?.qr_svg && (
+              <div className="settings-remote-card">
+                <div
+                  className="settings-remote-qr"
+                  dangerouslySetInnerHTML={{ __html: status.qr_svg }}
+                  aria-label="Phone Remote pairing QR code"
+                />
+                <div className="settings-remote-copy">
+                  <strong>Scan to pair a phone</strong>
+                  <p>Keep the phone and computer on the same Wi-Fi network. The request must be approved here.</p>
+                  <code>{status.pairing_url || status.url}</code>
+                </div>
+              </div>
+            )}
+            {pending.length > 0 && (
+              <div className="settings-remote-list">
+                <div className="settings-remote-list-title">Waiting for approval</div>
+                {pending.map((request) => (
+                  <div className="settings-remote-row" key={request.id}>
+                    <div>
+                      <strong>{request.name}</strong>
+                      <span>{new Date(request.created_at).toLocaleTimeString()}</span>
+                    </div>
+                    <div className="settings-remote-row-actions">
+                      <button type="button" className="settings-button primary" onClick={() => void approve(request.id)} disabled={busy}>
+                        Approve
+                      </button>
+                      <button type="button" className="settings-button secondary" onClick={() => void deny(request.id)} disabled={busy}>
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="settings-remote-list">
+              <div className="settings-remote-list-title">Paired devices</div>
+              {devices.length === 0 ? (
+                <p className="settings-mode-note">No paired phones yet.</p>
+              ) : (
+                devices.map((device) => (
+                  <div className="settings-remote-row" key={device.id}>
+                    <div>
+                      <strong>{device.name}</strong>
+                      <span>Paired {new Date(device.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <button type="button" className="settings-button danger" onClick={() => void revoke(device.id)} disabled={busy}>
+                      Remove
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function IntegritySection({ activeSection }: { activeSection: SettingsSectionId }) {
   const running = useIntegrityStore((state) => state.running);
   const progress = useIntegrityStore((state) => state.progress);
@@ -897,6 +1021,7 @@ export function Settings() {
             <AnalyzerSection activeSection={activeSection} />
             <LibrarySection {...sectionProps} />
             <DiscordSection activeSection={activeSection} />
+            <PhoneRemoteSection activeSection={activeSection} />
             <IntegritySection activeSection={activeSection} />
           </div>
         </div>
