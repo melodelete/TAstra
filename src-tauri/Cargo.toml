@@ -2,7 +2,7 @@
 name = "tastra"
 version = "0.1.0"
 description = "TAstra — local music library desktop player"
-authors = ["you"]
+authors = ["melodelete"]
 edition = "2024"
 
 [lib]
