@@ -9,7 +9,6 @@ import {
 } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  AudioLines,
   BarChart3,
   BookOpen,
   Clock,
@@ -346,7 +345,7 @@ function MainApp() {
             <i />
           </div>
           <Link to="/" className="titlebar-brand">
-            <AudioLines size={12} /> TAstra
+            <span className="titlebar-logo" aria-hidden="true" /> TAstra
             <span className="titlebar-version"> v0.1.0-beta</span>
           </Link>
           <TitlebarStats />

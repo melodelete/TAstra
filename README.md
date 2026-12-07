@@ -1,5 +1,5 @@
 # TAstra
-A Recreation of the local desktop music player, Astra by Boof2015 but built with Tauri v2.
+A local music desktop player in Tauri.
 
 ## Stack
 
@@ -78,6 +78,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 
 ## License
 This project is licensed under the GNU General Public License v3.0. See LICENSE for the full text.
+
+## Credits
+Inspired by Astra by Boof2015
 
 ## AI Declaration
 AI Was used to optimize code, and assist in playback
