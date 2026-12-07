@@ -254,8 +254,8 @@ impl AudioDecoder {
         debug_log!("[DECODER] run() started, initializing output device...");
         // Crossfade sources feed the outgoing decoder's channel instead of a device.
         if !self.source_mode {
-            if let Err(e) = self.init_output_device(None) {
-                debug_log!("[DECODER] Failed to initialize default audio device: {}", e);
+            if let Err(_e) = self.init_output_device(None) {
+                debug_log!("[DECODER] Failed to initialize default audio device: {}", _e);
             } else {
                 debug_log!("[DECODER] Output device initialized successfully");
             }

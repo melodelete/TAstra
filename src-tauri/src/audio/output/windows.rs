@@ -29,7 +29,6 @@ use super::{
     update_status, write_native_samples,
 };
 use crate::audio::state::PlaybackOutputMode;
-use crate::audio::state::SharedAudioState;
 use std::sync::Mutex;
 
 #[derive(Clone, Copy)]
@@ -234,7 +233,7 @@ fn prime_and_start(
     format: WireFormat,
     renderer: &mut PcmRenderer,
 ) -> Result<()> {
-    let samples = vec![0.0f32; buffer_size * block_align / bytes_per_sample(format)];
+    let mut samples = vec![0.0f32; buffer_size * block_align / bytes_per_sample(format)];
     let mut bytes = vec![0u8; buffer_size * block_align];
     renderer.render(&mut samples[..]);
     write_native_samples(&samples, format, &mut bytes);
@@ -385,9 +384,8 @@ fn wave_format(candidate: Candidate) -> windows::Win32::Media::Audio::WAVEFORMAT
     format.Format.nBlockAlign = block_align;
     format.Format.wBitsPerSample = candidate.container_bits;
     format.Format.cbSize = 22;
-    // SAFETY: `Samples` is a union of 16-bit fields; writing the valid-bits
-    // variant initializes the bytes that WASAPI reads for this format.
-    unsafe { format.Samples.wValidBitsPerSample = candidate.valid_bits };
+    // Writing the valid-bits variant initializes the union bytes WASAPI reads.
+    format.Samples.wValidBitsPerSample = candidate.valid_bits;
     format.dwChannelMask = channel_mask(candidate.channels);
     format.SubFormat = if candidate.float {
         KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
