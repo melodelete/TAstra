@@ -24,13 +24,19 @@ async function execute(command: PhoneRemoteCommand) {
       await invoke("audio_pause");
     } else if (action === "next") {
       const next = audio.nextTrack();
-      if (next) await invoke("audio_play_track", { path: next.path, startPos: 0 });
+      if (next)
+        await invoke("audio_play_track", { path: next.path, startPos: 0 });
     } else if (action === "previous") {
       const previous = audio.previousTrack();
-      if (previous) await invoke("audio_play_track", { path: previous.path, startPos: 0 });
+      if (previous)
+        await invoke("audio_play_track", { path: previous.path, startPos: 0 });
     } else if (action === "seek" && Number.isFinite(value)) {
       await invoke("audio_seek", { position: Math.max(0, value) });
-    } else if (action === "volume" && Number.isFinite(value) && audio.outputMode !== "bitperfect") {
+    } else if (
+      action === "volume" &&
+      Number.isFinite(value) &&
+      audio.outputMode !== "bitperfect"
+    ) {
       const volume = Math.max(0, Math.min(1, value));
       await invoke("audio_set_volume", { volume });
       audio.setVolume(volume);
@@ -42,11 +48,15 @@ async function execute(command: PhoneRemoteCommand) {
 
 export function usePhoneRemoteCommands() {
   useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))
+      return;
     let disposed = false;
-    const unlisten = listen<PhoneRemoteCommand>("phone-remote:command", (event) => {
-      if (!disposed) void execute(event.payload);
-    });
+    const unlisten = listen<PhoneRemoteCommand>(
+      "phone-remote:command",
+      (event) => {
+        if (!disposed) void execute(event.payload);
+      },
+    );
     return () => {
       disposed = true;
       void unlisten.then((off) => off());

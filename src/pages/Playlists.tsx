@@ -1,20 +1,55 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type DragEvent, type ReactNode, type UIEvent as ReactUIEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type DragEvent,
+  type ReactNode,
+  type UIEvent as ReactUIEvent,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  ListMusic, Plus, Trash2, X, Search, MoreVertical, Play, Shuffle, ChevronLeft, ChevronRight,
-  Edit2, Share2, Music2, Heart,
+  ListMusic,
+  Plus,
+  Upload,
+  Trash2,
+  X,
+  Search,
+  MoreVertical,
+  Play,
+  Shuffle,
+  ChevronLeft,
+  ChevronRight,
+  Edit2,
+  Share2,
+  Music2,
+  Heart,
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
 import { useAudioControls } from "../hooks/useAudioEvents";
 import {
-  BUILTIN_PLAYLIST_IDS, FAVORITES_PLAYLIST_ID, libraryPlaylistTracks,
+  BUILTIN_PLAYLIST_IDS,
+  FAVORITES_PLAYLIST_ID,
+  libraryImportPlaylist,
+  libraryPlaylistTracks,
 } from "../lib/api";
+import { pickPlaylistFile } from "../lib/playlistPicker";
 import { useStore } from "../store";
 
-type SortKey = "title" | "artist" | "album" | "year" | "duration" | "added" | "codec" | "play_count" | "rating";
+type SortKey =
+  | "title"
+  | "artist"
+  | "album"
+  | "year"
+  | "duration"
+  | "added"
+  | "codec"
+  | "play_count"
+  | "rating";
 type SortDirection = "asc" | "desc";
 type SortState = { key: SortKey; direction: SortDirection } | null;
-
 
 interface Track {
   id: number;
@@ -51,8 +86,14 @@ function normalizeSortText(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-function compareTextValue(a: string | null | undefined, b: string | null | undefined): number {
-  return normalizeSortText(a).localeCompare(normalizeSortText(b), undefined, { numeric: true, sensitivity: "base" });
+function compareTextValue(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): number {
+  return normalizeSortText(a).localeCompare(normalizeSortText(b), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
 }
 
 function compareWithDirection(value: number, direction: SortDirection): number {
@@ -60,11 +101,16 @@ function compareWithDirection(value: number, direction: SortDirection): number {
 }
 
 function toSortableDuration(value: number | null | undefined): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+    return null;
   return value;
 }
 
-function compareNullableDuration(a: number | null | undefined, b: number | null | undefined, direction: SortDirection): number {
+function compareNullableDuration(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  direction: SortDirection,
+): number {
   const aValue = toSortableDuration(a);
   const bValue = toSortableDuration(b);
   const aMissing = aValue === null;
@@ -75,7 +121,11 @@ function compareNullableDuration(a: number | null | undefined, b: number | null 
   return compareWithDirection(aValue - bValue, direction);
 }
 
-function compareNullableKey(a: string | null | undefined, b: string | null | undefined, direction: SortDirection): number {
+function compareNullableKey(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  direction: SortDirection,
+): number {
   const aValue = normalizeSortText(a);
   const bValue = normalizeSortText(b);
   const aMissing = aValue.length === 0;
@@ -86,7 +136,11 @@ function compareNullableKey(a: string | null | undefined, b: string | null | und
   return compareWithDirection(compareTextValue(aValue, bValue), direction);
 }
 
-function compareNullableRating(a: number | null | undefined, b: number | null | undefined, direction: SortDirection): number {
+function compareNullableRating(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  direction: SortDirection,
+): number {
   const aMissing = typeof a !== "number";
   const bMissing = typeof b !== "number";
   if (aMissing && bMissing) return 0;
@@ -95,7 +149,11 @@ function compareNullableRating(a: number | null | undefined, b: number | null | 
   return compareWithDirection((a ?? 0) - (b ?? 0), direction);
 }
 
-function compareNullableYear(a: string | null | undefined, b: string | null | undefined, direction: SortDirection): number {
+function compareNullableYear(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  direction: SortDirection,
+): number {
   const aYear = typeof a === "string" && a.trim() ? parseInt(a, 10) : null;
   const bYear = typeof b === "string" && b.trim() ? parseInt(b, 10) : null;
   const aMissing = aYear === null || !Number.isFinite(aYear);
@@ -110,24 +168,37 @@ function comparePlaylistTracksBySort(
   a: Track,
   b: Track,
   sortState: SortState,
-  ratings: Record<number, { rating: number; favorite: boolean }>
+  ratings: Record<number, { rating: number; favorite: boolean }>,
 ): number {
   if (!sortState) return 0;
-  
+
   if (sortState.key === "title") {
-    return compareWithDirection(compareTextValue(a.title, b.title), sortState.direction);
+    return compareWithDirection(
+      compareTextValue(a.title, b.title),
+      sortState.direction,
+    );
   }
   if (sortState.key === "artist") {
-    return compareWithDirection(compareTextValue(a.artist, b.artist), sortState.direction);
+    return compareWithDirection(
+      compareTextValue(a.artist, b.artist),
+      sortState.direction,
+    );
   }
   if (sortState.key === "album") {
-    return compareWithDirection(compareTextValue(a.album, b.album), sortState.direction);
+    return compareWithDirection(
+      compareTextValue(a.album, b.album),
+      sortState.direction,
+    );
   }
   if (sortState.key === "year") {
     return compareNullableYear(a.year, b.year, sortState.direction);
   }
   if (sortState.key === "duration") {
-    return compareNullableDuration(a.duration_sec, b.duration_sec, sortState.direction);
+    return compareNullableDuration(
+      a.duration_sec,
+      b.duration_sec,
+      sortState.direction,
+    );
   }
   if (sortState.key === "added") {
     // For now, sort by path as fallback
@@ -154,7 +225,11 @@ function formatDuration(seconds: number | null): string {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-function PlaylistArtwork({ trackPath, className, icon }: {
+function PlaylistArtwork({
+  trackPath,
+  className,
+  icon,
+}: {
   trackPath: string | null;
   className: string;
   icon: ReactNode;
@@ -162,13 +237,25 @@ function PlaylistArtwork({ trackPath, className, icon }: {
   const artCache = useStore((state) => state.artCache);
   const artwork = trackPath ? artCache[trackPath] : undefined;
   if (artwork) {
-    return <img className={`${className} is-image`} src={artwork} alt="" loading="lazy" decoding="async" />;
+    return (
+      <img
+        className={`${className} is-image`}
+        src={artwork}
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+    );
   }
   return <div className={className}>{icon}</div>;
 }
 
 function builtInPlaylistIcon(id: number, size: number): ReactNode {
-  return id === FAVORITES_PLAYLIST_ID ? <Heart size={size} /> : <Music2 size={size} />;
+  return id === FAVORITES_PLAYLIST_ID ? (
+    <Heart size={size} />
+  ) : (
+    <Music2 size={size} />
+  );
 }
 
 export function Playlists() {
@@ -178,10 +265,14 @@ export function Playlists() {
   const trackPreferences = useStore((state) => state.trackPreferences);
   const loadPlaylists = useStore((state) => state.loadPlaylists);
   const loadPlaylistTracks = useStore((state) => state.loadPlaylistTracks);
-  const clearSelectedPlaylist = useStore((state) => state.clearSelectedPlaylist);
+  const clearSelectedPlaylist = useStore(
+    (state) => state.clearSelectedPlaylist,
+  );
   const createPlaylist = useStore((state) => state.createPlaylist);
   const deletePlaylist = useStore((state) => state.deletePlaylist);
-  const removeTrackFromPlaylist = useStore((state) => state.removeTrackFromPlaylist);
+  const removeTrackFromPlaylist = useStore(
+    (state) => state.removeTrackFromPlaylist,
+  );
   const recordPlaylistPlay = useStore((state) => state.recordPlaylistPlay);
   const selectedTrack = useStore((state) => state.selectedTrack);
   const playingTrackId = useStore((state) => state.playingTrackId);
@@ -193,28 +284,42 @@ export function Playlists() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
   const [isPlaylistBrowser, setIsPlaylistBrowser] = useState(true);
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState("");
   const [trackSearchQuery, setTrackSearchQuery] = useState("");
   const [sortState, setSortState] = useState<SortState>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
-  const [isCreatePlaylistModalOpen, setIsCreatePlaylistModalOpen] = useState(false);
+  const [isCreatePlaylistModalOpen, setIsCreatePlaylistModalOpen] =
+    useState(false);
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
-  const [contextMenuPosition, setContextMenuPosition] = useState({ x: 0, y: 0 });
-  const [contextMenuPlaylistId, setContextMenuPlaylistId] = useState<number | null>(null);
-  const [draggedPlaylistId, setDraggedPlaylistId] = useState<number | null>(null);
+  const [contextMenuPosition, setContextMenuPosition] = useState({
+    x: 0,
+    y: 0,
+  });
+  const [contextMenuPlaylistId, setContextMenuPlaylistId] = useState<
+    number | null
+  >(null);
+  const [draggedPlaylistId, setDraggedPlaylistId] = useState<number | null>(
+    null,
+  );
   const [isDetailHeaderCollapsed, setIsDetailHeaderCollapsed] = useState(false);
   const [isTrackContextMenuOpen, setIsTrackContextMenuOpen] = useState(false);
-  const [trackContextMenuPosition, setTrackContextMenuPosition] = useState({ x: 0, y: 0 });
-  const [trackContextMenuTrack, setTrackContextMenuTrack] = useState<Track | null>(null);
-  
+  const [trackContextMenuPosition, setTrackContextMenuPosition] = useState({
+    x: 0,
+    y: 0,
+  });
+  const [trackContextMenuTrack, setTrackContextMenuTrack] =
+    useState<Track | null>(null);
+
   const detailHeaderRef = useRef<HTMLElement | null>(null);
   const playlistBrowserSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void loadPlaylists().catch((reason: unknown) =>
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(reason instanceof Error ? reason.message : String(reason)),
     );
   }, [loadPlaylists]);
 
@@ -301,7 +406,7 @@ export function Playlists() {
     const playlist = playlists.find((p) => p.id === playlistId);
     if (playlist && window.confirm(`Delete playlist "${playlist.name}"?`)) {
       void deletePlaylist(playlistId).catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : String(reason))
+        setError(reason instanceof Error ? reason.message : String(reason)),
       );
     }
     setIsContextMenuOpen(false);
@@ -330,7 +435,7 @@ export function Playlists() {
     setIsPlaylistBrowser(false);
     setSearchParams({ playlist: String(playlistId) }, { replace: true });
     await loadPlaylistTracks(playlistId).catch((reason: unknown) =>
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(reason instanceof Error ? reason.message : String(reason)),
     );
   };
 
@@ -342,7 +447,36 @@ export function Playlists() {
     setSortState(null);
   };
 
-  const handlePlaylistContextMenu = (event: React.MouseEvent<HTMLElement>, playlistId: number) => {
+  const handleImportPlaylist = async () => {
+    setError(null);
+    setNotice(null);
+    let selected: string | null = null;
+    try {
+      selected = await pickPlaylistFile();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      return;
+    }
+    if (!selected) return;
+    setImportBusy(true);
+    try {
+      const result = await libraryImportPlaylist(selected);
+      await loadPlaylists();
+      await selectPlaylist(result.playlist_id);
+      const imported = `${result.imported} track${result.imported === 1 ? "" : "s"}`;
+      const skipped = result.skipped > 0 ? `, ${result.skipped} skipped` : "";
+      setNotice(`Imported ${imported}${skipped} into “${result.name}”.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handlePlaylistContextMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    playlistId: number,
+  ) => {
     if (BUILTIN_PLAYLIST_IDS.includes(playlistId)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -359,26 +493,38 @@ export function Playlists() {
     setIsTrackContextMenuOpen(true);
   };
 
-  const handleDragStart = (event: DragEvent<HTMLLIElement>, playlistId: number) => {
+  const handleDragStart = (
+    event: DragEvent<HTMLLIElement>,
+    playlistId: number,
+  ) => {
     setDraggedPlaylistId(playlistId);
     event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("application/x-astra-playlist", String(playlistId));
+    event.dataTransfer.setData(
+      "application/x-astra-playlist",
+      String(playlistId),
+    );
   };
 
   const handleDragEnd = () => {
     setDraggedPlaylistId(null);
   };
 
-  const handleDragOver = (event: DragEvent<HTMLLIElement>, _targetPlaylistId: number) => {
+  const handleDragOver = (
+    event: DragEvent<HTMLLIElement>,
+    _targetPlaylistId: number,
+  ) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
   };
 
-  const handleDrop = (event: DragEvent<HTMLLIElement>, _targetPlaylistId: number) => {
+  const handleDrop = (
+    event: DragEvent<HTMLLIElement>,
+    _targetPlaylistId: number,
+  ) => {
     event.preventDefault();
     const transferredPlaylistId = Number.parseInt(
       event.dataTransfer.getData("application/x-astra-playlist"),
-      10
+      10,
     );
     const sourcePlaylistId = Number.isInteger(transferredPlaylistId)
       ? transferredPlaylistId
@@ -388,7 +534,10 @@ export function Playlists() {
     // Would implement reorder here
   };
 
-  const handleTrackDragStart = (event: DragEvent<HTMLDivElement>, track: Track) => {
+  const handleTrackDragStart = (
+    event: DragEvent<HTMLDivElement>,
+    track: Track,
+  ) => {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-astra-track", track.path);
   };
@@ -411,10 +560,11 @@ export function Playlists() {
     const target = event.currentTarget;
     if (target.scrollHeight <= target.clientHeight + 1) return;
 
-    const collapseDistance = detailHeaderRef.current?.getBoundingClientRect().height ?? 200;
+    const collapseDistance =
+      detailHeaderRef.current?.getBoundingClientRect().height ?? 200;
     setIsDetailHeaderCollapsed((isCollapsed) => {
       const scrollTop = target.scrollTop;
-      
+
       if (!isCollapsed && scrollTop > collapseDistance) return true;
       if (isCollapsed && scrollTop < collapseDistance / 2) return false;
       return isCollapsed;
@@ -433,19 +583,22 @@ export function Playlists() {
     setIsPlaylistBrowser(false);
     if (playlistId === selectedPlaylistId) return;
     void loadPlaylistTracks(playlistId).catch((reason: unknown) =>
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(reason instanceof Error ? reason.message : String(reason)),
     );
   }, [playlistParam, selectedPlaylistId, loadPlaylistTracks]);
 
   const playPlaylist = async (playlistId: number, trackIndex = 0) => {
     setError(null);
     try {
-      const tracks = playlistId === selectedPlaylistId
-        ? playlistTracks
-        : await libraryPlaylistTracks(playlistId);
+      const tracks =
+        playlistId === selectedPlaylistId
+          ? playlistTracks
+          : await libraryPlaylistTracks(playlistId);
       if (!tracks.length) return;
       const startIndex = Math.min(Math.max(trackIndex, 0), tracks.length - 1);
-      await playCollection(tracks, startIndex, { shuffleStart: startIndex === 0 });
+      await playCollection(tracks, startIndex, {
+        shuffleStart: startIndex === 0,
+      });
       if (playlistId !== FAVORITES_PLAYLIST_ID) {
         await recordPlaylistPlay(playlistId);
       }
@@ -463,21 +616,34 @@ export function Playlists() {
   const filteredPlaylists = useMemo(() => {
     const query = playlistSearchQuery.trim().toLowerCase();
     if (!query) return playlists;
-    return playlists.filter((playlist) => playlist.name.toLowerCase().includes(query));
+    return playlists.filter((playlist) =>
+      playlist.name.toLowerCase().includes(query),
+    );
   }, [playlists, playlistSearchQuery]);
 
   // Sort and filter tracks for detail view
   const sortedTracks = useMemo(() => {
     if (!sortState) return playlistTracks;
-    
-    const indexedTracks = playlistTracks.map((track, index) => ({ track, index }));
+
+    const indexedTracks = playlistTracks.map((track, index) => ({
+      track,
+      index,
+    }));
     indexedTracks.sort((left, right) => {
-      const comparison = comparePlaylistTracksBySort(left.track, right.track, sortState, trackPreferences);
+      const comparison = comparePlaylistTracksBySort(
+        left.track,
+        right.track,
+        sortState,
+        trackPreferences,
+      );
       if (comparison !== 0) return comparison;
-      
-      const pathComparison = compareTextValue(left.track.path, right.track.path);
+
+      const pathComparison = compareTextValue(
+        left.track.path,
+        right.track.path,
+      );
       if (pathComparison !== 0) return pathComparison;
-      
+
       return left.index - right.index;
     });
 
@@ -487,19 +653,28 @@ export function Playlists() {
   const filteredTracks = useMemo(() => {
     const query = trackSearchQuery.trim().toLowerCase();
     if (!query) return sortedTracks;
-    return sortedTracks.filter((track) => 
-      track.title?.toLowerCase().includes(query) ||
-      track.artist?.toLowerCase().includes(query) ||
-      track.album?.toLowerCase().includes(query)
+    return sortedTracks.filter(
+      (track) =>
+        track.title?.toLowerCase().includes(query) ||
+        track.artist?.toLowerCase().includes(query) ||
+        track.album?.toLowerCase().includes(query),
     );
   }, [sortedTracks, trackSearchQuery]);
 
-  const isPlaylistBrowserView = isPlaylistBrowser && selectedPlaylistId === null;
+  const isPlaylistBrowserView =
+    isPlaylistBrowser && selectedPlaylistId === null;
   const currentPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
-  const isBuiltInPlaylist = selectedPlaylistId !== null && BUILTIN_PLAYLIST_IDS.includes(selectedPlaylistId);
-  const currentArtwork = currentPlaylist?.track_path ? artCache[currentPlaylist.track_path] : undefined;
+  const isBuiltInPlaylist =
+    selectedPlaylistId !== null &&
+    BUILTIN_PLAYLIST_IDS.includes(selectedPlaylistId);
+  const currentArtwork = currentPlaylist?.track_path
+    ? artCache[currentPlaylist.track_path]
+    : undefined;
   const collectionDuration = useMemo(() => {
-    const seconds = filteredTracks.reduce((total, track) => total + Math.max(0, track.duration_sec ?? 0), 0);
+    const seconds = filteredTracks.reduce(
+      (total, track) => total + Math.max(0, track.duration_sec ?? 0),
+      0,
+    );
     if (seconds < 60) return null;
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor((seconds % 3600) / 60);
@@ -518,12 +693,16 @@ export function Playlists() {
               <h1 className="page-title">Playlists</h1>
             </>
           ) : (
-            <button className="playlist-back-button" onClick={handleBack} aria-label="Back to playlists">
+            <button
+              className="playlist-back-button"
+              onClick={handleBack}
+              aria-label="Back to playlists"
+            >
               <ChevronLeft size={20} />
             </button>
           )}
         </div>
-        
+
         {isPlaylistBrowserView ? (
           <div className="playlist-header-right">
             <div className="playlist-search-wrapper">
@@ -538,7 +717,17 @@ export function Playlists() {
                 aria-label="Search playlists"
               />
             </div>
-            <button className="playlist-action-button primary" onClick={handleOpenCreatePlaylist}>
+            <button
+              className="playlist-action-button secondary"
+              onClick={() => void handleImportPlaylist()}
+              disabled={importBusy}
+            >
+              <Upload size={16} /> {importBusy ? "Importing…" : "Import"}
+            </button>
+            <button
+              className="playlist-action-button primary"
+              onClick={handleOpenCreatePlaylist}
+            >
               <Plus size={16} /> New Playlist
             </button>
           </div>
@@ -557,14 +746,19 @@ export function Playlists() {
             </div>
             <div className="playlist-sort-controls">
               <select
-                value={sortState ? `${sortState.key}:${sortState.direction}` : ""}
+                value={
+                  sortState ? `${sortState.key}:${sortState.direction}` : ""
+                }
                 onChange={(e) => {
                   const value = e.target.value;
                   if (!value) {
                     setSortState(null);
                     return;
                   }
-                  const [key, direction] = value.split(":") as [SortKey, SortDirection];
+                  const [key, direction] = value.split(":") as [
+                    SortKey,
+                    SortDirection,
+                  ];
                   setSortState({ key, direction });
                 }}
                 className="playlist-sort-select"
@@ -573,8 +767,12 @@ export function Playlists() {
                 <option value="">Default Order</option>
                 {SORT_OPTIONS.map((option) => (
                   <optgroup label={option.label}>
-                    <option value={`${option.key}:asc`}>▲ {option.label}</option>
-                    <option value={`${option.key}:desc`}>▼ {option.label}</option>
+                    <option value={`${option.key}:asc`}>
+                      ▲ {option.label}
+                    </option>
+                    <option value={`${option.key}:desc`}>
+                      ▼ {option.label}
+                    </option>
                   </optgroup>
                 ))}
               </select>
@@ -592,7 +790,9 @@ export function Playlists() {
               <button
                 className="playlist-action-button danger"
                 title="Delete playlist"
-                onClick={() => currentPlaylist && handleDeletePlaylist(currentPlaylist.id)}
+                onClick={() =>
+                  currentPlaylist && handleDeletePlaylist(currentPlaylist.id)
+                }
               >
                 <Trash2 size={16} />
               </button>
@@ -601,7 +801,16 @@ export function Playlists() {
         )}
       </header>
 
-      {error && <p className="playlist-error" role="alert">{error}</p>}
+      {error && (
+        <p className="playlist-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="playlist-notice" role="status">
+          {notice}
+        </p>
+      )}
 
       {isPlaylistBrowserView ? (
         <section className="playlist-browser">
@@ -609,10 +818,25 @@ export function Playlists() {
             <div className="playlist-empty-state">
               <ListMusic size={48} />
               <h2>No playlists yet</h2>
-              <p>Create a playlist to start organizing your music.</p>
-              <button className="playlist-action-button primary" onClick={handleOpenCreatePlaylist}>
-                <Plus size={16} /> Create Playlist
-              </button>
+              <p>
+                Create a playlist or import an M3U/PLS file to start organizing
+                your music.
+              </p>
+              <div className="playlist-empty-actions">
+                <button
+                  className="playlist-action-button primary"
+                  onClick={handleOpenCreatePlaylist}
+                >
+                  <Plus size={16} /> Create Playlist
+                </button>
+                <button
+                  className="playlist-action-button secondary"
+                  onClick={() => void handleImportPlaylist()}
+                  disabled={importBusy}
+                >
+                  <Upload size={16} /> {importBusy ? "Importing…" : "Import"}
+                </button>
+              </div>
             </div>
           ) : (
             <ul className="playlist-grid" role="list">
@@ -625,7 +849,9 @@ export function Playlists() {
                   onDragEnd={handleDragEnd}
                   onDragOver={(e) => handleDragOver(e, playlist.id)}
                   onDrop={(e) => handleDrop(e, playlist.id)}
-                  onContextMenu={(e) => handlePlaylistContextMenu(e, playlist.id)}
+                  onContextMenu={(e) =>
+                    handlePlaylistContextMenu(e, playlist.id)
+                  }
                   onClick={() => void selectPlaylist(playlist.id)}
                 >
                   <PlaylistArtwork
@@ -635,7 +861,9 @@ export function Playlists() {
                   />
                   <div className="playlist-card-info">
                     <h3 className="playlist-card-name">{playlist.name}</h3>
-                    <span className="playlist-card-count">{playlist.track_count} tracks</span>
+                    <span className="playlist-card-count">
+                      {playlist.track_count} tracks
+                    </span>
                   </div>
                   <div className="playlist-card-actions">
                     <button
@@ -667,14 +895,30 @@ export function Playlists() {
           )}
         </section>
       ) : (
-        <section className="playlist-detail" onScroll={handlePlaylistContentScroll}>
+        <section
+          className="playlist-detail"
+          onScroll={handlePlaylistContentScroll}
+        >
           <header
             ref={detailHeaderRef}
             className={`library-detail-header${isDetailHeaderCollapsed ? " is-collapsed" : ""}`}
-            style={{ "--library-detail-art": currentArtwork ? `url("${currentArtwork}")` : "none" } as CSSProperties}
+            style={
+              {
+                "--library-detail-art": currentArtwork
+                  ? `url("${currentArtwork}")`
+                  : "none",
+              } as CSSProperties
+            }
           >
-            {currentArtwork && <div className="library-detail-hero-backdrop" aria-hidden="true" />}
-            <div className={`library-detail-artwork${currentArtwork ? " is-image" : ""}`}>
+            {currentArtwork && (
+              <div
+                className="library-detail-hero-backdrop"
+                aria-hidden="true"
+              />
+            )}
+            <div
+              className={`library-detail-artwork${currentArtwork ? " is-image" : ""}`}
+            >
               {currentArtwork ? (
                 <img src={currentArtwork} alt="" />
               ) : (
@@ -684,7 +928,9 @@ export function Playlists() {
             <div className="library-detail-copy">
               <div className="library-detail-eyebrow-row">
                 <span className="library-detail-eyebrow">
-                  {selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "FAVORITES" : "PLAYLIST"}
+                  {selectedPlaylistId === FAVORITES_PLAYLIST_ID
+                    ? "FAVORITES"
+                    : "PLAYLIST"}
                 </span>
               </div>
               {isRenaming ? (
@@ -700,14 +946,19 @@ export function Playlists() {
               ) : (
                 <h2
                   title={currentPlaylist?.name}
-                  onContextMenu={(e) => currentPlaylist && handlePlaylistContextMenu(e, currentPlaylist.id)}
+                  onContextMenu={(e) =>
+                    currentPlaylist &&
+                    handlePlaylistContextMenu(e, currentPlaylist.id)
+                  }
                 >
                   {currentPlaylist?.name}
                 </h2>
               )}
               <div className="library-detail-meta-row">
                 <span className="library-detail-meta">
-                  {[`${filteredTracks.length} tracks`, collectionDuration].filter(Boolean).join(" · ")}
+                  {[`${filteredTracks.length} tracks`, collectionDuration]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </div>
             </div>
@@ -715,20 +966,26 @@ export function Playlists() {
               <button
                 type="button"
                 className="library-detail-action is-play"
-                onClick={() => selectedPlaylistId && void playPlaylist(selectedPlaylistId)}
+                onClick={() =>
+                  selectedPlaylistId && void playPlaylist(selectedPlaylistId)
+                }
                 disabled={!filteredTracks.length}
                 title={`Play ${currentPlaylist?.name ?? "playlist"}`}
               >
-                <Play size={14} fill="currentColor" /><span>Play</span>
+                <Play size={14} fill="currentColor" />
+                <span>Play</span>
               </button>
               <button
                 type="button"
                 className="library-detail-action"
-                onClick={() => selectedPlaylistId && void shufflePlaylist(selectedPlaylistId)}
+                onClick={() =>
+                  selectedPlaylistId && void shufflePlaylist(selectedPlaylistId)
+                }
                 disabled={!filteredTracks.length}
                 title={`Shuffle ${currentPlaylist?.name ?? "playlist"}`}
               >
-                <Shuffle size={14} /><span>Shuffle</span>
+                <Shuffle size={14} />
+                <span>Shuffle</span>
               </button>
             </div>
           </header>
@@ -745,20 +1002,62 @@ export function Playlists() {
                 </p>
               </div>
             ) : (
-              <div className="playlist-track-table" onDragOver={handleTrackDragOver} onDrop={handleTrackDrop}>
+              <div
+                className="playlist-track-table"
+                onDragOver={handleTrackDragOver}
+                onDrop={handleTrackDrop}
+              >
                 <div className="playlist-track-header">
-                  <div className="playlist-track-col playlist-track-col-number">#</div>
-                  <div className="playlist-track-col playlist-track-col-title" onClick={() => handleSortColumnToggle("title")}>
-                    Title {sortState?.key === "title" && (sortState.direction === "asc" ? <ChevronUp /> : <ChevronDown />)}
+                  <div className="playlist-track-col playlist-track-col-number">
+                    #
                   </div>
-                  <div className="playlist-track-col playlist-track-col-artist" onClick={() => handleSortColumnToggle("artist")}>
-                    Artist {sortState?.key === "artist" && (sortState.direction === "asc" ? <ChevronUp /> : <ChevronDown />)}
+                  <div
+                    className="playlist-track-col playlist-track-col-title"
+                    onClick={() => handleSortColumnToggle("title")}
+                  >
+                    Title{" "}
+                    {sortState?.key === "title" &&
+                      (sortState.direction === "asc" ? (
+                        <ChevronUp />
+                      ) : (
+                        <ChevronDown />
+                      ))}
                   </div>
-                  <div className="playlist-track-col playlist-track-col-album" onClick={() => handleSortColumnToggle("album")}>
-                    Album {sortState?.key === "album" && (sortState.direction === "asc" ? <ChevronUp /> : <ChevronDown />)}
+                  <div
+                    className="playlist-track-col playlist-track-col-artist"
+                    onClick={() => handleSortColumnToggle("artist")}
+                  >
+                    Artist{" "}
+                    {sortState?.key === "artist" &&
+                      (sortState.direction === "asc" ? (
+                        <ChevronUp />
+                      ) : (
+                        <ChevronDown />
+                      ))}
                   </div>
-                  <div className="playlist-track-col playlist-track-col-duration" onClick={() => handleSortColumnToggle("duration")}>
-                    Duration {sortState?.key === "duration" && (sortState.direction === "asc" ? <ChevronUp /> : <ChevronDown />)}
+                  <div
+                    className="playlist-track-col playlist-track-col-album"
+                    onClick={() => handleSortColumnToggle("album")}
+                  >
+                    Album{" "}
+                    {sortState?.key === "album" &&
+                      (sortState.direction === "asc" ? (
+                        <ChevronUp />
+                      ) : (
+                        <ChevronDown />
+                      ))}
+                  </div>
+                  <div
+                    className="playlist-track-col playlist-track-col-duration"
+                    onClick={() => handleSortColumnToggle("duration")}
+                  >
+                    Duration{" "}
+                    {sortState?.key === "duration" &&
+                      (sortState.direction === "asc" ? (
+                        <ChevronUp />
+                      ) : (
+                        <ChevronDown />
+                      ))}
                   </div>
                 </div>
                 {filteredTracks.map((track, index) => {
@@ -775,7 +1074,11 @@ export function Playlists() {
                     >
                       <div className="playlist-track-col playlist-track-col-number">
                         {index + 1}
-                        {isPlaying && <span className="playing-indicator"><Music2 size={12} /></span>}
+                        {isPlaying && (
+                          <span className="playing-indicator">
+                            <Music2 size={12} />
+                          </span>
+                        )}
                       </div>
                       <div className="playlist-track-col playlist-track-col-title">
                         <TrackRow
@@ -785,24 +1088,46 @@ export function Playlists() {
                           isPlaying={isPlaying}
                           compact
                           showIndex={false}
-                          visibleColumns={{ artist: false, album: false, codec: false }}
+                          visibleColumns={{
+                            artist: false,
+                            album: false,
+                            codec: false,
+                          }}
                           onPlay={() => {
                             if (!selectedPlaylistId) return;
-                            const playlistIndex = playlistTracks.findIndex((item) => item.id === track.id);
-                            void playPlaylist(selectedPlaylistId, Math.max(playlistIndex, 0));
+                            const playlistIndex = playlistTracks.findIndex(
+                              (item) => item.id === track.id,
+                            );
+                            void playPlaylist(
+                              selectedPlaylistId,
+                              Math.max(playlistIndex, 0),
+                            );
                           }}
                         />
                       </div>
-                      <div className="playlist-track-col playlist-track-col-artist">{track.artist || "Unknown Artist"}</div>
-                      <div className="playlist-track-col playlist-track-col-album">{track.album || "Unknown Album"}</div>
-                      <div className="playlist-track-col playlist-track-col-duration">{formatDuration(track.duration_sec)}</div>
+                      <div className="playlist-track-col playlist-track-col-artist">
+                        {track.artist || "Unknown Artist"}
+                      </div>
+                      <div className="playlist-track-col playlist-track-col-album">
+                        {track.album || "Unknown Album"}
+                      </div>
+                      <div className="playlist-track-col playlist-track-col-duration">
+                        {formatDuration(track.duration_sec)}
+                      </div>
                       <button
                         className="playlist-track-remove"
                         aria-label={`Remove ${track.title || "track"} from ${selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "favorites" : "playlist"}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          void removeTrackFromPlaylist(selectedPlaylistId!, track.id).catch((reason: unknown) =>
-                            setError(reason instanceof Error ? reason.message : String(reason))
+                          void removeTrackFromPlaylist(
+                            selectedPlaylistId!,
+                            track.id,
+                          ).catch((reason: unknown) =>
+                            setError(
+                              reason instanceof Error
+                                ? reason.message
+                                : String(reason),
+                            ),
                           );
                         }}
                       >
@@ -823,10 +1148,17 @@ export function Playlists() {
           style={{ left: contextMenuPosition.x, top: contextMenuPosition.y }}
           role="menu"
         >
-          <button role="menuitem" onClick={() => handleRenamePlaylist(contextMenuPlaylistId!)}>
+          <button
+            role="menuitem"
+            onClick={() => handleRenamePlaylist(contextMenuPlaylistId!)}
+          >
             <Edit2 size={14} /> Rename
           </button>
-          <button role="menuitem" className="danger" onClick={() => handleDeletePlaylist(contextMenuPlaylistId!)}>
+          <button
+            role="menuitem"
+            className="danger"
+            onClick={() => handleDeletePlaylist(contextMenuPlaylistId!)}
+          >
             <Trash2 size={14} /> Delete
           </button>
         </div>
@@ -835,43 +1167,74 @@ export function Playlists() {
       {isTrackContextMenuOpen && trackContextMenuTrack && (
         <div
           className="context-menu"
-          style={{ left: trackContextMenuPosition.x, top: trackContextMenuPosition.y }}
+          style={{
+            left: trackContextMenuPosition.x,
+            top: trackContextMenuPosition.y,
+          }}
           role="menu"
         >
-          <button role="menuitem" onClick={() => {
-            setIsTrackContextMenuOpen(false);
-            if (selectedPlaylistId) {
-              const index = playlistTracks.findIndex((track) => track.id === trackContextMenuTrack.id);
-              void playPlaylist(selectedPlaylistId, Math.max(index, 0));
-            }
-          }}>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setIsTrackContextMenuOpen(false);
+              if (selectedPlaylistId) {
+                const index = playlistTracks.findIndex(
+                  (track) => track.id === trackContextMenuTrack.id,
+                );
+                void playPlaylist(selectedPlaylistId, Math.max(index, 0));
+              }
+            }}
+          >
             <Play size={14} /> Play
           </button>
           <button role="menuitem">
             <Share2 size={14} /> Share
           </button>
           <hr />
-          <button role="menuitem" className="danger" onClick={() => {
-            selectedPlaylistId && void removeTrackFromPlaylist(selectedPlaylistId, trackContextMenuTrack.id).catch((reason: unknown) =>
-              setError(reason instanceof Error ? reason.message : String(reason))
-            );
-            setIsTrackContextMenuOpen(false);
-          }}>
-            <X size={14} /> Remove from {selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "favorites" : "playlist"}
+          <button
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              selectedPlaylistId &&
+                void removeTrackFromPlaylist(
+                  selectedPlaylistId,
+                  trackContextMenuTrack.id,
+                ).catch((reason: unknown) =>
+                  setError(
+                    reason instanceof Error ? reason.message : String(reason),
+                  ),
+                );
+              setIsTrackContextMenuOpen(false);
+            }}
+          >
+            <X size={14} /> Remove from{" "}
+            {selectedPlaylistId === FAVORITES_PLAYLIST_ID
+              ? "favorites"
+              : "playlist"}
           </button>
         </div>
       )}
 
       {isCreatePlaylistModalOpen && (
-        <div className="modal-overlay" onClick={() => setIsCreatePlaylistModalOpen(false)}>
+        <div
+          className="modal-overlay"
+          onClick={() => setIsCreatePlaylistModalOpen(false)}
+        >
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <header className="modal-header">
               <h2>Create Playlist</h2>
-              <button className="modal-close" onClick={() => setIsCreatePlaylistModalOpen(false)} aria-label="Close">
+              <button
+                className="modal-close"
+                onClick={() => setIsCreatePlaylistModalOpen(false)}
+                aria-label="Close"
+              >
                 <X size={20} />
               </button>
             </header>
-            <form onSubmit={(e) => void submitPlaylist(e)} className="modal-body">
+            <form
+              onSubmit={(e) => void submitPlaylist(e)}
+              className="modal-body"
+            >
               <input
                 type="text"
                 value={name}
@@ -882,10 +1245,18 @@ export function Playlists() {
                 className="modal-input"
               />
               <div className="modal-actions">
-                <button type="button" className="modal-button secondary" onClick={() => setIsCreatePlaylistModalOpen(false)}>
+                <button
+                  type="button"
+                  className="modal-button secondary"
+                  onClick={() => setIsCreatePlaylistModalOpen(false)}
+                >
                   Cancel
                 </button>
-                <button type="submit" className="modal-button primary" disabled={!name.trim()}>
+                <button
+                  type="submit"
+                  className="modal-button primary"
+                  disabled={!name.trim()}
+                >
                   Create
                 </button>
               </div>
@@ -899,8 +1270,30 @@ export function Playlists() {
 
 // Helper icons
 function ChevronUp({ size = 12 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="18 15 12 9 6 15" /></svg>;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <polyline points="18 15 12 9 6 15" />
+    </svg>
+  );
 }
 function ChevronDown({ size = 12 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="6 9 12 15 18 9" /></svg>;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <polyline points="6 9 12 15 18 9" />
+    </svg>
+  );
 }

@@ -178,10 +178,14 @@ function accentRgb(hex: string): string {
 function deriveHover(hex: string, light: boolean): string {
   const normalized = normalizeHexColor(hex);
   if (!normalized) return hex;
-  const channels = [1, 3, 5].map((start) => parseInt(normalized.slice(start, start + 2), 16));
+  const channels = [1, 3, 5].map((start) =>
+    parseInt(normalized.slice(start, start + 2), 16),
+  );
   const adjusted = channels.map((channel) => {
     const next = light ? channel * 0.85 : channel + (255 - channel) * 0.35;
-    return Math.max(0, Math.min(255, Math.round(next))).toString(16).padStart(2, "0");
+    return Math.max(0, Math.min(255, Math.round(next)))
+      .toString(16)
+      .padStart(2, "0");
   });
   return `#${adjusted.join("")}`;
 }
@@ -195,15 +199,18 @@ function applyTheme(
   const preset = presetById(presetId);
   const fallbackAccent = normalizeHexColor(customAccent ?? "") ?? preset.accent;
   const coverAccent = normalizeHexColor(coverArtAccent ?? "");
-  const accent = accentSource === "cover-art" && coverAccent ? coverAccent : fallbackAccent;
-  const hover = accent === preset.accent
-    ? preset.accentHover
-    : deriveHover(accent, Boolean(preset.isLight));
+  const accent =
+    accentSource === "cover-art" && coverAccent ? coverAccent : fallbackAccent;
+  const hover =
+    accent === preset.accent
+      ? preset.accentHover
+      : deriveHover(accent, Boolean(preset.isLight));
   if (typeof document === "undefined") return accent;
 
   const root = document.documentElement;
   const rgb = accentRgb(accent);
-  const set = (name: string, value: string) => root.style.setProperty(name, value);
+  const set = (name: string, value: string) =>
+    root.style.setProperty(name, value);
 
   set("--bg", preset.bg);
   set("--bg-secondary", preset.bgSecondary);
@@ -222,14 +229,32 @@ function applyTheme(
   set("--theme-panel", preset.surface);
   set("--theme-panel-strong", preset.bgSecondary);
   set("--theme-input", preset.isLight ? "#ffffff" : "#070809");
-  set("--theme-shadow", preset.isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(0, 0, 0, 0.4)");
-  set("--theme-scrim", preset.isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(0, 0, 0, 0.6)");
+  set(
+    "--theme-shadow",
+    preset.isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(0, 0, 0, 0.4)",
+  );
+  set(
+    "--theme-scrim",
+    preset.isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(0, 0, 0, 0.6)",
+  );
   set("--stage-bg", preset.isLight ? "#f1f4f8" : preset.bg);
-  set("--stage-surface", preset.isLight ? "rgba(255, 255, 255, 0.92)" : preset.surface);
+  set(
+    "--stage-surface",
+    preset.isLight ? "rgba(255, 255, 255, 0.92)" : preset.surface,
+  );
   set("--stage-border", preset.border);
-  set("--stage-grid", preset.isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.1)");
-  set("--stage-text", preset.isLight ? "rgba(15, 23, 42, 0.82)" : "rgba(255, 255, 255, 0.88)");
-  set("--stage-text-muted", preset.isLight ? "rgba(15, 23, 42, 0.48)" : "rgba(255, 255, 255, 0.46)");
+  set(
+    "--stage-grid",
+    preset.isLight ? "rgba(15, 23, 42, 0.13)" : "rgba(255, 255, 255, 0.1)",
+  );
+  set(
+    "--stage-text",
+    preset.isLight ? "rgba(15, 23, 42, 0.82)" : "rgba(255, 255, 255, 0.88)",
+  );
+  set(
+    "--stage-text-muted",
+    preset.isLight ? "rgba(15, 23, 42, 0.48)" : "rgba(255, 255, 255, 0.46)",
+  );
   root.dataset.themePreset = preset.id;
   root.dataset.themeTone = preset.isLight ? "light" : "dark";
   return accent;
@@ -241,8 +266,12 @@ function normalizeUiScale(value: unknown): number {
   }
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return DEFAULT_UI_SCALE_PERCENT;
-  const snapped = Math.round(numeric / UI_SCALE_STEP_PERCENT) * UI_SCALE_STEP_PERCENT;
-  return Math.max(MIN_UI_SCALE_PERCENT, Math.min(MAX_UI_SCALE_PERCENT, snapped));
+  const snapped =
+    Math.round(numeric / UI_SCALE_STEP_PERCENT) * UI_SCALE_STEP_PERCENT;
+  return Math.max(
+    MIN_UI_SCALE_PERCENT,
+    Math.min(MAX_UI_SCALE_PERCENT, snapped),
+  );
 }
 
 function applyUiScale(percent: number): number {
@@ -250,7 +279,10 @@ function applyUiScale(percent: number): number {
   if (typeof document !== "undefined") {
     const scale = normalized / 100;
     document.documentElement.style.setProperty("--ui-scale", String(scale));
-    document.documentElement.style.setProperty("--ui-scale-size", `${100 / scale}%`);
+    document.documentElement.style.setProperty(
+      "--ui-scale-size",
+      `${100 / scale}%`,
+    );
   }
   return normalized;
 }
@@ -272,26 +304,35 @@ function readSavedTheme(): {
     };
   }
   try {
-    const parsed = JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? "{}") as {
+    const parsed = JSON.parse(
+      localStorage.getItem(THEME_STORAGE_KEY) ?? "{}",
+    ) as {
       presetId?: unknown;
       customAccent?: unknown;
       accentSource?: unknown;
       coverArtAccentMethod?: unknown;
     };
-    const presetId = THEME_PRESETS.some((preset) => preset.id === parsed.presetId)
-      ? parsed.presetId as ThemePresetId
+    const presetId = THEME_PRESETS.some(
+      (preset) => preset.id === parsed.presetId,
+    )
+      ? (parsed.presetId as ThemePresetId)
       : DEFAULT_THEME_PRESET_ID;
-    const customAccent = typeof parsed.customAccent === "string"
-      ? normalizeHexColor(parsed.customAccent)
-      : null;
+    const customAccent =
+      typeof parsed.customAccent === "string"
+        ? normalizeHexColor(parsed.customAccent)
+        : null;
     return {
       presetId,
       customAccent,
       accentSource: parsed.accentSource === "cover-art" ? "cover-art" : "theme",
-      coverArtAccentMethod: parsed.coverArtAccentMethod === "vibrant" || parsed.coverArtAccentMethod === "average"
-        ? parsed.coverArtAccentMethod
-        : "dominant",
-      uiScalePercent: normalizeUiScale(localStorage.getItem(UI_SCALE_STORAGE_KEY)),
+      coverArtAccentMethod:
+        parsed.coverArtAccentMethod === "vibrant" ||
+        parsed.coverArtAccentMethod === "average"
+          ? parsed.coverArtAccentMethod
+          : "dominant",
+      uiScalePercent: normalizeUiScale(
+        localStorage.getItem(UI_SCALE_STORAGE_KEY),
+      ),
     };
   } catch {
     return {
@@ -305,7 +346,12 @@ function readSavedTheme(): {
 }
 
 const saved = readSavedTheme();
-const initialAccent = applyTheme(saved.presetId, saved.customAccent, saved.accentSource, null);
+const initialAccent = applyTheme(
+  saved.presetId,
+  saved.customAccent,
+  saved.accentSource,
+  null,
+);
 applyUiScale(saved.uiScalePercent);
 
 interface ThemeState {
@@ -334,12 +380,15 @@ function persist(
   coverArtAccentMethod: CoverArtAccentMethod,
 ) {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({
-    presetId,
-    customAccent,
-    accentSource,
-    coverArtAccentMethod,
-  }));
+  localStorage.setItem(
+    THEME_STORAGE_KEY,
+    JSON.stringify({
+      presetId,
+      customAccent,
+      accentSource,
+      coverArtAccentMethod,
+    }),
+  );
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
@@ -352,42 +401,95 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   uiScalePercent: saved.uiScalePercent,
   setPreset: (presetId) => {
     const state = get();
-    const accent = applyTheme(presetId, state.customAccent, state.accentSource, state.coverArtAccent);
-    persist(presetId, state.customAccent, state.accentSource, state.coverArtAccentMethod);
+    const accent = applyTheme(
+      presetId,
+      state.customAccent,
+      state.accentSource,
+      state.coverArtAccent,
+    );
+    persist(
+      presetId,
+      state.customAccent,
+      state.accentSource,
+      state.coverArtAccentMethod,
+    );
     set({ presetId, accent });
   },
   setCustomAccent: (accent) => {
     const normalized = normalizeHexColor(accent);
     if (!normalized) return;
     const state = get();
-    const resolved = applyTheme(state.presetId, normalized, state.accentSource, state.coverArtAccent);
-    persist(state.presetId, normalized, state.accentSource, state.coverArtAccentMethod);
+    const resolved = applyTheme(
+      state.presetId,
+      normalized,
+      state.accentSource,
+      state.coverArtAccent,
+    );
+    persist(
+      state.presetId,
+      normalized,
+      state.accentSource,
+      state.coverArtAccentMethod,
+    );
     set({ customAccent: normalized, accent: resolved });
   },
   usePresetAccent: () => {
     const state = get();
-    const accent = applyTheme(state.presetId, null, state.accentSource, state.coverArtAccent);
-    persist(state.presetId, null, state.accentSource, state.coverArtAccentMethod);
+    const accent = applyTheme(
+      state.presetId,
+      null,
+      state.accentSource,
+      state.coverArtAccent,
+    );
+    persist(
+      state.presetId,
+      null,
+      state.accentSource,
+      state.coverArtAccentMethod,
+    );
     set({ customAccent: null, accent });
   },
   setAccentSource: (accentSource) => {
     const state = get();
-    const accent = applyTheme(state.presetId, state.customAccent, accentSource, state.coverArtAccent);
-    persist(state.presetId, state.customAccent, accentSource, state.coverArtAccentMethod);
+    const accent = applyTheme(
+      state.presetId,
+      state.customAccent,
+      accentSource,
+      state.coverArtAccent,
+    );
+    persist(
+      state.presetId,
+      state.customAccent,
+      accentSource,
+      state.coverArtAccentMethod,
+    );
     set({ accentSource, accent });
   },
   setCoverArtAccentMethod: (coverArtAccentMethod) => {
     const state = get();
-    persist(state.presetId, state.customAccent, state.accentSource, coverArtAccentMethod);
+    persist(
+      state.presetId,
+      state.customAccent,
+      state.accentSource,
+      coverArtAccentMethod,
+    );
     set({ coverArtAccentMethod });
   },
   setCoverArtAccent: (coverArtAccent) => {
     const state = get();
-    const normalized = coverArtAccent ? normalizeHexColor(coverArtAccent) : null;
+    const normalized = coverArtAccent
+      ? normalizeHexColor(coverArtAccent)
+      : null;
     if (state.coverArtAccent === normalized) return;
-    const accent = state.accentSource === "cover-art"
-      ? applyTheme(state.presetId, state.customAccent, state.accentSource, normalized)
-      : state.accent;
+    const accent =
+      state.accentSource === "cover-art"
+        ? applyTheme(
+            state.presetId,
+            state.customAccent,
+            state.accentSource,
+            normalized,
+          )
+        : state.accent;
     set({ coverArtAccent: normalized, accent });
   },
   setUiScalePercent: (percent) => {

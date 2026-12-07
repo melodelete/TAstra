@@ -1,8 +1,26 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Settings as SettingsIcon, FolderOpen, FolderPlus, Database, ChevronRight, AudioLines, Headphones, MessageCircle, Palette, Server, ShieldCheck, Smartphone, Timer } from "lucide-react";
+import {
+  Settings as SettingsIcon,
+  FolderOpen,
+  FolderPlus,
+  Database,
+  ChevronRight,
+  AudioLines,
+  Headphones,
+  MessageCircle,
+  Palette,
+  Server,
+  ShieldCheck,
+  Smartphone,
+  Timer,
+} from "lucide-react";
 import { useStore } from "../store";
 import { pickMusicFolders } from "../lib/folderPicker";
-import { MEDIA_SERVER_LABELS, onMediaServerSyncProgress, type MediaServerKind } from "../lib/api";
+import {
+  MEDIA_SERVER_LABELS,
+  onMediaServerSyncProgress,
+  type MediaServerKind,
+} from "../lib/api";
 import { useVisualizerStore } from "../stores/visualizerStore";
 import { useIntegrityStore } from "../stores/integrityStore";
 import { useAudioStore } from "../stores/useAudioStore";
@@ -43,43 +61,120 @@ import {
 } from "../stores/sleepTimerStore";
 
 const SETTINGS_SECTIONS = [
-  { id: "appearance", label: "Appearance", icon: Palette, keywords: ["theme", "accent", "color", "dark", "light", "appearance"] },
-  { id: "audio", label: "Audio Output", icon: Headphones, keywords: ["playback", "bit-perfect", "exclusive", "dsp", "normalization", "replaygain", "loudness", "upmix", "surround"] },
-  { id: "sleep", label: "Sleep Timer", icon: Timer, keywords: ["sleep", "timer", "stop", "pause", "bedtime"] },
-  { id: "analyzer", label: "Analyzer", icon: AudioLines, keywords: ["visualizer", "spectrum", "scopes"] },
-  { id: "library", label: "Library", icon: Database, keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"] },
-  { id: "servers", label: "Media Servers", icon: Server, keywords: ["jellyfin", "plex", "subsonic", "navidrome", "stream", "remote", "server"] },
-  { id: "discord", label: "Discord", icon: MessageCircle, keywords: ["discord", "rich presence", "rpc", "status"] },
-  { id: "remote", label: "Phone Remote", icon: Smartphone, keywords: ["phone", "remote", "qr", "controller", "lan"] },
-  { id: "integrity", label: "Integrity", icon: ShieldCheck, keywords: ["flac", "corrupt", "checksum", "verify", "files"] },
+  {
+    id: "appearance",
+    label: "Appearance",
+    icon: Palette,
+    keywords: ["theme", "accent", "color", "dark", "light", "appearance"],
+  },
+  {
+    id: "audio",
+    label: "Audio Output",
+    icon: Headphones,
+    keywords: [
+      "playback",
+      "bit-perfect",
+      "exclusive",
+      "dsp",
+      "normalization",
+      "replaygain",
+      "loudness",
+      "upmix",
+      "surround",
+    ],
+  },
+  {
+    id: "sleep",
+    label: "Sleep Timer",
+    icon: Timer,
+    keywords: ["sleep", "timer", "stop", "pause", "bedtime"],
+  },
+  {
+    id: "analyzer",
+    label: "Analyzer",
+    icon: AudioLines,
+    keywords: ["visualizer", "spectrum", "scopes"],
+  },
+  {
+    id: "library",
+    label: "Library",
+    icon: Database,
+    keywords: ["folders", "scan", "music", "metadata", "artist", "ratings"],
+  },
+  {
+    id: "servers",
+    label: "Media Servers",
+    icon: Server,
+    keywords: [
+      "jellyfin",
+      "plex",
+      "subsonic",
+      "navidrome",
+      "stream",
+      "remote",
+      "server",
+    ],
+  },
+  {
+    id: "discord",
+    label: "Discord",
+    icon: MessageCircle,
+    keywords: ["discord", "rich presence", "rpc", "status"],
+  },
+  {
+    id: "remote",
+    label: "Phone Remote",
+    icon: Smartphone,
+    keywords: ["phone", "remote", "qr", "controller", "lan"],
+  },
+  {
+    id: "integrity",
+    label: "Integrity",
+    icon: ShieldCheck,
+    keywords: ["flac", "corrupt", "checksum", "verify", "files"],
+  },
 ] as const;
 
-type SettingsSectionId = typeof SETTINGS_SECTIONS[number]["id"];
+type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 interface SettingsSectionProps {
   activeSection: SettingsSectionId;
   folders: string[];
-  scanProgress: { current: string | null; done: number; total: number; finished: boolean } | null;
+  scanProgress: {
+    current: string | null;
+    done: number;
+    total: number;
+    finished: boolean;
+  } | null;
   folderBusy: boolean;
   folderMessage: { text: string; error: boolean } | null;
   chooseFolders: () => Promise<void>;
 }
 
-function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function AppearanceSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const presetId = useThemeStore((state) => state.presetId);
   const customAccent = useThemeStore((state) => state.customAccent);
   const accentSource = useThemeStore((state) => state.accentSource);
-  const coverArtAccentMethod = useThemeStore((state) => state.coverArtAccentMethod);
+  const coverArtAccentMethod = useThemeStore(
+    (state) => state.coverArtAccentMethod,
+  );
   const uiScalePercent = useThemeStore((state) => state.uiScalePercent);
   const setPreset = useThemeStore((state) => state.setPreset);
   const setCustomAccent = useThemeStore((state) => state.setCustomAccent);
   const usePresetAccent = useThemeStore((state) => state.usePresetAccent);
   const setAccentSource = useThemeStore((state) => state.setAccentSource);
-  const setCoverArtAccentMethod = useThemeStore((state) => state.setCoverArtAccentMethod);
+  const setCoverArtAccentMethod = useThemeStore(
+    (state) => state.setCoverArtAccentMethod,
+  );
   const setUiScalePercent = useThemeStore((state) => state.setUiScalePercent);
   const resetUiScale = useThemeStore((state) => state.resetUiScale);
   const resetTheme = useThemeStore((state) => state.resetTheme);
-  const selectedPreset = THEME_PRESETS.find((preset) => preset.id === presetId) ?? THEME_PRESETS[0];
+  const selectedPreset =
+    THEME_PRESETS.find((preset) => preset.id === presetId) ?? THEME_PRESETS[0];
   const fallbackAccent = customAccent ?? selectedPreset.accent;
   const [accentDraft, setAccentDraft] = useState(fallbackAccent);
 
@@ -157,13 +252,18 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
             <span>
               <div className="settings-field-label">Cover art method</div>
               <p className="settings-mode-note">
-                Dominant is stable; vibrant favors stronger colors; average is calmest.
+                Dominant is stable; vibrant favors stronger colors; average is
+                calmest.
               </p>
             </span>
             <select
               className="settings-select"
               value={coverArtAccentMethod}
-              onChange={(event) => setCoverArtAccentMethod(event.target.value as CoverArtAccentMethod)}
+              onChange={(event) =>
+                setCoverArtAccentMethod(
+                  event.target.value as CoverArtAccentMethod,
+                )
+              }
               aria-label="Cover art accent method"
             >
               <option value="dominant">Dominant</option>
@@ -175,7 +275,9 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
         <div className="settings-field">
           <span>
             <div className="settings-field-label">
-              {accentSource === "cover-art" ? "Fallback accent color" : "Accent color"}
+              {accentSource === "cover-art"
+                ? "Fallback accent color"
+                : "Accent color"}
             </div>
             <p className="settings-mode-note">
               {accentSource === "cover-art"
@@ -204,7 +306,11 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
               aria-label="Accent hex color"
             />
             {customAccent && (
-              <button type="button" className="settings-button secondary" onClick={usePresetAccent}>
+              <button
+                type="button"
+                className="settings-button secondary"
+                onClick={usePresetAccent}
+              >
                 Use preset
               </button>
             )}
@@ -213,7 +319,9 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
         <div className="settings-field">
           <span>
             <div className="settings-field-label">Interface scale</div>
-            <p className="settings-mode-note">{uiScalePercent}% — scale the whole interface up or down.</p>
+            <p className="settings-mode-note">
+              {uiScalePercent}% — scale the whole interface up or down.
+            </p>
           </span>
           <div className="settings-field-control settings-scale-control">
             <input
@@ -223,7 +331,9 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
               max={MAX_UI_SCALE_PERCENT}
               step={UI_SCALE_STEP_PERCENT}
               value={uiScalePercent}
-              onChange={(event) => setUiScalePercent(Number(event.target.value))}
+              onChange={(event) =>
+                setUiScalePercent(Number(event.target.value))
+              }
               aria-label="Interface scale"
             />
             <button
@@ -240,10 +350,16 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
           <span>
             <div className="settings-field-label">Theme</div>
             <p className="settings-mode-note">
-              {customAccent ? "The preset accent has been replaced by a custom color." : "Using the preset accent."}
+              {customAccent
+                ? "The preset accent has been replaced by a custom color."
+                : "Using the preset accent."}
             </p>
           </span>
-          <button type="button" className="settings-button secondary" onClick={resetTheme}>
+          <button
+            type="button"
+            className="settings-button secondary"
+            onClick={resetTheme}
+          >
             Reset theme
           </button>
         </div>
@@ -252,25 +368,47 @@ function AppearanceSection({ activeSection }: { activeSection: SettingsSectionId
   );
 }
 
-function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function AudioOutputSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const outputMode = useAudioStore((state) => state.outputMode);
   const outputModeStatus = useAudioStore((state) => state.outputModeStatus);
   const dspLimiterEnabled = useAudioStore((state) => state.dspLimiterEnabled);
-  const setDspLimiterEnabled = useAudioStore((state) => state.setDspLimiterEnabled);
+  const setDspLimiterEnabled = useAudioStore(
+    (state) => state.setDspLimiterEnabled,
+  );
   const dspPreampDb = useAudioStore((state) => state.dspPreampDb);
   const setDspPreampDb = useAudioStore((state) => state.setDspPreampDb);
   const nowPlayingSubtitle = useAudioStore((state) => state.nowPlayingSubtitle);
-  const setNowPlayingSubtitle = useAudioStore((state) => state.setNowPlayingSubtitle);
+  const setNowPlayingSubtitle = useAudioStore(
+    (state) => state.setNowPlayingSubtitle,
+  );
   const crossfadeEnabled = useAudioStore((state) => state.crossfadeEnabled);
-  const setCrossfadeEnabled = useAudioStore((state) => state.setCrossfadeEnabled);
-  const crossfadeDurationSec = useAudioStore((state) => state.crossfadeDurationSec);
-  const setCrossfadeDurationSec = useAudioStore((state) => state.setCrossfadeDurationSec);
-  const normalizationEnabled = useAudioStore((state) => state.normalizationEnabled);
-  const setNormalizationEnabled = useAudioStore((state) => state.setNormalizationEnabled);
+  const setCrossfadeEnabled = useAudioStore(
+    (state) => state.setCrossfadeEnabled,
+  );
+  const crossfadeDurationSec = useAudioStore(
+    (state) => state.crossfadeDurationSec,
+  );
+  const setCrossfadeDurationSec = useAudioStore(
+    (state) => state.setCrossfadeDurationSec,
+  );
+  const normalizationEnabled = useAudioStore(
+    (state) => state.normalizationEnabled,
+  );
+  const setNormalizationEnabled = useAudioStore(
+    (state) => state.setNormalizationEnabled,
+  );
   const normalizationMode = useAudioStore((state) => state.normalizationMode);
-  const setNormalizationMode = useAudioStore((state) => state.setNormalizationMode);
+  const setNormalizationMode = useAudioStore(
+    (state) => state.setNormalizationMode,
+  );
   const stereoUpmixEnabled = useAudioStore((state) => state.stereoUpmixEnabled);
-  const setStereoUpmixEnabled = useAudioStore((state) => state.setStereoUpmixEnabled);
+  const setStereoUpmixEnabled = useAudioStore(
+    (state) => state.setStereoUpmixEnabled,
+  );
   const nativeStatus = useAudioStore((state) => state.state.nativeStatus);
   const { changeOutputMode } = useAudioControls();
   const [showBitPerfectWarning, setShowBitPerfectWarning] = useState(false);
@@ -302,7 +440,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
     <section className="settings-section">
       <div className="settings-section-header">
         <h2 className="settings-section-title">Audio Output</h2>
-        <p className="settings-section-description">Choose how decoded audio reaches your output device.</p>
+        <p className="settings-section-description">
+          Choose how decoded audio reaches your output device.
+        </p>
       </div>
       <div className="settings-section-content">
         <div className="settings-field">
@@ -320,7 +460,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             <select
               className="settings-select"
               value={outputMode}
-              onChange={(event) => void requestMode(event.target.value as PlaybackOutputMode)}
+              onChange={(event) =>
+                void requestMode(event.target.value as PlaybackOutputMode)
+              }
               aria-label="Playback Path"
             >
               <option value="standard">Standard</option>
@@ -335,14 +477,18 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
         <div className="settings-field">
           <div>
             <div className="settings-field-label">Now Playing Subtitle</div>
-            <p className="settings-mode-note">Choose what appears under the track title in the player bar.</p>
+            <p className="settings-mode-note">
+              Choose what appears under the track title in the player bar.
+            </p>
           </div>
           <div className="settings-field-control">
             <select
               className="settings-select"
               value={nowPlayingSubtitle}
               onChange={(event) =>
-                setNowPlayingSubtitle(event.target.value as NowPlayingSubtitleMode)
+                setNowPlayingSubtitle(
+                  event.target.value as NowPlayingSubtitleMode,
+                )
               }
               aria-label="Now Playing Subtitle"
             >
@@ -356,8 +502,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
           <span>
             <div className="settings-field-label">Crossfade</div>
             <p className="settings-mode-note">
-              Overlap the end of one track with the start of the next. Available in Standard playback; Exclusive
-              and Bit-Perfect change the output format per track.
+              Overlap the end of one track with the start of the next. Available
+              in Standard playback; Exclusive and Bit-Perfect change the output
+              format per track.
             </p>
           </span>
           <input
@@ -372,7 +519,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
           <label className="settings-field">
             <span>
               <div className="settings-field-label">Crossfade length</div>
-              <p className="settings-mode-note">{crossfadeDurationSec} seconds</p>
+              <p className="settings-mode-note">
+                {crossfadeDurationSec} seconds
+              </p>
             </span>
             <input
               type="range"
@@ -380,7 +529,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               max={12}
               step={1}
               value={crossfadeDurationSec}
-              onChange={(event) => setCrossfadeDurationSec(Number(event.target.value))}
+              onChange={(event) =>
+                setCrossfadeDurationSec(Number(event.target.value))
+              }
               aria-label="Crossfade length"
             />
           </label>
@@ -389,8 +540,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
           <span>
             <div className="settings-field-label">Normalization</div>
             <p className="settings-mode-note">
-              Apply ReplayGain tags so tracks play at a consistent loudness. Peak tags cap the boost to avoid
-              clipping; untagged tracks play unchanged. Bit-perfect bypasses normalization.
+              Apply ReplayGain tags so tracks play at a consistent loudness.
+              Peak tags cap the boost to avoid clipping; untagged tracks play
+              unchanged. Bit-perfect bypasses normalization.
             </p>
           </span>
           <input
@@ -406,13 +558,16 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             <span>
               <div className="settings-field-label">Normalization mode</div>
               <p className="settings-mode-note">
-                Track keeps every song at the same level; Album preserves the level differences inside an album.
+                Track keeps every song at the same level; Album preserves the
+                level differences inside an album.
               </p>
             </span>
             <select
               className="settings-select"
               value={normalizationMode}
-              onChange={(event) => setNormalizationMode(event.target.value as NormalizationMode)}
+              onChange={(event) =>
+                setNormalizationMode(event.target.value as NormalizationMode)
+              }
               aria-label="Normalization mode"
             >
               <option value="track">Track</option>
@@ -424,8 +579,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
           <span>
             <div className="settings-field-label">Stereo Upmix</div>
             <p className="settings-mode-note">
-              Spread stereo music across the center and surround speakers when the output has more than two
-              channels. Multichannel sources are left alone, and LFE stays silent.
+              Spread stereo music across the center and surround speakers when
+              the output has more than two channels. Multichannel sources are
+              left alone, and LFE stays silent.
             </p>
           </span>
           <input
@@ -441,7 +597,9 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             <div className="settings-field">
               <span>
                 <div className="settings-field-label">Safety Limiter</div>
-                <p className="settings-mode-note">Ceiling at -1 dBFS after EQ and preamp.</p>
+                <p className="settings-mode-note">
+                  Ceiling at -1 dBFS after EQ and preamp.
+                </p>
               </span>
               <input
                 type="checkbox"
@@ -453,7 +611,10 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
             <label className="settings-field">
               <span>
                 <div className="settings-field-label">Preamp</div>
-                <p className="settings-mode-note">{dspPreampDb > 0 ? "+" : ""}{dspPreampDb.toFixed(1)} dB</p>
+                <p className="settings-mode-note">
+                  {dspPreampDb > 0 ? "+" : ""}
+                  {dspPreampDb.toFixed(1)} dB
+                </p>
               </span>
               <input
                 type="range"
@@ -466,60 +627,107 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
               />
             </label>
             <p className="settings-mode-note">
-              EQ bands and spatial settings come from the Equalizer page. Processing runs natively in Rust before
-              the samples reach an exclusively owned device. ReplayGain normalization follows the setting above.
+              EQ bands and spatial settings come from the Equalizer page.
+              Processing runs natively in Rust before the samples reach an
+              exclusively owned device. ReplayGain normalization follows the
+              setting above.
             </p>
           </>
         )}
         {outputMode === "bitperfect" && (
           <p className="settings-mode-note">
-            Bit-perfect opens the device only when it accepts the source rate/channel layout and a wire format that
-            can carry the source exactly. F32 is accepted for 16/24-bit sources; wider integer sources fail closed.
-            It never silently resamples or falls back. Check Native Status for the verified backend and wire format.
+            Bit-perfect opens the device only when it accepts the source
+            rate/channel layout and a wire format that can carry the source
+            exactly. F32 is accepted for 16/24-bit sources; wider integer
+            sources fail closed. It never silently resamples or falls back.
+            Check Native Status for the verified backend and wire format.
           </p>
         )}
         {nativeStatus && (
           <div className="settings-native-status" aria-label="Native Status">
             <div className="settings-native-status-title">Native Status</div>
             <dl>
-              <div><dt>Backend</dt><dd>{nativeStatus.backend}</dd></div>
-              <div><dt>Device</dt><dd>{nativeStatus.device_id || "System default"}</dd></div>
-              <div><dt>Exclusive requested</dt><dd>{nativeStatus.exclusive_requested ? "Yes" : "No"}</dd></div>
-              <div><dt>Exclusive reserved</dt><dd>{nativeStatus.exclusive_reserved ? "Yes" : "No"}</dd></div>
-              <div><dt>Stream initialized</dt><dd>{nativeStatus.stream_initialized ? "Yes" : "No"}</dd></div>
-              <div><dt>Bit-perfect active</dt><dd>{nativeStatus.bit_perfect_active ? "Yes" : "No"}</dd></div>
+              <div>
+                <dt>Backend</dt>
+                <dd>{nativeStatus.backend}</dd>
+              </div>
+              <div>
+                <dt>Device</dt>
+                <dd>{nativeStatus.device_id || "System default"}</dd>
+              </div>
+              <div>
+                <dt>Exclusive requested</dt>
+                <dd>{nativeStatus.exclusive_requested ? "Yes" : "No"}</dd>
+              </div>
+              <div>
+                <dt>Exclusive reserved</dt>
+                <dd>{nativeStatus.exclusive_reserved ? "Yes" : "No"}</dd>
+              </div>
+              <div>
+                <dt>Stream initialized</dt>
+                <dd>{nativeStatus.stream_initialized ? "Yes" : "No"}</dd>
+              </div>
+              <div>
+                <dt>Bit-perfect active</dt>
+                <dd>{nativeStatus.bit_perfect_active ? "Yes" : "No"}</dd>
+              </div>
               {nativeStatus.requested_format && (
-                <div><dt>Requested format</dt><dd>{nativeStatus.requested_format}</dd></div>
+                <div>
+                  <dt>Requested format</dt>
+                  <dd>{nativeStatus.requested_format}</dd>
+                </div>
               )}
               {nativeStatus.wire_format && (
-                <div><dt>Wire format</dt><dd>{nativeStatus.wire_format}</dd></div>
+                <div>
+                  <dt>Wire format</dt>
+                  <dd>{nativeStatus.wire_format}</dd>
+                </div>
               )}
             </dl>
           </div>
         )}
         {outputModeStatus && (
-          <p className="settings-message error" role="alert">{outputModeStatus}</p>
+          <p className="settings-message error" role="alert">
+            {outputModeStatus}
+          </p>
         )}
       </div>
 
       {showBitPerfectWarning && (
         <div className="modal-overlay">
-          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="bit-perfect-warning-title">
+          <div
+            className="modal-content"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bit-perfect-warning-title"
+          >
             <div className="modal-header">
-              <h2 id="bit-perfect-warning-title">Enable Bit-Perfect Exclusive Mode?</h2>
+              <h2 id="bit-perfect-warning-title">
+                Enable Bit-Perfect Exclusive Mode?
+              </h2>
             </div>
             <div className="modal-body">
               <p>
-                Bit-perfect mode sends decoded PCM unchanged. App volume/mute, EQ, normalization, channel routing,
-                delay compensation, and spatial processing are bypassed. Other apps may lose audio while the device
-                is in use, and changing sample rate can interrupt playback.
+                Bit-perfect mode sends decoded PCM unchanged. App volume/mute,
+                EQ, normalization, channel routing, delay compensation, and
+                spatial processing are bypassed. Other apps may lose audio while
+                the device is in use, and changing sample rate can interrupt
+                playback.
               </p>
             </div>
             <div className="modal-actions">
-              <button type="button" className="modal-button" onClick={() => setShowBitPerfectWarning(false)}>
+              <button
+                type="button"
+                className="modal-button"
+                onClick={() => setShowBitPerfectWarning(false)}
+              >
                 Stay in Standard
               </button>
-              <button type="button" className="modal-button primary" onClick={() => void confirmBitPerfect()}>
+              <button
+                type="button"
+                className="modal-button primary"
+                onClick={() => void confirmBitPerfect()}
+              >
                 Enable Exclusive Mode
               </button>
             </div>
@@ -530,16 +738,24 @@ function AudioOutputSection({ activeSection }: { activeSection: SettingsSectionI
   );
 }
 
-function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function AnalyzerSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const masterEnabled = useVisualizerStore((state) => state.masterEnabled);
-  const setMasterEnabled = useVisualizerStore((state) => state.setMasterEnabled);
+  const setMasterEnabled = useVisualizerStore(
+    (state) => state.setMasterEnabled,
+  );
   const layout = useVisualizerStore((state) => state.layout);
   const setScopeVisible = useVisualizerStore((state) => state.setScopeVisible);
   const rackHeight = useVisualizerStore((state) => state.rackHeight);
   const setRackHeight = useVisualizerStore((state) => state.setRackHeight);
   const setEditing = useVisualizerStore((state) => state.setEditing);
   const miniVisualizer = useVisualizerStore((state) => state.miniVisualizer);
-  const setMiniVisualizer = useVisualizerStore((state) => state.setMiniVisualizer);
+  const setMiniVisualizer = useVisualizerStore(
+    (state) => state.setMiniVisualizer,
+  );
 
   if (activeSection !== "analyzer") return null;
 
@@ -547,7 +763,9 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
     <section className="settings-section">
       <div className="settings-section-header">
         <h2 className="settings-section-title">Analyzer</h2>
-        <p className="settings-section-description">Control the real-time scope rack shown above the library.</p>
+        <p className="settings-section-description">
+          Control the real-time scope rack shown above the library.
+        </p>
       </div>
       <div className="settings-section-content analyzer-settings-content">
         <label className="analyzer-setting-row">
@@ -586,8 +804,12 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
               <label key={scope}>
                 <input
                   type="checkbox"
-                  checked={layout.find((item) => item.kind === scope)?.visible ?? false}
-                  onChange={(event) => setScopeVisible(scope, event.target.checked)}
+                  checked={
+                    layout.find((item) => item.kind === scope)?.visible ?? false
+                  }
+                  onChange={(event) =>
+                    setScopeVisible(scope, event.target.checked)
+                  }
                   disabled={!masterEnabled}
                 />
                 {SCOPE_LABELS[scope]}
@@ -598,19 +820,30 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
         <label className="analyzer-setting-row">
           <span>
             <strong>Mini Player Visualizer</strong>
-            <small>Backdrop animation in the separate mini player window.</small>
+            <small>
+              Backdrop animation in the separate mini player window.
+            </small>
           </span>
           <select
             className="settings-select"
             value={miniVisualizer}
-            onChange={(event) => setMiniVisualizer(event.target.value as MiniPlayerVisualizerMode)}
+            onChange={(event) =>
+              setMiniVisualizer(event.target.value as MiniPlayerVisualizerMode)
+            }
           >
             {MINI_PLAYER_VISUALIZER_MODES.map((mode) => (
-              <option key={mode} value={mode}>{MINI_PLAYER_VISUALIZER_LABELS[mode]}</option>
+              <option key={mode} value={mode}>
+                {MINI_PLAYER_VISUALIZER_LABELS[mode]}
+              </option>
             ))}
           </select>
         </label>
-        <button type="button" className="settings-button primary" onClick={() => setEditing(true)} disabled={!masterEnabled}>
+        <button
+          type="button"
+          className="settings-button primary"
+          onClick={() => setEditing(true)}
+          disabled={!masterEnabled}
+        >
           Open Scope Editor
         </button>
       </div>
@@ -618,7 +851,11 @@ function AnalyzerSection({ activeSection }: { activeSection: SettingsSectionId }
   );
 }
 
-function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function SleepTimerSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const track = useAudioStore((state) => state.state.track);
   const isActive = useSleepTimerStore((state) => state.isActive);
   const remainingMs = useSleepTimerStore((state) => state.remainingMs);
@@ -632,9 +869,15 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
   if (activeSection !== "sleep") return null;
 
   const start = (minutes: number) => {
-    if (!Number.isInteger(minutes) || minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
+    if (
+      !Number.isInteger(minutes) ||
+      minutes < SLEEP_TIMER_MIN_MINUTES ||
+      minutes > SLEEP_TIMER_MAX_MINUTES
+    ) {
       setFeedbackError(true);
-      setFeedback(`Use a whole number between ${SLEEP_TIMER_MIN_MINUTES} and ${SLEEP_TIMER_MAX_MINUTES} minutes.`);
+      setFeedback(
+        `Use a whole number between ${SLEEP_TIMER_MIN_MINUTES} and ${SLEEP_TIMER_MAX_MINUTES} minutes.`,
+      );
       return;
     }
     if (!startTimer(minutes)) {
@@ -643,7 +886,9 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
       return;
     }
     setFeedbackError(false);
-    setFeedback(`Sleep timer ${isActive ? "replaced" : "started"} for ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+    setFeedback(
+      `Sleep timer ${isActive ? "replaced" : "started"} for ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    );
   };
 
   const startCustom = () => {
@@ -652,7 +897,10 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
 
   const remainingLabel = formatSleepTimerRemaining(remainingMs);
   const endsAtLabel = expiresAtMs
-    ? new Date(expiresAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    ? new Date(expiresAtMs).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })
     : null;
 
   return (
@@ -666,9 +914,16 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
       <div className="settings-section-content">
         <div className={`settings-sleep-panel${isActive ? " active" : ""}`}>
           <div className="settings-sleep-status-row">
-            <span className={`settings-sleep-dot${isActive ? " active" : ""}`} aria-hidden="true" />
+            <span
+              className={`settings-sleep-dot${isActive ? " active" : ""}`}
+              aria-hidden="true"
+            />
             <div>
-              <strong>{isActive ? `${remainingLabel} remaining` : "No active sleep timer"}</strong>
+              <strong>
+                {isActive
+                  ? `${remainingLabel} remaining`
+                  : "No active sleep timer"}
+              </strong>
               <span>
                 {isActive && endsAtLabel
                   ? `Playback pauses at ${endsAtLabel}.`
@@ -678,12 +933,20 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
               </span>
             </div>
             {isActive && (
-              <button type="button" className="settings-button secondary" onClick={cancelTimer}>
+              <button
+                type="button"
+                className="settings-button secondary"
+                onClick={cancelTimer}
+              >
                 Cancel
               </button>
             )}
           </div>
-          <div className="settings-sleep-presets" role="group" aria-label="Sleep timer presets">
+          <div
+            className="settings-sleep-presets"
+            role="group"
+            aria-label="Sleep timer presets"
+          >
             {SLEEP_TIMER_PRESET_MINUTES.map((minutes) => (
               <button
                 key={minutes}
@@ -715,12 +978,20 @@ function SleepTimerSection({ activeSection }: { activeSection: SettingsSectionId
               }}
             />
             <span>minutes</span>
-            <button type="button" className="settings-button primary" onClick={startCustom} disabled={!track}>
+            <button
+              type="button"
+              className="settings-button primary"
+              onClick={startCustom}
+              disabled={!track}
+            >
               {isActive ? "Replace timer" : "Start timer"}
             </button>
           </div>
           {feedback && (
-            <p className={`settings-sleep-feedback${feedbackError ? " error" : ""}`} role={feedbackError ? "alert" : "status"}>
+            <p
+              className={`settings-sleep-feedback${feedbackError ? " error" : ""}`}
+              role={feedbackError ? "alert" : "status"}
+            >
               {feedback}
             </p>
           )}
@@ -751,7 +1022,11 @@ function formatSyncTime(value: number | null): string {
   return `Synced ${new Date(value).toLocaleString()}`;
 }
 
-function MediaServersSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function MediaServersSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const servers = useMediaServerStore((state) => state.servers);
   const loading = useMediaServerStore((state) => state.loading);
   const busy = useMediaServerStore((state) => state.busy);
@@ -767,7 +1042,9 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
   const sync = useMediaServerStore((state) => state.sync);
   const setProgress = useMediaServerStore((state) => state.setProgress);
   const clearMessages = useMediaServerStore((state) => state.clearMessages);
-  const [form, setForm] = useState<MediaServerFormState>(EMPTY_MEDIA_SERVER_FORM);
+  const [form, setForm] = useState<MediaServerFormState>(
+    EMPTY_MEDIA_SERVER_FORM,
+  );
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
 
@@ -790,7 +1067,10 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
 
   if (activeSection !== "servers") return null;
 
-  const setField = <Key extends keyof MediaServerFormState>(key: Key, value: MediaServerFormState[Key]) => {
+  const setField = <Key extends keyof MediaServerFormState>(
+    key: Key,
+    value: MediaServerFormState[Key],
+  ) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
@@ -840,7 +1120,12 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
   };
 
   const handleRemove = async (server: (typeof servers)[number]) => {
-    if (!window.confirm(`Remove “${server.name}” and its synced tracks from the library?`)) return;
+    if (
+      !window.confirm(
+        `Remove “${server.name}” and its synced tracks from the library?`,
+      )
+    )
+      return;
     try {
       await remove(server.id);
       if (editingId === server.id) resetForm();
@@ -849,32 +1134,49 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
     }
   };
 
-  const progressLabel = progress?.server_id === syncingId
-    ? progress.phase === "albums"
-      ? `Reading the album list… ${progress.fetched}`
-      : `Reading tracks… ${progress.fetched}${progress.total ? ` / ${progress.total}` : ""}`
-    : null;
+  const progressLabel =
+    progress?.server_id === syncingId
+      ? progress.phase === "albums"
+        ? `Reading the album list… ${progress.fetched}`
+        : `Reading tracks… ${progress.fetched}${progress.total ? ` / ${progress.total}` : ""}`
+      : null;
 
   return (
     <section className="settings-section">
       <div className="settings-section-header">
         <h2 className="settings-section-title">Media Servers</h2>
         <p className="settings-section-description">
-          Connect Jellyfin, Plex, or Subsonic-compatible servers. Synced tracks join your library;
-          audio is downloaded to a local cache before playback.
+          Connect Jellyfin, Plex, or Subsonic-compatible servers. Synced tracks
+          join your library; audio is downloaded to a local cache before
+          playback.
         </p>
       </div>
       <div className="settings-section-content">
-        {error && <p className="settings-message error" role="alert">{error}</p>}
-        {message && <p className="settings-message" role="status">{message}</p>}
-        {progressLabel && <p className="settings-message" role="status">{progressLabel}</p>}
+        {error && (
+          <p className="settings-message error" role="alert">
+            {error}
+          </p>
+        )}
+        {message && (
+          <p className="settings-message" role="status">
+            {message}
+          </p>
+        )}
+        {progressLabel && (
+          <p className="settings-message" role="status">
+            {progressLabel}
+          </p>
+        )}
 
         {!showForm && (
           <div className="media-server-toolbar">
             <button
               type="button"
               className="settings-button primary"
-              onClick={() => { setShowForm(true); clearMessages(); }}
+              onClick={() => {
+                setShowForm(true);
+                clearMessages();
+              }}
               disabled={busy || syncingId !== null}
             >
               Add server
@@ -892,10 +1194,16 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
                     className="settings-select"
                     value={form.kind}
                     disabled={editingId !== null}
-                    onChange={(event) => setField("kind", event.target.value as MediaServerKind)}
+                    onChange={(event) =>
+                      setField("kind", event.target.value as MediaServerKind)
+                    }
                   >
-                    {(["jellyfin", "plex", "subsonic"] as MediaServerKind[]).map((kind) => (
-                      <option key={kind} value={kind}>{MEDIA_SERVER_LABELS[kind]}</option>
+                    {(
+                      ["jellyfin", "plex", "subsonic"] as MediaServerKind[]
+                    ).map((kind) => (
+                      <option key={kind} value={kind}>
+                        {MEDIA_SERVER_LABELS[kind]}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -919,7 +1227,9 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
                     className="input"
                     type="url"
                     value={form.baseUrl}
-                    onChange={(event) => setField("baseUrl", event.target.value)}
+                    onChange={(event) =>
+                      setField("baseUrl", event.target.value)
+                    }
                     placeholder="https://music.example.com"
                     required
                   />
@@ -932,7 +1242,9 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
                     <input
                       className="input"
                       value={form.username}
-                      onChange={(event) => setField("username", event.target.value)}
+                      onChange={(event) =>
+                        setField("username", event.target.value)
+                      }
                       autoComplete="username"
                       required
                     />
@@ -950,20 +1262,29 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
                     value={form.secret}
                     onChange={(event) => setField("secret", event.target.value)}
                     autoComplete="off"
-                    placeholder={editingId !== null ? "Leave blank to keep current" : ""}
+                    placeholder={
+                      editingId !== null ? "Leave blank to keep current" : ""
+                    }
                     required={editingId === null}
                   />
                 </div>
               </label>
             </div>
             <div className="media-server-form-actions">
-              <button type="submit" className="settings-button primary" disabled={busy || syncingId !== null}>
+              <button
+                type="submit"
+                className="settings-button primary"
+                disabled={busy || syncingId !== null}
+              >
                 {editingId !== null ? "Save changes" : "Add server"}
               </button>
               <button
                 type="button"
                 className="settings-button"
-                onClick={() => { resetForm(); clearMessages(); }}
+                onClick={() => {
+                  resetForm();
+                  clearMessages();
+                }}
                 disabled={busy || syncingId !== null}
               >
                 Cancel
@@ -972,7 +1293,9 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
           </form>
         )}
 
-        {loading && servers.length === 0 && <p className="media-server-empty">Loading media servers…</p>}
+        {loading && servers.length === 0 && (
+          <p className="media-server-empty">Loading media servers…</p>
+        )}
         {!loading && servers.length === 0 && !showForm && (
           <p className="media-server-empty">No media servers configured.</p>
         )}
@@ -982,32 +1305,63 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
             <div className="media-server-card" key={server.id}>
               <div className="media-server-card-main">
                 <div className="media-server-card-title">
-                  <span className={`media-server-kind is-${server.kind}`}>{MEDIA_SERVER_LABELS[server.kind]}</span>
+                  <span className={`media-server-kind is-${server.kind}`}>
+                    {MEDIA_SERVER_LABELS[server.kind]}
+                  </span>
                   <strong>{server.name}</strong>
                 </div>
                 <div className="media-server-card-meta">
                   <span>{server.base_url}</span>
-                  <span>{server.track_count} track{server.track_count === 1 ? "" : "s"}</span>
+                  <span>
+                    {server.track_count} track
+                    {server.track_count === 1 ? "" : "s"}
+                  </span>
                   <span>{formatSyncTime(server.last_sync_at)}</span>
                 </div>
                 {server.last_error && (
-                  <p className="media-server-card-error" role="alert">{server.last_error}</p>
+                  <p className="media-server-card-error" role="alert">
+                    {server.last_error}
+                  </p>
                 )}
-                {progress?.server_id === server.id && syncingId === server.id && progressLabel && (
-                  <p className="media-server-card-progress" role="status">{progressLabel}</p>
-                )}
+                {progress?.server_id === server.id &&
+                  syncingId === server.id &&
+                  progressLabel && (
+                    <p className="media-server-card-progress" role="status">
+                      {progressLabel}
+                    </p>
+                  )}
               </div>
               <div className="media-server-card-actions">
-                <button type="button" className="settings-button" onClick={() => void test(server.id).catch(() => {})} disabled={busy || syncingId !== null}>
+                <button
+                  type="button"
+                  className="settings-button"
+                  onClick={() => void test(server.id).catch(() => {})}
+                  disabled={busy || syncingId !== null}
+                >
                   Test
                 </button>
-                <button type="button" className="settings-button primary" onClick={() => void sync(server.id).catch(() => {})} disabled={busy || syncingId !== null}>
+                <button
+                  type="button"
+                  className="settings-button primary"
+                  onClick={() => void sync(server.id).catch(() => {})}
+                  disabled={busy || syncingId !== null}
+                >
                   {syncingId === server.id ? "Syncing…" : "Sync"}
                 </button>
-                <button type="button" className="settings-button" onClick={() => startEdit(server)} disabled={busy || syncingId !== null}>
+                <button
+                  type="button"
+                  className="settings-button"
+                  onClick={() => startEdit(server)}
+                  disabled={busy || syncingId !== null}
+                >
                   Edit
                 </button>
-                <button type="button" className="settings-button danger" onClick={() => void handleRemove(server)} disabled={busy || syncingId !== null}>
+                <button
+                  type="button"
+                  className="settings-button danger"
+                  onClick={() => void handleRemove(server)}
+                  disabled={busy || syncingId !== null}
+                >
                   Remove
                 </button>
               </div>
@@ -1019,7 +1373,11 @@ function MediaServersSection({ activeSection }: { activeSection: SettingsSection
   );
 }
 
-function DiscordSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function DiscordSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const enabled = useDiscordStore((state) => state.enabled);
   const status = useDiscordStore((state) => state.status);
   const busy = useDiscordStore((state) => state.busy);
@@ -1041,7 +1399,8 @@ function DiscordSection({ activeSection }: { activeSection: SettingsSectionId })
           <span>
             <div className="settings-field-label">Discord Rich Presence</div>
             <p className="settings-mode-note">
-              Uses the local Discord desktop client. Album covers are looked up from public catalog services when a track starts.
+              Uses the local Discord desktop client. Album covers are looked up
+              from public catalog services when a track starts.
             </p>
           </span>
           <input
@@ -1055,15 +1414,28 @@ function DiscordSection({ activeSection }: { activeSection: SettingsSectionId })
         <div className="settings-field">
           <span>
             <div className="settings-field-label">Connection</div>
-            <p className={`settings-mode-note${enabled && status && !status.connected ? " settings-discord-warning" : ""}`}>
-              {status?.message ?? (enabled ? "Connecting to Discord…" : "Discord Rich Presence is disabled.")}
+            <p
+              className={`settings-mode-note${enabled && status && !status.connected ? " settings-discord-warning" : ""}`}
+            >
+              {status?.message ??
+                (enabled
+                  ? "Connecting to Discord…"
+                  : "Discord Rich Presence is disabled.")}
             </p>
           </span>
           <div className="settings-field-control settings-discord-status">
-            <span className={`settings-discord-dot${status?.connected ? " connected" : ""}`} aria-hidden="true" />
+            <span
+              className={`settings-discord-dot${status?.connected ? " connected" : ""}`}
+              aria-hidden="true"
+            />
             <span>{status?.connected ? "Connected" : "Disconnected"}</span>
             {enabled && (
-              <button type="button" className="settings-button secondary" onClick={() => void refreshStatus()} disabled={busy}>
+              <button
+                type="button"
+                className="settings-button secondary"
+                onClick={() => void refreshStatus()}
+                disabled={busy}
+              >
                 Refresh
               </button>
             )}
@@ -1074,7 +1446,11 @@ function DiscordSection({ activeSection }: { activeSection: SettingsSectionId })
   );
 }
 
-function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionId }) {
+function PhoneRemoteSection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const enabled = usePhoneRemoteStore((state) => state.enabled);
   const status = usePhoneRemoteStore((state) => state.status);
   const busy = usePhoneRemoteStore((state) => state.busy);
@@ -1108,7 +1484,8 @@ function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionI
           <span>
             <div className="settings-field-label">Enable Phone Remote</div>
             <p className="settings-mode-note">
-              Starts a token-protected controller on your LAN. Allow TAstra through the macOS firewall if prompted.
+              Starts a token-protected controller on your LAN. Allow TAstra
+              through the macOS firewall if prompted.
             </p>
           </span>
           <input
@@ -1124,14 +1501,24 @@ function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionI
             <div className="settings-field">
               <span>
                 <div className="settings-field-label">Connection</div>
-                <p className={`settings-mode-note${status && !status.url ? " settings-discord-warning" : ""}`}>
+                <p
+                  className={`settings-mode-note${status && !status.url ? " settings-discord-warning" : ""}`}
+                >
                   {status?.message ?? "Starting Phone Remote…"}
                 </p>
               </span>
               <div className="settings-field-control settings-discord-status">
-                <span className={`settings-discord-dot${status?.url ? " connected" : ""}`} aria-hidden="true" />
+                <span
+                  className={`settings-discord-dot${status?.url ? " connected" : ""}`}
+                  aria-hidden="true"
+                />
                 <span>{status?.url ? "Ready" : "Not ready"}</span>
-                <button type="button" className="settings-button secondary" onClick={() => void refresh()} disabled={busy}>
+                <button
+                  type="button"
+                  className="settings-button secondary"
+                  onClick={() => void refresh()}
+                  disabled={busy}
+                >
                   Refresh
                 </button>
               </div>
@@ -1145,25 +1532,42 @@ function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionI
                 />
                 <div className="settings-remote-copy">
                   <strong>Scan to pair a phone</strong>
-                  <p>Keep the phone and computer on the same Wi-Fi network. The request must be approved here.</p>
+                  <p>
+                    Keep the phone and computer on the same Wi-Fi network. The
+                    request must be approved here.
+                  </p>
                   <code>{status.pairing_url || status.url}</code>
                 </div>
               </div>
             )}
             {pending.length > 0 && (
               <div className="settings-remote-list">
-                <div className="settings-remote-list-title">Waiting for approval</div>
+                <div className="settings-remote-list-title">
+                  Waiting for approval
+                </div>
                 {pending.map((request) => (
                   <div className="settings-remote-row" key={request.id}>
                     <div>
                       <strong>{request.name}</strong>
-                      <span>{new Date(request.created_at).toLocaleTimeString()}</span>
+                      <span>
+                        {new Date(request.created_at).toLocaleTimeString()}
+                      </span>
                     </div>
                     <div className="settings-remote-row-actions">
-                      <button type="button" className="settings-button primary" onClick={() => void approve(request.id)} disabled={busy}>
+                      <button
+                        type="button"
+                        className="settings-button primary"
+                        onClick={() => void approve(request.id)}
+                        disabled={busy}
+                      >
                         Approve
                       </button>
-                      <button type="button" className="settings-button secondary" onClick={() => void deny(request.id)} disabled={busy}>
+                      <button
+                        type="button"
+                        className="settings-button secondary"
+                        onClick={() => void deny(request.id)}
+                        disabled={busy}
+                      >
                         Deny
                       </button>
                     </div>
@@ -1180,9 +1584,17 @@ function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionI
                   <div className="settings-remote-row" key={device.id}>
                     <div>
                       <strong>{device.name}</strong>
-                      <span>Paired {new Date(device.created_at).toLocaleDateString()}</span>
+                      <span>
+                        Paired{" "}
+                        {new Date(device.created_at).toLocaleDateString()}
+                      </span>
                     </div>
-                    <button type="button" className="settings-button danger" onClick={() => void revoke(device.id)} disabled={busy}>
+                    <button
+                      type="button"
+                      className="settings-button danger"
+                      onClick={() => void revoke(device.id)}
+                      disabled={busy}
+                    >
                       Remove
                     </button>
                   </div>
@@ -1196,7 +1608,11 @@ function PhoneRemoteSection({ activeSection }: { activeSection: SettingsSectionI
   );
 }
 
-function IntegritySection({ activeSection }: { activeSection: SettingsSectionId }) {
+function IntegritySection({
+  activeSection,
+}: {
+  activeSection: SettingsSectionId;
+}) {
   const running = useIntegrityStore((state) => state.running);
   const progress = useIntegrityStore((state) => state.progress);
   const report = useIntegrityStore((state) => state.report);
@@ -1215,8 +1631,9 @@ function IntegritySection({ activeSection }: { activeSection: SettingsSectionId 
       <div className="settings-section-header">
         <h2 className="settings-section-title">FLAC Integrity</h2>
         <p className="settings-section-description">
-          Decode every indexed FLAC file and compare it with its embedded checksum and sample count.
-          This check only reads files; nothing is changed.
+          Decode every indexed FLAC file and compare it with its embedded
+          checksum and sample count. This check only reads files; nothing is
+          changed.
         </p>
       </div>
       <div className="settings-section-content">
@@ -1231,14 +1648,22 @@ function IntegritySection({ activeSection }: { activeSection: SettingsSectionId 
             {running ? "Checking…" : "Check FLAC files"}
           </button>
           {!running && (report || error) && (
-            <button type="button" className="settings-button secondary" onClick={clear}>
+            <button
+              type="button"
+              className="settings-button secondary"
+              onClick={clear}
+            >
               Clear results
             </button>
           )}
         </div>
 
         {progress && (
-          <div className="settings-scan-progress" role="status" aria-live="polite">
+          <div
+            className="settings-scan-progress"
+            role="status"
+            aria-live="polite"
+          >
             <span title={progress.current ?? undefined}>
               {progress.current
                 ? progress.current.split(/[\\/]/).pop()
@@ -1246,7 +1671,9 @@ function IntegritySection({ activeSection }: { activeSection: SettingsSectionId 
                   ? "Preparing…"
                   : "Check complete."}
             </span>
-            <span>{progress.done}/{progress.total}</span>
+            <span>
+              {progress.done}/{progress.total}
+            </span>
             <div
               className="scan-progress-bar"
               role="progressbar"
@@ -1282,23 +1709,30 @@ function IntegritySection({ activeSection }: { activeSection: SettingsSectionId 
             </strong>
             {report.total > 0 && (
               <span>
-                {report.passed} passed · {report.failed} failed · {report.errors} errors · {report.warnings} warnings
+                {report.passed} passed · {report.failed} failed ·{" "}
+                {report.errors} errors · {report.warnings} warnings
               </span>
             )}
           </div>
         )}
 
         {report && report.issues.length > 0 && (
-          <ul className="flac-integrity-issues" aria-label="FLAC integrity findings">
+          <ul
+            className="flac-integrity-issues"
+            aria-label="FLAC integrity findings"
+          >
             {report.issues.map((issue, index) => {
-              const name = issue.title || issue.path.split(/[\\/]/).pop() || issue.path;
+              const name =
+                issue.title || issue.path.split(/[\\/]/).pop() || issue.path;
               return (
                 <li
                   key={`${issue.path}-${issue.code}-${index}`}
                   className={`flac-integrity-issue ${issue.severity}`}
                 >
                   <div className="flac-integrity-issue-heading">
-                    <span>{issue.severity === "error" ? "ERROR" : "WARNING"}</span>
+                    <span>
+                      {issue.severity === "error" ? "ERROR" : "WARNING"}
+                    </span>
                     <strong>{name}</strong>
                   </div>
                   <p>{issue.message}</p>
@@ -1313,44 +1747,71 @@ function IntegritySection({ activeSection }: { activeSection: SettingsSectionId 
   );
 }
 
-function LibrarySection({ activeSection, folders, scanProgress, folderBusy, folderMessage, chooseFolders }: SettingsSectionProps) {
+function LibrarySection({
+  activeSection,
+  folders,
+  scanProgress,
+  folderBusy,
+  folderMessage,
+  chooseFolders,
+}: SettingsSectionProps) {
   if (activeSection !== "library") return null;
 
   return (
     <section className="settings-section">
       <div className="settings-section-header">
         <h2 className="settings-section-title">Music Folders</h2>
-        <p className="settings-section-description">Choose folders from your computer to add their music to the library.</p>
+        <p className="settings-section-description">
+          Choose folders from your computer to add their music to the library.
+        </p>
       </div>
       <div className="settings-section-content">
         <div className="library-folder-picker-row">
-          <button className="settings-button primary" onClick={chooseFolders} disabled={folderBusy}>
+          <button
+            className="settings-button primary"
+            onClick={chooseFolders}
+            disabled={folderBusy}
+          >
             <FolderPlus size={14} />
             {folderBusy ? "Adding…" : "Add folder"}
           </button>
         </div>
         {folderMessage && (
-          <p className={`settings-message${folderMessage.error ? " error" : ""}`} role={folderMessage.error ? "alert" : "status"}>
+          <p
+            className={`settings-message${folderMessage.error ? " error" : ""}`}
+            role={folderMessage.error ? "alert" : "status"}
+          >
             {folderMessage.text}
           </p>
         )}
         {scanProgress && !scanProgress.finished && (
           <div className="settings-scan-progress" role="status">
             <span>{scanProgress.current || "Scanning library…"}</span>
-            <span>{scanProgress.done}/{scanProgress.total}</span>
+            <span>
+              {scanProgress.done}/{scanProgress.total}
+            </span>
             <div className="scan-progress-bar">
-              <span style={{ width: `${Math.min(100, (scanProgress.done / Math.max(1, scanProgress.total)) * 100)}%` }} />
+              <span
+                style={{
+                  width: `${Math.min(100, (scanProgress.done / Math.max(1, scanProgress.total)) * 100)}%`,
+                }}
+              />
             </div>
           </div>
         )}
         {folders.length ? (
           <ul className="library-folder-list">
             {folders.map((folder) => (
-              <li key={folder}><FolderOpen size={14} /><span title={folder}>{folder}</span></li>
+              <li key={folder}>
+                <FolderOpen size={14} />
+                <span title={folder}>{folder}</span>
+              </li>
             ))}
           </ul>
         ) : (
-          <div className="library-folder-empty">No music folders added yet.</div>
+          <div className="library-folder-empty">
+            No music folders added yet.
+          </div>
         )}
       </div>
     </section>
@@ -1364,9 +1825,13 @@ export function Settings() {
   const scan = useStore((s) => s.scan);
   const scanProgress = useStore((s) => s.scanProgress);
 
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>("analyzer");
+  const [activeSection, setActiveSection] =
+    useState<SettingsSectionId>("analyzer");
   const [folderBusy, setFolderBusy] = useState(false);
-  const [folderMessage, setFolderMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [folderMessage, setFolderMessage] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
 
   useEffect(() => {
     fetchFolders();
@@ -1380,9 +1845,15 @@ export function Settings() {
       if (!paths.length) return;
       for (const path of paths) await addFolder(path);
       await scan();
-      setFolderMessage({ text: `Added ${paths.length} folder${paths.length === 1 ? "" : "s"}. Scanning your music library…`, error: false });
+      setFolderMessage({
+        text: `Added ${paths.length} folder${paths.length === 1 ? "" : "s"}. Scanning your music library…`,
+        error: false,
+      });
     } catch (error) {
-      setFolderMessage({ text: error instanceof Error ? error.message : String(error), error: true });
+      setFolderMessage({
+        text: error instanceof Error ? error.message : String(error),
+        error: true,
+      });
     } finally {
       setFolderBusy(false);
     }
@@ -1414,12 +1885,18 @@ export function Settings() {
               <li key={section.id}>
                 <button
                   className={`settings-nav-item${activeSection === section.id ? " active" : ""}`}
-                  aria-current={activeSection === section.id ? "page" : undefined}
+                  aria-current={
+                    activeSection === section.id ? "page" : undefined
+                  }
                   onClick={() => setActiveSection(section.id)}
                 >
                   <section.icon size={16} aria-hidden="true" />
                   <span>{section.label}</span>
-                  <ChevronRight size={12} className="settings-nav-chevron" aria-hidden="true" />
+                  <ChevronRight
+                    size={12}
+                    className="settings-nav-chevron"
+                    aria-hidden="true"
+                  />
                 </button>
               </li>
             ))}

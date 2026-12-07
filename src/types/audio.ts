@@ -1,47 +1,55 @@
 // Audio types - removed (audio engine removed)
-export type PlaybackOutputMode = 'standard' | 'exclusive' | 'bitperfect';
-export type NowPlayingSubtitleMode = 'album' | 'file' | 'device';
-export type RepeatMode = 'none' | 'all' | 'one';
+export type PlaybackOutputMode = "standard" | "exclusive" | "bitperfect";
+export type NowPlayingSubtitleMode = "album" | "file" | "device";
+export type RepeatMode = "none" | "all" | "one";
 
-export const PLAYBACK_OUTPUT_MODE_STORAGE_KEY = 'astra-playback-output-mode-v1';
-export const NOW_PLAYING_SUBTITLE_STORAGE_KEY = 'astra-now-playing-subtitle-v1';
-export const SHUFFLE_STORAGE_KEY = 'astra-shuffle-enabled-v1';
-export const REPEAT_MODE_STORAGE_KEY = 'astra-repeat-mode-v1';
-export const BIT_PERFECT_WARNING_STORAGE_KEY = 'astra-bitperfect-warning-dismissed-v1';
-export const EXCLUSIVE_LIMITER_STORAGE_KEY = 'astra-exclusive-limiter-enabled-v1';
-export const EXCLUSIVE_PREAMP_STORAGE_KEY = 'astra-exclusive-preamp-v1';
-export const EQ_CUSTOM_PRESETS_STORAGE_KEY = 'astra-eq-custom-presets';
-export const EQ_DEVICE_PROFILES_STORAGE_KEY = 'astra-eq-device-profiles-v1';
-export const SPATIAL_ENABLED_STORAGE_KEY = 'astra-spatial-enabled-v1';
-export const SPATIAL_WIDTH_STORAGE_KEY = 'astra-spatial-width-v1';
-export const SPATIAL_CROSSFEED_STORAGE_KEY = 'astra-spatial-crossfeed-v1';
-export const CROSSFADE_ENABLED_STORAGE_KEY = 'astra-crossfade-enabled-v1';
-export const CROSSFADE_DURATION_STORAGE_KEY = 'astra-crossfade-duration-v1';
-export const NORMALIZATION_ENABLED_STORAGE_KEY = 'astra-normalization-enabled-v1';
-export const NORMALIZATION_MODE_STORAGE_KEY = 'astra-normalization-mode-v1';
-export const STEREO_UPMIX_STORAGE_KEY = 'astra-stereo-upmix-enabled-v1';
-export const LISTENING_STATS_ENABLED_STORAGE_KEY = 'astra-experimental-listening-stats-enabled-v1';
+export const PLAYBACK_OUTPUT_MODE_STORAGE_KEY = "astra-playback-output-mode-v1";
+export const NOW_PLAYING_SUBTITLE_STORAGE_KEY = "astra-now-playing-subtitle-v1";
+export const SHUFFLE_STORAGE_KEY = "astra-shuffle-enabled-v1";
+export const REPEAT_MODE_STORAGE_KEY = "astra-repeat-mode-v1";
+export const BIT_PERFECT_WARNING_STORAGE_KEY =
+  "astra-bitperfect-warning-dismissed-v1";
+export const EXCLUSIVE_LIMITER_STORAGE_KEY =
+  "astra-exclusive-limiter-enabled-v1";
+export const EXCLUSIVE_PREAMP_STORAGE_KEY = "astra-exclusive-preamp-v1";
+export const EQ_CUSTOM_PRESETS_STORAGE_KEY = "astra-eq-custom-presets";
+export const EQ_DEVICE_PROFILES_STORAGE_KEY = "astra-eq-device-profiles-v1";
+export const SPATIAL_ENABLED_STORAGE_KEY = "astra-spatial-enabled-v1";
+export const SPATIAL_WIDTH_STORAGE_KEY = "astra-spatial-width-v1";
+export const SPATIAL_CROSSFEED_STORAGE_KEY = "astra-spatial-crossfeed-v1";
+export const CROSSFADE_ENABLED_STORAGE_KEY = "astra-crossfade-enabled-v1";
+export const CROSSFADE_DURATION_STORAGE_KEY = "astra-crossfade-duration-v1";
+export const NORMALIZATION_ENABLED_STORAGE_KEY =
+  "astra-normalization-enabled-v1";
+export const NORMALIZATION_MODE_STORAGE_KEY = "astra-normalization-mode-v1";
+export const STEREO_UPMIX_STORAGE_KEY = "astra-stereo-upmix-enabled-v1";
+export const LISTENING_STATS_ENABLED_STORAGE_KEY =
+  "astra-experimental-listening-stats-enabled-v1";
 
-export function normalizePlaybackOutputMode(value: unknown): PlaybackOutputMode {
-  return value === 'bitperfect' || value === 'exclusive' ? value : 'standard';
+export function normalizePlaybackOutputMode(
+  value: unknown,
+): PlaybackOutputMode {
+  return value === "bitperfect" || value === "exclusive" ? value : "standard";
 }
 
-export function normalizeNowPlayingSubtitleMode(value: unknown): NowPlayingSubtitleMode {
-  return value === 'file' || value === 'device' ? value : 'album';
+export function normalizeNowPlayingSubtitleMode(
+  value: unknown,
+): NowPlayingSubtitleMode {
+  return value === "file" || value === "device" ? value : "album";
 }
 
 export function normalizeRepeatMode(value: unknown): RepeatMode {
-  return value === 'all' || value === 'one' ? value : 'none';
+  return value === "all" || value === "one" ? value : "none";
 }
 
 export function normalizeNormalizationMode(value: unknown): NormalizationMode {
-  return value === 'album' ? 'album' : 'track';
+  return value === "album" ? "album" : "track";
 }
 
 export interface NativeEqBand {
   index: number;
   enabled: boolean;
-  filter_type: 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
+  filter_type: "peaking" | "lowshelf" | "highshelf" | "highpass" | "lowpass";
   frequency: number;
   gain_db: number;
   q: number;
@@ -53,7 +61,7 @@ export interface NativeSpatialSettings {
   crossfeed: number;
 }
 
-export type NormalizationMode = 'track' | 'album';
+export type NormalizationMode = "track" | "album";
 
 export interface NativeNormalizationSettings {
   enabled: boolean;
@@ -105,7 +113,7 @@ export interface CrossfadeTrack {
   codec: string;
 }
 
-export type NativeBackend = 'cpal' | 'coreaudio' | 'wasapi' | 'alsa';
+export type NativeBackend = "cpal" | "coreaudio" | "wasapi" | "alsa";
 
 export interface NativeOutputStatus {
   backend: NativeBackend;
@@ -151,7 +159,8 @@ export interface MediaCommand {
   value?: number | string | boolean | null;
 }
 
-export type FilterType = 'peaking' | 'lowShelf' | 'highShelf' | 'highpass' | 'lowpass';
+export type FilterType =
+  "peaking" | "lowShelf" | "highShelf" | "highpass" | "lowpass";
 
 export interface EqBand {
   index: number;
@@ -197,13 +206,20 @@ export interface AutoEqBand {
   q: number;
 }
 
-export function nativeEqFilterType(filterType: FilterType): NativeEqBand['filter_type'] {
+export function nativeEqFilterType(
+  filterType: FilterType,
+): NativeEqBand["filter_type"] {
   switch (filterType) {
-    case 'lowShelf': return 'lowshelf';
-    case 'highShelf': return 'highshelf';
-    case 'highpass': return 'highpass';
-    case 'lowpass': return 'lowpass';
-    default: return 'peaking';
+    case "lowShelf":
+      return "lowshelf";
+    case "highShelf":
+      return "highshelf";
+    case "highpass":
+      return "highpass";
+    case "lowpass":
+      return "lowpass";
+    default:
+      return "peaking";
   }
 }
 
@@ -227,10 +243,45 @@ export interface SetEqBandArgs {
 
 export function createDefaultEqBands(): EqBand[] {
   return [
-    { index: 0, enabled: true, filterType: 'lowShelf', frequency: 60, gainDb: 0, q: 0.707 },
-    { index: 1, enabled: true, filterType: 'peaking', frequency: 250, gainDb: 0, q: 1 },
-    { index: 2, enabled: true, filterType: 'peaking', frequency: 1000, gainDb: 0, q: 1 },
-    { index: 3, enabled: true, filterType: 'peaking', frequency: 4000, gainDb: 0, q: 1 },
-    { index: 4, enabled: true, filterType: 'highShelf', frequency: 12000, gainDb: 0, q: 0.707 },
+    {
+      index: 0,
+      enabled: true,
+      filterType: "lowShelf",
+      frequency: 60,
+      gainDb: 0,
+      q: 0.707,
+    },
+    {
+      index: 1,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 250,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 2,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 1000,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 3,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 4000,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 4,
+      enabled: true,
+      filterType: "highShelf",
+      frequency: 12000,
+      gainDb: 0,
+      q: 0.707,
+    },
   ];
 }

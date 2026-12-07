@@ -6,6 +6,7 @@ mod integrity;
 mod library;
 mod media;
 mod network;
+mod playlist_import;
 mod tags;
 
 use audio::AudioEngine;
@@ -74,6 +75,7 @@ fn main() {
             commands::library_artist_tracks,
             commands::library_playlists,
             commands::library_create_playlist,
+            commands::library_import_playlist,
             commands::library_delete_playlist,
             commands::library_add_track_to_playlist,
             commands::library_remove_track_from_playlist,

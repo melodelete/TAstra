@@ -113,7 +113,13 @@ function roundedRect(
   ctx.closePath();
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number, columns = 8, rows = 4) {
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  columns = 8,
+  rows = 4,
+) {
   ctx.save();
   ctx.strokeStyle = visualizerTheme().grid;
   ctx.lineWidth = 1;
@@ -146,14 +152,18 @@ function mix(a: number[], b: number[], t: number): [number, number, number] {
   ];
 }
 
-function heatColor(value: number, palette: SpectrumSettings["heatPalette"]): string {
+function heatColor(
+  value: number,
+  palette: SpectrumSettings["heatPalette"],
+): string {
   const v = clamp01(value);
   if (palette === "accent") {
     const theme = visualizerTheme();
     const [r, g, b] = theme.accentRgb;
-    const color = v < 0.55
-      ? mix(theme.stageRgb, [r, g, b], v / 0.55)
-      : mix([r, g, b], theme.textRgb, (v - 0.55) / 0.45);
+    const color =
+      v < 0.55
+        ? mix(theme.stageRgb, [r, g, b], v / 0.55)
+        : mix([r, g, b], theme.textRgb, (v - 0.55) / 0.45);
     return `rgba(${color[0]},${color[1]},${color[2]},${0.18 + v * 0.7})`;
   }
   const stops: [number, number[]][] = [
@@ -196,12 +206,16 @@ function drawSpectrum(
     (isIdle ? 0 : settings.tilt) * (index / Math.max(1, bands - 1)) * 0.055;
   const heatTiltAt = (index: number) =>
     (isIdle ? 0 : settings.heatTilt) * (index / Math.max(1, bands - 1)) * 0.055;
-  const valueAt = (index: number) => clamp01(frame.spectrum[index] + tiltAt(index));
-  const peakAt = (index: number) => clamp01(frame.spectrum_peaks[index] + tiltAt(index));
+  const valueAt = (index: number) =>
+    clamp01(frame.spectrum[index] + tiltAt(index));
+  const peakAt = (index: number) =>
+    clamp01(frame.spectrum_peaks[index] + tiltAt(index));
 
   for (let i = 0; i < bands; i += 1) {
     const target = valueAt(i);
-    state.heat[i] = state.heat[i] * settings.heatSmoothing + target * (1 - settings.heatSmoothing);
+    state.heat[i] =
+      state.heat[i] * settings.heatSmoothing +
+      target * (1 - settings.heatSmoothing);
   }
 
   if (settings.heat) {
@@ -210,7 +224,12 @@ function drawSpectrum(
       const nextX = Math.floor(((i + 1) / bands) * width);
       const value = clamp01(state.heat[i] + heatTiltAt(i));
       ctx.fillStyle = heatColor(value, settings.heatPalette);
-      ctx.fillRect(x, Math.floor((1 - value) * height), Math.max(1, nextX - x), Math.ceil(value * height));
+      ctx.fillRect(
+        x,
+        Math.floor((1 - value) * height),
+        Math.max(1, nextX - x),
+        Math.ceil(value * height),
+      );
     }
   }
 
@@ -264,7 +283,9 @@ function drawSpectrum(
       ctx.beginPath();
       for (let i = 0; i < bands; i += 1) {
         const x = (i / (bands - 1)) * width;
-        const side = clamp01(Math.abs(frame.spectrum_peaks[i] - frame.spectrum[i]) * 2.6);
+        const side = clamp01(
+          Math.abs(frame.spectrum_peaks[i] - frame.spectrum[i]) * 2.6,
+        );
         ctx.lineTo(x, height - side * height * 0.72);
       }
       ctx.strokeStyle = theme.text;
@@ -278,7 +299,11 @@ function drawSpectrum(
   ctx.textBaseline = "bottom";
   const labels = ["20", "100", "500", "1k", "5k", "20k"];
   labels.forEach((label, index) => {
-    ctx.fillText(label, (index / (labels.length - 1)) * (width - 22) + 2, height - 3);
+    ctx.fillText(
+      label,
+      (index / (labels.length - 1)) * (width - 22) + 2,
+      height - 3,
+    );
   });
 }
 
@@ -317,7 +342,10 @@ function drawOscilloscope(
     const left = frame.waveform[index * 2] ?? 0;
     const right = frame.waveform[index * 2 + 1] ?? 0;
     const sample = (left + right) * 0.5;
-    points.push([(i / Math.max(1, visible - 1)) * width, height / 2 - sample * height * 0.42]);
+    points.push([
+      (i / Math.max(1, visible - 1)) * width,
+      height / 2 - sample * height * 0.42,
+    ]);
   }
 
   if (settings.fill) {
@@ -398,7 +426,11 @@ function drawVectorscope(
   const pairCount = Math.floor(frame.vectorscope.length / 2);
   const stride = Math.max(1, Math.floor(pairCount / 420));
   const colors: string[] = settings.rgb
-    ? ["rgba(36,186,240,0.72)", "rgba(255,194,92,0.72)", "rgba(230,110,220,0.72)"]
+    ? [
+        "rgba(36,186,240,0.72)",
+        "rgba(255,194,92,0.72)",
+        "rgba(230,110,220,0.72)",
+      ]
     : [accentAlpha(0.72)];
   const gain = Math.pow(10, (settings.zoom ?? 0) / 20);
   for (let i = 0; i < pairCount; i += stride) {
@@ -473,11 +505,15 @@ function spectrogramBand(
   if (scale === "linear") {
     frequency = minHz + position * (maxHz - minHz);
   } else if (scale === "mel") {
-    frequency = Math.max(minHz, melToFrequency(position * frequencyToMel(maxHz)));
+    frequency = Math.max(
+      minHz,
+      melToFrequency(position * frequencyToMel(maxHz)),
+    );
   } else {
     frequency = minHz * Math.pow(maxHz / minHz, position);
   }
-  const band = (Math.log(frequency / minHz) / Math.log(maxHz / minHz)) * (bands - 1);
+  const band =
+    (Math.log(frequency / minHz) / Math.log(maxHz / minHz)) * (bands - 1);
   return Math.max(0, Math.min(bands - 1, Math.round(band)));
 }
 
@@ -516,7 +552,8 @@ function drawSpectrogram(
   if (!offCtx) return;
   const image = offCtx.createImageData(offscreen.width, offscreen.height);
   const nyquist = (frame.sample_rate || 48000) / 2;
-  const gamma = settings.mode === "sharper" ? 0.58 : settings.mode === "sharp" ? 0.78 : 1;
+  const gamma =
+    settings.mode === "sharper" ? 0.58 : settings.mode === "sharp" ? 0.78 : 1;
   const theme = visualizerTheme();
   const [ar, ag, ab] = theme.accentRgb;
 
@@ -535,16 +572,20 @@ function drawSpectrogram(
 
   for (let x = 0; x < offscreen.width; x += 1) {
     const age = settings.orient === "horizontal" ? offscreen.width - 1 - x : x;
-    const historyIndex = history.length - 1
-      - Math.floor((age / offscreen.width) * history.length);
+    const historyIndex =
+      history.length - 1 - Math.floor((age / offscreen.width) * history.length);
     if (historyIndex < 0) continue;
     const row = history[historyIndex];
     for (let y = 0; y < offscreen.height; y += 1) {
       const normalized = 1 - y / offscreen.height;
       const band = spectrogramBand(normalized, settings.scale, bands, nyquist);
       const value = row[band] ?? 0;
-      const tilted = clamp01(value + settings.tilt * (normalized - 0.5) * 0.035);
-      const contrasted = clamp01(Math.pow(tilted, 1 / Math.max(0.25, settings.contrast)));
+      const tilted = clamp01(
+        value + settings.tilt * (normalized - 0.5) * 0.035,
+      );
+      const contrasted = clamp01(
+        Math.pow(tilted, 1 / Math.max(0.25, settings.contrast)),
+      );
       const [r, g, b] = colorFor(contrasted);
       const index = (y * offscreen.width + x) * 4;
       image.data[index] = r;
@@ -601,8 +642,14 @@ function drawVu(
       ctx.strokeStyle = tick === -14 ? theme.muted : theme.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(centerX + Math.cos(angle) * radius * 0.88, centerY - Math.sin(angle) * radius * 0.88);
-      ctx.lineTo(centerX + Math.cos(angle) * radius * 1.04, centerY - Math.sin(angle) * radius * 1.04);
+      ctx.moveTo(
+        centerX + Math.cos(angle) * radius * 0.88,
+        centerY - Math.sin(angle) * radius * 0.88,
+      );
+      ctx.lineTo(
+        centerX + Math.cos(angle) * radius * 1.04,
+        centerY - Math.sin(angle) * radius * 1.04,
+      );
       ctx.stroke();
     });
     drawNeedle(frame.vu.rms_l_db, -4);
@@ -646,7 +693,8 @@ function drawVu(
   ctx.fillStyle = theme.muted;
   ticks.forEach((tick) => {
     const position = dbToPosition(tick);
-    if (vertical) ctx.fillText(`${tick}`, 3, height - 8 - position * (height - 20) + 3);
+    if (vertical)
+      ctx.fillText(`${tick}`, 3, height - 8 - position * (height - 20) + 3);
     else ctx.fillText(`${tick}`, 10 + position * (width - 20), height - 3);
   });
 }
@@ -730,7 +778,10 @@ function downsampleWaveform(frame: VisualizerFrame): WaveformColumn {
   const rightMax = new Float32Array(columns);
   for (let column = 0; column < columns; column += 1) {
     const start = Math.floor((column / columns) * pairs);
-    const end = Math.max(start + 1, Math.floor(((column + 1) / columns) * pairs));
+    const end = Math.max(
+      start + 1,
+      Math.floor(((column + 1) / columns) * pairs),
+    );
     let lMin = 1;
     let lMax = -1;
     let rMin = 1;
@@ -776,7 +827,10 @@ function drawWaveform(
   const history = state.waveform;
   if (history.length === 0) return;
   const gain = Math.pow(10, settings.gain / 20);
-  const visibleColumns = Math.max(64, Math.floor(width / Math.max(0.35, settings.speed)));
+  const visibleColumns = Math.max(
+    64,
+    Math.floor(width / Math.max(0.35, settings.speed)),
+  );
   const pairs = Math.min(history.length, visibleColumns);
   const stereo = settings.channels === "stereo";
   const [ar, ag, ab] = accentRgb();
@@ -786,7 +840,10 @@ function drawWaveform(
     const index = history.length - 1 - Math.floor((age / width) * pairs);
     if (index < 0) continue;
     const column = history[index];
-    const bandIndex = Math.min(frame.spectrum.length - 1, Math.floor((x / width) * frame.spectrum.length));
+    const bandIndex = Math.min(
+      frame.spectrum.length - 1,
+      Math.floor((x / width) * frame.spectrum.length),
+    );
     const energy = frame.spectrum[bandIndex] ?? 0;
     const color = settings.rgb
       ? energy > 0.66
@@ -803,7 +860,9 @@ function drawWaveform(
     ctx.lineTo(x + 0.5, center - column.leftMin[0] * scale);
     ctx.stroke();
     if (stereo) {
-      ctx.strokeStyle = settings.rgb ? "rgba(230,110,220,0.82)" : `rgba(${ar},${ag},${ab},0.62)`;
+      ctx.strokeStyle = settings.rgb
+        ? "rgba(230,110,220,0.82)"
+        : `rgba(${ar},${ag},${ab},0.62)`;
       ctx.beginPath();
       ctx.moveTo(x + 0.5, height - center - column.rightMax[0] * scale);
       ctx.lineTo(x + 0.5, height - center - column.rightMin[0] * scale);
@@ -832,7 +891,15 @@ export function drawScope(
       drawVectorscope(ctx, width, height, frame, settings.vectorscope);
       break;
     case "spectrogram":
-      drawSpectrogram(ctx, width, height, frame, settings.spectrogram, state, isIdle);
+      drawSpectrogram(
+        ctx,
+        width,
+        height,
+        frame,
+        settings.spectrogram,
+        state,
+        isIdle,
+      );
       break;
     case "vu":
       drawVu(ctx, width, height, frame, settings.vu);

@@ -11,8 +11,8 @@ use crate::audio::state::SharedAudioState;
 use crate::integrity::{FlacIntegrityTarget, scan_flac_files};
 use crate::library::{
     LibraryDb, ListeningCheckpointResult, ListeningHistoryStatus, ListeningSessionCheckpoint,
-    ListeningStats, ListeningStatsDashboard, MediaServerInfo, Playlist, RankedTrack, ScanProgress,
-    Track, TrackPreference,
+    ListeningStats, ListeningStatsDashboard, MediaServerInfo, Playlist, PlaylistImportResult,
+    RankedTrack, ScanProgress, Track, TrackPreference,
 };
 use crate::network::media_server::{
     MediaServerInput, MediaServerSyncProgress, MediaServerSyncResult, MediaServerUpdateInput,
@@ -244,6 +244,22 @@ pub fn library_create_playlist(state: State<'_, AppState>, name: String) -> Resu
         .db
         .create_playlist(&name)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn library_import_playlist(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<PlaylistImportResult, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = Path::new(&path);
+        let entries = crate::playlist_import::parse_file(file)?;
+        db.import_playlist(&crate::playlist_import::playlist_name(file), &entries)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

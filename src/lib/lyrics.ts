@@ -1,6 +1,6 @@
-import type { LocalLyricsPayload } from './api';
+import type { LocalLyricsPayload } from "./api";
 
-export type LyricsSource = 'lrc' | 'tag';
+export type LyricsSource = "lrc" | "tag";
 export type LyricsPreference = LyricsSource;
 
 export interface LyricsLine {
@@ -30,7 +30,11 @@ function fractionToSeconds(value: string | undefined): number {
   return Number(value) / 10 ** value.length;
 }
 
-function timestampToSeconds(minutes: string, seconds: string, fraction?: string): number {
+function timestampToSeconds(
+  minutes: string,
+  seconds: string,
+  fraction?: string,
+): number {
   return Number(minutes) * 60 + Number(seconds) + fractionToSeconds(fraction);
 }
 
@@ -41,9 +45,9 @@ export function parseLyrics(raw: string | null | undefined): ParsedLyrics {
   let offsetSeconds = 0;
   const timed: LyricsLine[] = [];
   const untimed: LyricsLine[] = [];
-  const source = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const source = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 
-  for (const rawLine of source.split('\n')) {
+  for (const rawLine of source.split("\n")) {
     const line = rawLine.trim();
     if (!line) continue;
 
@@ -57,10 +61,11 @@ export function parseLyrics(raw: string | null | undefined): ParsedLyrics {
     const stamps = Array.from(line.matchAll(LRC_TIMESTAMP));
     if (stamps.length) {
       let text = line;
-      for (const stamp of stamps) text = text.replace(stamp[0], '');
-      text = text.replace(ENHANCED_TIMESTAMP, '').trim();
+      for (const stamp of stamps) text = text.replace(stamp[0], "");
+      text = text.replace(ENHANCED_TIMESTAMP, "").trim();
       for (const stamp of stamps) {
-        const time = timestampToSeconds(stamp[1], stamp[2], stamp[3]) - offsetSeconds;
+        const time =
+          timestampToSeconds(stamp[1], stamp[2], stamp[3]) - offsetSeconds;
         timed.push({ time: Math.max(0, time), text });
       }
       continue;
@@ -69,13 +74,17 @@ export function parseLyrics(raw: string | null | undefined): ParsedLyrics {
     const inline = Array.from(line.matchAll(ENHANCED_TIMESTAMP));
     if (inline.length) {
       const first = inline[0];
-      const time = timestampToSeconds(first[1], first[2], first[3]) - offsetSeconds;
-      const text = line.replace(ENHANCED_TIMESTAMP, '').trim();
+      const time =
+        timestampToSeconds(first[1], first[2], first[3]) - offsetSeconds;
+      const text = line.replace(ENHANCED_TIMESTAMP, "").trim();
       timed.push({ time: Math.max(0, time), text });
       continue;
     }
 
-    untimed.push({ time: null, text: line.replace(ENHANCED_TIMESTAMP, '').trim() });
+    untimed.push({
+      time: null,
+      text: line.replace(ENHANCED_TIMESTAMP, "").trim(),
+    });
   }
 
   timed.sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
@@ -85,9 +94,12 @@ export function parseLyrics(raw: string | null | undefined): ParsedLyrics {
 
 export function sourceLabel(source: LyricsSource | null): string | null {
   switch (source) {
-    case 'lrc': return 'LRC sidecar';
-    case 'tag': return 'Embedded tag';
-    default: return null;
+    case "lrc":
+      return "LRC sidecar";
+    case "tag":
+      return "Embedded tag";
+    default:
+      return null;
   }
 }
 
@@ -97,7 +109,12 @@ export function selectLyrics(
   payload: LocalLyricsPayload | null,
   preference: LyricsPreference,
 ): SelectedLyrics {
-  const empty: SelectedLyrics = { raw: null, source: null, label: null, parsed: parseLyrics(null) };
+  const empty: SelectedLyrics = {
+    raw: null,
+    source: null,
+    label: null,
+    parsed: parseLyrics(null),
+  };
   if (!payload) return empty;
 
   const sidecar = payload.sidecar?.trim() ? payload.sidecar : null;
@@ -110,13 +127,25 @@ export function selectLyrics(
   }> = [];
 
   if (sidecar) {
-    candidates.push({ raw: sidecar, kind: 'lrc', source: 'lrc', label: 'LRC sidecar' });
+    candidates.push({
+      raw: sidecar,
+      kind: "lrc",
+      source: "lrc",
+      label: "LRC sidecar",
+    });
   }
   if (embedded) {
-    candidates.push({ raw: embedded, kind: 'tag', source: 'tag', label: 'Embedded tag' });
+    candidates.push({
+      raw: embedded,
+      kind: "tag",
+      source: "tag",
+      label: "Embedded tag",
+    });
   }
 
-  const chosen = candidates.find((candidate) => candidate.kind === preference) ?? candidates[0];
+  const chosen =
+    candidates.find((candidate) => candidate.kind === preference) ??
+    candidates[0];
   if (!chosen) return empty;
 
   return {

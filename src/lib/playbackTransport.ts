@@ -11,8 +11,10 @@ export async function playOrResumePlayback(): Promise<void> {
   const track = audio.state.track;
   if (!track) return;
 
-  const canResume = audio.state.position > 0.1
-    && (audio.state.duration <= 0 || audio.state.position < audio.state.duration - 0.25);
+  const canResume =
+    audio.state.position > 0.1 &&
+    (audio.state.duration <= 0 ||
+      audio.state.position < audio.state.duration - 0.25);
   if (canResume) {
     await invoke("audio_resume");
     useAudioStore.getState().setPlaying(true);

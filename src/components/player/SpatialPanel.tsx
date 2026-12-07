@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import { RotateCcw } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { useAudioStore } from '@/stores/useAudioStore';
+import { RotateCcw } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useAudioStore } from "@/stores/useAudioStore";
 
 interface SpatialPanelProps {
   className?: string;
@@ -18,15 +18,19 @@ export function SpatialPanel({ className }: SpatialPanelProps) {
   const crossfeed = useAudioStore((state) => state.spatialCrossfeed);
   const setSpatialEnabled = useAudioStore((state) => state.setSpatialEnabled);
   const setSpatialWidth = useAudioStore((state) => state.setSpatialWidth);
-  const setSpatialCrossfeed = useAudioStore((state) => state.setSpatialCrossfeed);
-  const bitPerfect = outputMode === 'bitperfect';
+  const setSpatialCrossfeed = useAudioStore(
+    (state) => state.setSpatialCrossfeed,
+  );
+  const bitPerfect = outputMode === "bitperfect";
 
   return (
-    <div className={cn('eq-editor', className)}>
+    <div className={cn("eq-editor", className)}>
       <div className="eq-editor-header">
         <div>
           <h2>Spatial Audio</h2>
-          <p>Stereo width and headphone crossfeed · Standard and Exclusive DSP</p>
+          <p>
+            Stereo width and headphone crossfeed · Standard and Exclusive DSP
+          </p>
         </div>
         <div className="eq-editor-actions">
           <label className="eq-switch">
@@ -54,7 +58,8 @@ export function SpatialPanel({ className }: SpatialPanelProps) {
 
       {bitPerfect && (
         <p className="eq-notice" role="status">
-          Bit-perfect playback bypasses spatial processing. Switch to Standard or Exclusive DSP to use it.
+          Bit-perfect playback bypasses spatial processing. Switch to Standard
+          or Exclusive DSP to use it.
         </p>
       )}
 
@@ -87,7 +92,9 @@ export function SpatialPanel({ className }: SpatialPanelProps) {
             step={0.05}
             value={crossfeed}
             disabled={bitPerfect}
-            onChange={(event) => setSpatialCrossfeed(Number(event.target.value))}
+            onChange={(event) =>
+              setSpatialCrossfeed(Number(event.target.value))
+            }
             aria-label="Headphone crossfeed"
           />
         </label>

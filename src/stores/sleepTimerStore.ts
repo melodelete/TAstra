@@ -26,7 +26,11 @@ function stopTicking() {
 }
 
 function validMinutes(minutes: number): boolean {
-  return Number.isInteger(minutes) && minutes >= SLEEP_TIMER_MIN_MINUTES && minutes <= SLEEP_TIMER_MAX_MINUTES;
+  return (
+    Number.isInteger(minutes) &&
+    minutes >= SLEEP_TIMER_MIN_MINUTES &&
+    minutes <= SLEEP_TIMER_MAX_MINUTES
+  );
 }
 
 export const useSleepTimerStore = create<SleepTimerState>((set, get) => ({
@@ -68,7 +72,9 @@ export const useSleepTimerStore = create<SleepTimerState>((set, get) => ({
       });
       useAudioStore.getState().setPlaying(false);
       if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-        void invoke("audio_pause").catch((error) => console.error("Sleep timer could not pause playback", error));
+        void invoke("audio_pause").catch((error) =>
+          console.error("Sleep timer could not pause playback", error),
+        );
       }
     }, TICK_MS);
 

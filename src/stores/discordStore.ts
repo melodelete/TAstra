@@ -33,11 +33,14 @@ export const useDiscordStore = create<DiscordState>((set, get) => ({
   status: null,
   busy: false,
   initialize: async () => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))
+      return;
     const enabled = get().enabled;
     set({ busy: true });
     try {
-      const status = await invoke<DiscordRpcStatus>("discord_set_enabled", { enabled });
+      const status = await invoke<DiscordRpcStatus>("discord_set_enabled", {
+        enabled,
+      });
       set({ status, busy: false });
     } catch (error) {
       set({
@@ -54,7 +57,9 @@ export const useDiscordStore = create<DiscordState>((set, get) => ({
     persistEnabled(enabled);
     set({ enabled, busy: true });
     try {
-      const status = await invoke<DiscordRpcStatus>("discord_set_enabled", { enabled });
+      const status = await invoke<DiscordRpcStatus>("discord_set_enabled", {
+        enabled,
+      });
       set({ status, busy: false });
     } catch (error) {
       set({

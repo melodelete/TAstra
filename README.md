@@ -1,5 +1,5 @@
 # TAstra
-A Recration of the local desktop music player, Astra by Boof2015 but built with Tauri v2.
+A Recreation of the local desktop music player, Astra by Boof2015 but built with Tauri v2.
 
 ## Stack
 
@@ -7,7 +7,7 @@ A Recration of the local desktop music player, Astra by Boof2015 but built with 
 |-------|------|
 | Framework | Tauri v2 |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS |
-| Audio | Symphonia (decode) → Rubato (resample) → CPAL (output) |
+| Audio | Symphonia (decode) -> Rubato (resample) -> CPAL (output) |
 | State | Zustand |
 | Routing | React Router |
 | Database | SQLite (rusqlite) |
@@ -21,7 +21,7 @@ npm install
 # Dev server
 npm run tauri dev
 
-# Build for YOUR OS
+# Build/Release for running OS
 npm run tauri build
 ```
 
@@ -29,7 +29,7 @@ npm run tauri build
 
 ```
 src/                    # React frontend (Vite + Tailwind)
-  src/lib/api.ts        # Tauri invoke wrappers
+  src/lib/api.ts        # Wrappers
   src/store.ts          # Zustand state (tracks, library, playback, art cache)
   src/pages/            # Home, Library, Stats
   src/components/       # TrackRow, virtualized track list
@@ -37,8 +37,8 @@ src-tauri/              # Rust backend
   src-tauri/Cargo.toml
   src-tauri/build.rs    # Tauri build script
   src-tauri/src/main.rs         # Tauri app entry + command registry
-  src-tauri/src/audio/
-    decoder.rs          # Audio decoder thread (Symphonia → Rubato → CPAL)
+  src-tauri/src/audio/ # Playback
+    decoder.rs          # Audio decoder thread (Symphonia -> Rubato -> CPAL)
     engine.rs           # AudioEngine Tauri commands
     state.rs            # Shared playback state & events
   src-tauri/src/library.rs      # Library scan / metadata / SQLite
@@ -73,7 +73,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 ## To-Do    
 * **Keybings (Global)**
 * **Library Graph**
-* **Final Fixes**
-
+* **Better Metadata grabbing**
+* **QOL**
 ## License
 This project is licensed under the GNU General Public License v3.0. See LICENSE for the full text.

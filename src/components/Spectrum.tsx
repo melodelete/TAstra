@@ -11,7 +11,15 @@ type SpectrumProps = {
   height?: number;
 };
 
-export function Spectrum({ bands, rms_l, rms_r, active = false, className, width = 320, height = 120 }: SpectrumProps) {
+export function Spectrum({
+  bands,
+  rms_l,
+  rms_r,
+  active = false,
+  className,
+  width = 320,
+  height = 120,
+}: SpectrumProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {

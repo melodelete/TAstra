@@ -22,7 +22,8 @@ export function ScopePopout({ scope }: ScopePopoutProps) {
     }
     try {
       await emit("visualizer:recall", scope);
-      const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+      const { getCurrentWebviewWindow } =
+        await import("@tauri-apps/api/webviewWindow");
       await getCurrentWebviewWindow().close();
     } catch {
       window.close();
@@ -37,13 +38,21 @@ export function ScopePopout({ scope }: ScopePopoutProps) {
           <span className="scope-popout-title">{SCOPE_LABELS[scope]}</span>
         </div>
         <div className="scope-popout-controls">
-          <button type="button" className="scope-popout-btn" onClick={() => void dock()}>
+          <button
+            type="button"
+            className="scope-popout-btn"
+            onClick={() => void dock()}
+          >
             Dock
           </button>
         </div>
       </header>
       <main className="scope-popout-body">
-        <ScopeCanvas scope={scope} settings={settings} className="scope-popout-canvas" />
+        <ScopeCanvas
+          scope={scope}
+          settings={settings}
+          className="scope-popout-canvas"
+        />
       </main>
     </div>
   );

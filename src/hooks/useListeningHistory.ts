@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect } from "react";
 
 import {
   libraryCheckpointListeningSession,
@@ -6,9 +6,9 @@ import {
   libraryRecordTrackPlay,
   libraryTrack,
   type ListeningSessionCheckpoint,
-} from '@/lib/api';
-import { useAudioStore } from '@/stores/useAudioStore';
-import { useStore } from '@/store';
+} from "@/lib/api";
+import { useAudioStore } from "@/stores/useAudioStore";
+import { useStore } from "@/store";
 
 const trackIdCache = new Map<string, number>();
 const CHECKPOINT_INTERVAL_MS = 10_000;
@@ -33,7 +33,10 @@ let historyGeneration = 1;
 let lastPosition: { path: string; position: number } | null = null;
 
 function randomKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -58,11 +61,17 @@ export async function recordTrackPlayByPath(path: string): Promise<void> {
   await useStore.getState().loadRecentTracks(10);
 }
 
-export async function recordListenedSecondsByPath(path: string, seconds: number): Promise<void> {
+export async function recordListenedSecondsByPath(
+  path: string,
+  seconds: number,
+): Promise<void> {
   if (!path || !Number.isFinite(seconds)) return;
   const trackId = await resolveLibraryTrackId(path);
   if (trackId === null) return;
-  await libraryRecordListenedSeconds(trackId, Math.min(60, Math.max(0, seconds)));
+  await libraryRecordListenedSeconds(
+    trackId,
+    Math.min(60, Math.max(0, seconds)),
+  );
 }
 
 async function sendCheckpoint(
@@ -73,12 +82,14 @@ async function sendCheckpoint(
   const session = activeSession;
   if (!session) return;
   // Clear immediately so a new track cannot finalize the same session twice.
-  if (finalizeSession && activeSession?.key === session.key) activeSession = null;
+  if (finalizeSession && activeSession?.key === session.key)
+    activeSession = null;
 
   const observedAt = Date.now();
-  const segmentSeconds = session.segmentStartedAt === null
-    ? 0
-    : Math.max(0, (observedAt - session.segmentStartedAt) / 1000);
+  const segmentSeconds =
+    session.segmentStartedAt === null
+      ? 0
+      : Math.max(0, (observedAt - session.segmentStartedAt) / 1000);
   const payload: ListeningSessionCheckpoint = {
     generation: session.generation,
     session_key: session.key,
@@ -103,18 +114,30 @@ async function sendCheckpoint(
     const result = await libraryCheckpointListeningSession(payload);
     if (result.generation !== session.generation) {
       activeSession = null;
-      void useStore.getState().loadListeningHistoryStatus().catch(() => undefined);
+      void useStore
+        .getState()
+        .loadListeningHistoryStatus()
+        .catch(() => undefined);
       return;
     }
-    window.dispatchEvent(new CustomEvent('astra:listening-history-checkpoint'));
+    window.dispatchEvent(new CustomEvent("astra:listening-history-checkpoint"));
     if (result.qualified_now) {
       session.eligible = false;
-      void useStore.getState().loadRecentTracks(10).catch(() => undefined);
-      void useStore.getState().loadListeningStats().catch(() => undefined);
+      void useStore
+        .getState()
+        .loadRecentTracks(10)
+        .catch(() => undefined);
+      void useStore
+        .getState()
+        .loadListeningStats()
+        .catch(() => undefined);
     }
   } catch (error) {
-    console.error('Could not checkpoint listening session', error);
-    void useStore.getState().loadListeningHistoryStatus().catch(() => undefined);
+    console.error("Could not checkpoint listening session", error);
+    void useStore
+      .getState()
+      .loadListeningHistoryStatus()
+      .catch(() => undefined);
     activeSession = null;
   }
 
@@ -127,7 +150,9 @@ async function sendCheckpoint(
 }
 
 /** Called by the audio TrackEnded event before the next track starts. */
-export async function finalizeListeningSession(completedNaturally: boolean): Promise<void> {
+export async function finalizeListeningSession(
+  completedNaturally: boolean,
+): Promise<void> {
   if (!activeSession) return;
   await sendCheckpoint(true, true, completedNaturally);
 }
@@ -144,10 +169,11 @@ export function useListeningHistory(): void {
       .loadListeningHistoryStatus()
       .then((status) => {
         historyGeneration = status.generation;
-        if (activeSession && activeSession.generation !== status.generation) activeSession = null;
+        if (activeSession && activeSession.generation !== status.generation)
+          activeSession = null;
       })
       .catch((error: unknown) =>
-        console.error('Could not load listening history status', error),
+        console.error("Could not load listening history status", error),
       );
   }, []);
 
@@ -212,7 +238,10 @@ export function useListeningHistory(): void {
       void sendCheckpoint(finalizeSegment, false, false);
     };
 
-    const timer = window.setInterval(() => flush(false), CHECKPOINT_INTERVAL_MS);
+    const timer = window.setInterval(
+      () => flush(false),
+      CHECKPOINT_INTERVAL_MS,
+    );
     const handleVisibility = () => {
       if (document.hidden) flush(true);
       else {
@@ -223,16 +252,21 @@ export function useListeningHistory(): void {
         }
       }
     };
-    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       disposed = true;
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener("visibilitychange", handleVisibility);
       const session = activeSession;
       const now = Date.now();
       const elapsed = (now - lastTick) / 1000;
-      if (session && session.path === trackPath && elapsed > 0 && elapsed < 60) {
+      if (
+        session &&
+        session.path === trackPath &&
+        elapsed > 0 &&
+        elapsed < 60
+      ) {
         session.listenedSeconds += elapsed;
       }
       const changedTrack = !!session && session.path !== trackPath;
@@ -240,7 +274,10 @@ export function useListeningHistory(): void {
     };
   }, [trackPath, playing]);
 
-  useEffect(() => () => {
-    void finalizeListeningSession(false);
-  }, []);
+  useEffect(
+    () => () => {
+      void finalizeListeningSession(false);
+    },
+    [],
+  );
 }

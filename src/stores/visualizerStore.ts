@@ -66,7 +66,10 @@ interface VisualizerState {
   setPopout: (scope: ScopeKind | null) => void;
   setMiniVisualizer: (mode: MiniPlayerVisualizerMode) => void;
 
-  updateScopeSettings: <K extends ScopeKind>(kind: K, patch: Partial<ScopeSettingsMap[K]>) => void;
+  updateScopeSettings: <K extends ScopeKind>(
+    kind: K,
+    patch: Partial<ScopeSettingsMap[K]>,
+  ) => void;
   setScopeVisible: (kind: ScopeKind, visible: boolean) => void;
   setScopeWidth: (kind: ScopeKind, width: number) => void;
   resizePair: (left: ScopeKind, right: ScopeKind, leftWidth: number) => void;
@@ -110,8 +113,10 @@ export const useVisualizerStore = create<VisualizerState>()(
       popout: null,
 
       setMasterEnabled: (enabled) => set({ masterEnabled: enabled }),
-      setRackHeight: (height) => set({ rackHeight: normalizeHeight(height), dirty: true }),
-      resetRackHeight: () => set({ rackHeight: DEFAULT_RACK_HEIGHT, dirty: true }),
+      setRackHeight: (height) =>
+        set({ rackHeight: normalizeHeight(height), dirty: true }),
+      resetRackHeight: () =>
+        set({ rackHeight: DEFAULT_RACK_HEIGHT, dirty: true }),
       setEditing: (editing) =>
         set({ editing, hoveredScope: null, pinnedScope: null }),
       toggleEditing: () =>
@@ -127,9 +132,10 @@ export const useVisualizerStore = create<VisualizerState>()(
           hoveredScope: scope,
         })),
       setPopout: (scope) => set({ popout: scope }),
-      setMiniVisualizer: (mode) => set({
-        miniVisualizer: normalizeMiniPlayerVisualizerMode(mode),
-      }),
+      setMiniVisualizer: (mode) =>
+        set({
+          miniVisualizer: normalizeMiniPlayerVisualizerMode(mode),
+        }),
 
       updateScopeSettings: (kind, patch) =>
         set((state) => ({
@@ -145,14 +151,17 @@ export const useVisualizerStore = create<VisualizerState>()(
           layout: state.layout.map((scope) =>
             scope.kind === kind ? { ...scope, visible } : scope,
           ),
-          pinnedScope: !visible && state.pinnedScope === kind ? null : state.pinnedScope,
+          pinnedScope:
+            !visible && state.pinnedScope === kind ? null : state.pinnedScope,
           dirty: true,
         })),
 
       setScopeWidth: (kind, width) =>
         set((state) => ({
           layout: state.layout.map((scope) =>
-            scope.kind === kind ? { ...scope, width: normalizeWidth(kind, width) } : scope,
+            scope.kind === kind
+              ? { ...scope, width: normalizeWidth(kind, width) }
+              : scope,
           ),
           dirty: true,
         })),
@@ -163,7 +172,10 @@ export const useVisualizerStore = create<VisualizerState>()(
           const rightScope = state.layout.find((s) => s.kind === right);
           if (!leftScope || !rightScope) return state;
           const total = Math.max(0.8, leftScope.width + rightScope.width);
-          const nextLeft = normalizeWidth(left, Math.min(total - 0.4, Math.max(0.4, leftWidth)));
+          const nextLeft = normalizeWidth(
+            left,
+            Math.min(total - 0.4, Math.max(0.4, leftWidth)),
+          );
           const nextRight = normalizeWidth(right, total - nextLeft);
           return {
             layout: state.layout.map((scope) => {
@@ -197,7 +209,8 @@ export const useVisualizerStore = create<VisualizerState>()(
           ordered.push({ ...scope, visible: false });
           return {
             layout: ordered,
-            hoveredScope: state.hoveredScope === kind ? null : state.hoveredScope,
+            hoveredScope:
+              state.hoveredScope === kind ? null : state.hoveredScope,
             pinnedScope: state.pinnedScope === kind ? null : state.pinnedScope,
             dirty: true,
           };
@@ -208,7 +221,10 @@ export const useVisualizerStore = create<VisualizerState>()(
           const ordered = state.layout.map((scope) =>
             scope.kind === kind ? { ...scope, visible: true } : scope,
           );
-          const target = Math.max(0, Math.min(index ?? ordered.length - 1, ordered.length - 1));
+          const target = Math.max(
+            0,
+            Math.min(index ?? ordered.length - 1, ordered.length - 1),
+          );
           const [scope] = ordered.splice(
             ordered.findIndex((s) => s.kind === kind),
             1,
@@ -234,11 +250,15 @@ export const useVisualizerStore = create<VisualizerState>()(
 
       saveProfile: () =>
         set((state) => {
-          const profile = state.profiles.find((p) => p.id === state.activeProfileId);
+          const profile = state.profiles.find(
+            (p) => p.id === state.activeProfileId,
+          );
           if (!profile || profile.builtIn) return state;
           return {
             profiles: state.profiles.map((p) =>
-              p.id === profile.id ? { ...p, ...snapshot(state), id: p.id, name: p.name } : p,
+              p.id === profile.id
+                ? { ...p, ...snapshot(state), id: p.id, name: p.name }
+                : p,
             ),
             dirty: false,
           };
@@ -258,7 +278,9 @@ export const useVisualizerStore = create<VisualizerState>()(
 
       revertProfile: () => {
         const state = get();
-        const profile = state.profiles.find((p) => p.id === state.activeProfileId);
+        const profile = state.profiles.find(
+          (p) => p.id === state.activeProfileId,
+        );
         if (!profile) return;
         set({
           layout: cloneLayout(profile.layout),
@@ -274,7 +296,9 @@ export const useVisualizerStore = create<VisualizerState>()(
           if (!profile || profile.builtIn) return state;
           const profiles = state.profiles.filter((p) => p.id !== id);
           const activeProfileId =
-            state.activeProfileId === id ? profiles[0]?.id ?? BUILT_IN_PROFILES[0].id : state.activeProfileId;
+            state.activeProfileId === id
+              ? (profiles[0]?.id ?? BUILT_IN_PROFILES[0].id)
+              : state.activeProfileId;
           return { profiles, activeProfileId, dirty: true };
         }),
     }),

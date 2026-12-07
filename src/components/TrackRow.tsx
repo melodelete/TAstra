@@ -1,4 +1,11 @@
-import { BookOpen, MoreHorizontal, Heart, Star, ListPlus, Play } from "lucide-react";
+import {
+  BookOpen,
+  MoreHorizontal,
+  Heart,
+  Star,
+  ListPlus,
+  Play,
+} from "lucide-react";
 import { useState, useEffect } from "react";
 import { formatTime } from "../components/ui";
 import { useStore } from "../store";
@@ -18,7 +25,16 @@ type TrackRowProps = {
   onPlay?: (track: Track) => void;
 };
 
-export function TrackRow({ track, index, isSelected = false, isPlaying = false, compact, showIndex = true, visibleColumns, onPlay }: TrackRowProps) {
+export function TrackRow({
+  track,
+  index,
+  isSelected = false,
+  isPlaying = false,
+  compact,
+  showIndex = true,
+  visibleColumns,
+  onPlay,
+}: TrackRowProps) {
   const setSelectedTrack = useStore((s) => s.setSelectedTrack);
   const { play, addToQueue } = useAudioControls();
   const playlists = useStore((s) => s.playlists);
@@ -47,7 +63,9 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
   const album = track.album || "—";
   const duration = track.duration_sec ? formatTime(track.duration_sec) : "";
   const sourceKind = trackSourceKind(track.path);
-  const codec = sourceKind ? "STREAM" : track.path.split(".").pop()?.toUpperCase() || "—";
+  const codec = sourceKind
+    ? "STREAM"
+    : track.path.split(".").pop()?.toUpperCase() || "—";
 
   return (
     <div
@@ -68,26 +86,42 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
     >
       <div className="track-title-cell">
         {showIndex && (
-          <span className="track-index">{isPlaying ? (
-            <span className="playing-bars" aria-label="Now playing">
-              <span></span><span></span><span></span><span></span>
-            </span>
-          ) : isHovered || isSelected ? (
-            <Play size={12} className="playing-bars" />
-          ) : (
-            index + 1
-          )}</span>
+          <span className="track-index">
+            {isPlaying ? (
+              <span className="playing-bars" aria-label="Now playing">
+                <span></span>
+                <span></span>
+                <span></span>
+                <span></span>
+              </span>
+            ) : isHovered || isSelected ? (
+              <Play size={12} className="playing-bars" />
+            ) : (
+              index + 1
+            )}
+          </span>
         )}
         {artUrl && nearViewport ? (
-          <img src={artUrl} alt="" className="track-art" loading="lazy" decoding="async" />
+          <img
+            src={artUrl}
+            alt=""
+            className="track-art"
+            loading="lazy"
+            decoding="async"
+          />
         ) : (
-          <div className="track-art track-art-empty">{title.charAt(0).toUpperCase()}</div>
+          <div className="track-art track-art-empty">
+            {title.charAt(0).toUpperCase()}
+          </div>
         )}
         <div className="track-title-copy">
           <div className="track-title-text">
             {title}
             {sourceKind && (
-              <span className={`track-source-badge is-${sourceKind}`} title={`Streamed from ${trackSourceLabel(track.path)}`}>
+              <span
+                className={`track-source-badge is-${sourceKind}`}
+                title={`Streamed from ${trackSourceLabel(track.path)}`}
+              >
                 {trackSourceLabel(track.path)}
               </span>
             )}
@@ -95,9 +129,15 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
           <div className="track-artist-mobile">{artist}</div>
         </div>
       </div>
-      {visibleColumns?.artist !== false && <span className="track-artist-cell">{artist}</span>}
-      {visibleColumns?.album !== false && <span className="track-album-cell">{album}</span>}
-      {visibleColumns?.codec !== false && <span className="track-codec-cell">{codec}</span>}
+      {visibleColumns?.artist !== false && (
+        <span className="track-artist-cell">{artist}</span>
+      )}
+      {visibleColumns?.album !== false && (
+        <span className="track-album-cell">{album}</span>
+      )}
+      {visibleColumns?.codec !== false && (
+        <span className="track-codec-cell">{codec}</span>
+      )}
       <span className="track-duration-cell">
         <span className="track-duration-value">{duration}</span>
         <button
@@ -114,7 +154,10 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
         </button>
       </span>
       {actionsOpen && (
-        <div className="track-actions-menu" onClick={(event) => event.stopPropagation()}>
+        <div
+          className="track-actions-menu"
+          onClick={(event) => event.stopPropagation()}
+        >
           <span className="track-actions-label">RATING</span>
           <div className="track-rating-buttons">
             {[1, 2, 3, 4, 5].map((rating) => (
@@ -124,14 +167,30 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
                 title={`${rating} star${rating === 1 ? "" : "s"}`}
                 onClick={async () => {
                   try {
-                    await setTrackRating(track.id, preference?.rating === rating ? 0 : rating);
-                    setActionMessage(preference?.rating === rating ? "Rating cleared" : "Rating saved");
+                    await setTrackRating(
+                      track.id,
+                      preference?.rating === rating ? 0 : rating,
+                    );
+                    setActionMessage(
+                      preference?.rating === rating
+                        ? "Rating cleared"
+                        : "Rating saved",
+                    );
                   } catch (error) {
-                    setActionMessage(error instanceof Error ? error.message : String(error));
+                    setActionMessage(
+                      error instanceof Error ? error.message : String(error),
+                    );
                   }
                 }}
               >
-                <Star size={13} fill={rating <= (preference?.rating ?? 0) ? "currentColor" : "none"} />
+                <Star
+                  size={13}
+                  fill={
+                    rating <= (preference?.rating ?? 0)
+                      ? "currentColor"
+                      : "none"
+                  }
+                />
               </button>
             ))}
           </div>
@@ -139,7 +198,9 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
             className="track-action-menu-item"
             onClick={() => {
               void fetchLyrics(track.path).catch((error: unknown) =>
-                setActionMessage(error instanceof Error ? error.message : String(error)),
+                setActionMessage(
+                  error instanceof Error ? error.message : String(error),
+                ),
               );
               setLyricsOpen(true);
               setActionMessage(`Viewing lyrics for ${title}`);
@@ -175,33 +236,52 @@ export function TrackRow({ track, index, isSelected = false, isPlaying = false, 
             onClick={async () => {
               try {
                 await setTrackFavorite(track.id, !preference?.favorite);
-                setActionMessage(preference?.favorite ? "Removed from favorites" : "Added to favorites");
+                setActionMessage(
+                  preference?.favorite
+                    ? "Removed from favorites"
+                    : "Added to favorites",
+                );
               } catch (error) {
-                setActionMessage(error instanceof Error ? error.message : String(error));
+                setActionMessage(
+                  error instanceof Error ? error.message : String(error),
+                );
               }
             }}
           >
-            <Heart size={13} fill={preference?.favorite ? "currentColor" : "none"} />
+            <Heart
+              size={13}
+              fill={preference?.favorite ? "currentColor" : "none"}
+            />
             {preference?.favorite ? "Unfavorite" : "Add to favorites"}
           </button>
           <span className="track-actions-label">ADD TO PLAYLIST</span>
-          {playlists.length ? playlists.map((playlist) => (
-            <button
-              className="track-action-menu-item"
-              key={playlist.id}
-              onClick={async () => {
-                try {
-                  await addTrackToPlaylist(playlist.id, track.id);
-                  setActionMessage(`Added to ${playlist.name}`);
-                } catch (error) {
-                  setActionMessage(error instanceof Error ? error.message : String(error));
-                }
-              }}
-            >
-              {playlist.name}
-            </button>
-          )) : <span className="track-actions-empty">Create a playlist first</span>}
-          {actionMessage && <span className="track-actions-message" role="status">{actionMessage}</span>}
+          {playlists.length ? (
+            playlists.map((playlist) => (
+              <button
+                className="track-action-menu-item"
+                key={playlist.id}
+                onClick={async () => {
+                  try {
+                    await addTrackToPlaylist(playlist.id, track.id);
+                    setActionMessage(`Added to ${playlist.name}`);
+                  } catch (error) {
+                    setActionMessage(
+                      error instanceof Error ? error.message : String(error),
+                    );
+                  }
+                }}
+              >
+                {playlist.name}
+              </button>
+            ))
+          ) : (
+            <span className="track-actions-empty">Create a playlist first</span>
+          )}
+          {actionMessage && (
+            <span className="track-actions-message" role="status">
+              {actionMessage}
+            </span>
+          )}
         </div>
       )}
     </div>

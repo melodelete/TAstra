@@ -46,6 +46,41 @@ pub fn is_remote_track_path(path: &str) -> bool {
     path.starts_with("jellyfin://") || path.starts_with("plex://") || path.starts_with("subsonic://")
 }
 
+/// Lexically normalize a path so playlist entries and scanned track paths
+/// compare consistently across slash styles and `..` segments.
+pub fn normalize_track_path(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let unc = raw.starts_with("//");
+    let bytes = raw.as_bytes();
+    let drive = (bytes.len() >= 2 && bytes[1] == b':').then(|| raw[..2].to_string());
+    let rest = drive.as_deref().map(|_| &raw[2..]).unwrap_or(raw.as_str());
+    let absolute = rest.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in rest.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|last| *last != "..") {
+                    parts.pop();
+                } else if !absolute && drive.is_none() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    let joined = parts.join("/");
+    if let Some(drive) = drive {
+        format!("{drive}/{joined}")
+    } else if unc {
+        format!("//{joined}")
+    } else if absolute {
+        format!("/{joined}")
+    } else {
+        joined
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MediaServerInfo {
     pub id: i64,
@@ -67,6 +102,14 @@ pub struct RemoteTrackRef {
     pub stream_ref: Option<String>,
     pub art_ref: Option<String>,
     pub ext: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PlaylistImportResult {
+    pub playlist_id: i64,
+    pub name: String,
+    pub imported: usize,
+    pub skipped: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1001,6 +1044,88 @@ impl LibraryDb {
             .query_map(params![playlist_id], |row| track_from_row(row))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    pub fn import_playlist(
+        &self,
+        name: &str,
+        paths: &[PathBuf],
+    ) -> anyhow::Result<PlaylistImportResult> {
+        let mut conn = self.conn.lock().unwrap();
+        let (exact, folded) = {
+            let mut stmt = conn.prepare("SELECT id, path FROM tracks")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut exact: HashMap<String, i64> = HashMap::new();
+            let mut folded: HashMap<String, Vec<i64>> = HashMap::new();
+            for row in rows {
+                let (id, path) = row?;
+                let normalized = normalize_track_path(Path::new(&path));
+                exact.entry(normalized.clone()).or_insert(id);
+                folded.entry(normalized.to_lowercase()).or_default().push(id);
+            }
+            (exact, folded)
+        };
+
+        let mut track_ids = Vec::new();
+        let mut seen = HashSet::new();
+        for path in paths {
+            let normalized = normalize_track_path(path);
+            let mut track_id = exact.get(&normalized).copied();
+            if track_id.is_none() {
+                if let Ok(canonical) = std::fs::canonicalize(path) {
+                    track_id = exact.get(&normalize_track_path(&canonical)).copied();
+                }
+            }
+            if track_id.is_none() {
+                track_id = folded
+                    .get(&normalized.to_lowercase())
+                    .and_then(|ids| ids.first().copied());
+            }
+            if let Some(track_id) = track_id {
+                if seen.insert(track_id) {
+                    track_ids.push(track_id);
+                }
+            }
+        }
+        anyhow::ensure!(
+            !track_ids.is_empty(),
+            "None of the tracks in this playlist are in your library."
+        );
+
+        let requested_name = name.trim();
+        let name = if requested_name.is_empty() {
+            "Imported Playlist".to_string()
+        } else if is_builtin_playlist_name(requested_name) {
+            format!("{requested_name} (Imported)")
+        } else {
+            requested_name.to_string()
+        };
+
+        let transaction = conn.transaction()?;
+        transaction.execute(
+            "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
+            params![name, Utc::now().to_rfc3339()],
+        )?;
+        let playlist_id = transaction.last_insert_rowid();
+        {
+            let mut statement = transaction.prepare(
+                "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for (position, track_id) in track_ids.iter().enumerate() {
+                statement.execute(params![playlist_id, track_id, position as i64])?;
+            }
+        }
+        transaction.commit()?;
+
+        Ok(PlaylistImportResult {
+            playlist_id,
+            name,
+            imported: track_ids.len(),
+            skipped: paths.len().saturating_sub(track_ids.len()),
+        })
     }
 
     pub fn track_preferences(&self) -> anyhow::Result<Vec<TrackPreference>> {
@@ -3098,5 +3223,53 @@ mod tests {
         assert!(is_remote_track_path("plex://2/313233"));
         assert!(is_remote_track_path("subsonic://3/343536"));
         assert!(!is_remote_track_path("/music/local.flac"));
+    }
+
+    #[test]
+    fn imports_playlist_by_normalized_track_path() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-playlist-import-db-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist) VALUES (?1, ?2, ?3)",
+                params!["/music/a.flac", "A", "Artist"],
+            )?;
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist) VALUES (?1, ?2, ?3)",
+                params!["/music/b.flac", "B", "Artist"],
+            )?;
+        }
+
+        let result = db.import_playlist(
+            "Favorites",
+            &[
+                PathBuf::from("/music/a.flac"),
+                PathBuf::from("/music/../music/b.flac"),
+                PathBuf::from("/music/missing.flac"),
+            ],
+        )?;
+        assert_eq!(result.name, "Favorites (Imported)");
+        assert_eq!(result.imported, 2);
+        assert_eq!(result.skipped, 1);
+        let tracks = db.playlist_tracks(result.playlist_id)?;
+        assert_eq!(tracks.len(), 2);
+        assert!(db
+            .import_playlist("Empty", &[PathBuf::from("/music/missing.flac")])
+            .is_err());
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
     }
 }

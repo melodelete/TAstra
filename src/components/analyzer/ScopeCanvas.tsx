@@ -25,7 +25,9 @@ export function ScopeCanvas({ scope, settings, className }: ScopeCanvasProps) {
   const stateRef = useRef(createScopeRenderState());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const themeSignature = useThemeStore((state) => `${state.presetId}:${state.accent}`);
+  const themeSignature = useThemeStore(
+    (state) => `${state.presetId}:${state.accent}`,
+  );
 
   renderRef.current = () => {
     const canvas = canvasRef.current;

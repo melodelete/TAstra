@@ -1,20 +1,29 @@
-'use client';
+"use client";
 
-import { useEffect, useRef, useCallback } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { useAudioStore } from '@/stores/useAudioStore';
-import { useStore } from '../store';
-import type { Track } from '../lib/api';
-import { toQueueTracks } from '../lib/queue';
-import { finalizeListeningSession } from './useListeningHistory';
+import { useEffect, useRef, useCallback } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useAudioStore } from "@/stores/useAudioStore";
+import { useStore } from "../store";
+import type { Track } from "../lib/api";
+import { toQueueTracks } from "../lib/queue";
+import { finalizeListeningSession } from "./useListeningHistory";
 import {
   getVisualizerFrame,
   startVisualizerFrames,
   subscribeVisualizerFrames,
-} from './useVisualizerFrames';
-import type { NativeOutputStatus, TelemetryPayload, EqBand, EQPreset, AudioDevice, PlaybackOutputMode, TrackInfo, CrossfadeTrack } from '@/types/audio';
-import { BUILTIN_EQ_PRESETS, parseAutoEQ } from '@/lib/eq';
+} from "./useVisualizerFrames";
+import type {
+  NativeOutputStatus,
+  TelemetryPayload,
+  EqBand,
+  EQPreset,
+  AudioDevice,
+  PlaybackOutputMode,
+  TrackInfo,
+  CrossfadeTrack,
+} from "@/types/audio";
+import { BUILTIN_EQ_PRESETS, parseAutoEQ } from "@/lib/eq";
 
 // Tauri command types
 interface PlaybackState {
@@ -48,10 +57,14 @@ let crossfadeFromPath: string | null = null;
 export function useAudioEvents() {
   const setState = useAudioStore((state) => state.setState);
   const setDevices = useAudioStore((state) => state.setDevices);
-  const setOutputModeStatus = useAudioStore((state) => state.setOutputModeStatus);
+  const setOutputModeStatus = useAudioStore(
+    (state) => state.setOutputModeStatus,
+  );
 
   const telemetryRef = useRef<TelemetryPayload | null>(null);
-  const telemetryCallbacksRef = useRef<Set<(payload: TelemetryPayload) => void>>(new Set());
+  const telemetryCallbacksRef = useRef<
+    Set<(payload: TelemetryPayload) => void>
+  >(new Set());
   const unlistenRef = useRef<(() => void) | null>(null);
 
   // Initialize: load devices and state, subscribe to events
@@ -62,17 +75,20 @@ export function useAudioEvents() {
       const audio = useAudioStore.getState();
       if (
         !audio.crossfadeEnabled ||
-        audio.outputMode !== 'standard' ||
+        audio.outputMode !== "standard" ||
         !s.playing ||
         !s.track_path ||
         s.duration_sec <= 1 ||
-        audio.repeat === 'one'
+        audio.repeat === "one"
       ) {
         return;
       }
 
       // Never let a short track spend its whole duration fading out.
-      const fadeSeconds = Math.min(audio.crossfadeDurationSec, s.duration_sec / 2);
+      const fadeSeconds = Math.min(
+        audio.crossfadeDurationSec,
+        s.duration_sec / 2,
+      );
       if (fadeSeconds < 0.5) return;
 
       const remaining = s.duration_sec - s.position_sec;
@@ -86,13 +102,13 @@ export function useAudioEvents() {
 
       // Commit the queue advance together with the audio handoff. TrackEnded
       // will therefore advance once more only after the final incoming track.
-      const next = audio.nextTrack('natural');
+      const next = audio.nextTrack("natural");
       if (!next || next.path === s.track_path) return;
       crossfadeFromPath = s.track_path;
 
       // The outgoing track is ending now; qualify it before the state switches.
       void finalizeListeningSession(true).catch((error: unknown) =>
-        console.error('Could not finalize listening session', error),
+        console.error("Could not finalize listening session", error),
       );
 
       const track: CrossfadeTrack = {
@@ -106,49 +122,54 @@ export function useAudioEvents() {
         bit_depth: next.bitDepth,
         codec: next.codec,
       };
-      void invoke('audio_prepare_crossfade', { track, durationSec: fadeSeconds }).catch(
-        (error: unknown) => {
-          crossfadeFromPath = null;
-          console.error('Could not prepare crossfade', error);
-        },
-      );
+      void invoke("audio_prepare_crossfade", {
+        track,
+        durationSec: fadeSeconds,
+      }).catch((error: unknown) => {
+        crossfadeFromPath = null;
+        console.error("Could not prepare crossfade", error);
+      });
     };
 
     const init = async () => {
       try {
         // Load devices
-        const devices = await invoke<AudioDevice[]>('audio_get_output_devices');
+        const devices = await invoke<AudioDevice[]>("audio_get_output_devices");
         if (mounted) setDevices(devices);
 
         // Restore the persisted playback path before loading state.
         const savedMode = useAudioStore.getState().outputMode;
         try {
-          await invoke('audio_set_playback_output_mode', { mode: savedMode });
+          await invoke("audio_set_playback_output_mode", { mode: savedMode });
         } catch (error) {
           if (mounted) {
-            setOutputModeStatus(error instanceof Error ? error.message : String(error));
+            setOutputModeStatus(
+              error instanceof Error ? error.message : String(error),
+            );
           }
         }
 
         // Load initial state
-        const state = await invoke<PlaybackState>('audio_get_state');
+        const state = await invoke<PlaybackState>("audio_get_state");
         if (mounted) {
           setState({
             playing: state.playing,
             position: state.position_sec,
             duration: state.duration_sec,
             volume: state.volume,
-            track: state.track_path ? {
-              path: state.track_path,
-              title: state.track_title || '',
-              artist: state.track_artist || '',
-              album: state.track_album || '',
-              duration: state.duration_sec,
-              sampleRate: state.track_sample_rate,
-              channels: state.track_channels,
-              bitDepth: state.track_bit_depth,
-              codec: state.track_codec,
-            } : null,
+            track: state.track_path
+              ? {
+                  path: state.track_path,
+                  title: state.track_title || "",
+                  artist: state.track_artist || "",
+                  album: state.track_album || "",
+                  duration: state.duration_sec,
+                  sampleRate: state.track_sample_rate,
+                  channels: state.track_channels,
+                  bitDepth: state.track_bit_depth,
+                  codec: state.track_codec,
+                }
+              : null,
             deviceId: state.device_id,
             sampleRate: state.sample_rate,
             nativeStatus: state.native_status,
@@ -156,59 +177,70 @@ export function useAudioEvents() {
         }
 
         // Subscribe to audio events
-        const unlistenState = await listen<PlaybackState>('audio:state', (event: { payload: PlaybackState }) => {
-          const s = event.payload;
-          if (mounted) {
-            setState({
-              playing: s.playing,
-              position: s.position_sec,
-              duration: s.duration_sec,
-              volume: s.volume,
-              track: s.track_path ? {
-                path: s.track_path,
-                title: s.track_title || '',
-                artist: s.track_artist || '',
-                album: s.track_album || '',
+        const unlistenState = await listen<PlaybackState>(
+          "audio:state",
+          (event: { payload: PlaybackState }) => {
+            const s = event.payload;
+            if (mounted) {
+              setState({
+                playing: s.playing,
+                position: s.position_sec,
                 duration: s.duration_sec,
-                sampleRate: s.track_sample_rate,
-                channels: s.track_channels,
-                bitDepth: s.track_bit_depth,
-                codec: s.track_codec,
-              } : null,
-              deviceId: s.device_id,
-              sampleRate: s.sample_rate,
-              nativeStatus: s.native_status,
-            });
-            maybePrepareCrossfade(s);
-          }
-        });
-
-        const unlistenEvent = await listen<PlaybackEvent>('audio:event', (event: { payload: PlaybackEvent }) => {
-          const e = event.payload;
-          if (e.type === 'TrackEnded') {
-            // Qualify short tracks only when they finish naturally, before the
-            // next track starts its own listening session.
-            void finalizeListeningSession(true).catch((error: unknown) =>
-              console.error('Could not finalize listening session', error),
-            );
-            void invoke('audio_clear_crossfade').catch((error: unknown) =>
-              console.error('Could not clear crossfade', error),
-            );
-            crossfadeFromPath = null;
-            const { nextTrack } = useAudioStore.getState();
-            const next = nextTrack('natural');
-            if (next && mounted) {
-              void invoke('audio_play_track', { path: next.path, startPos: 0 });
+                volume: s.volume,
+                track: s.track_path
+                  ? {
+                      path: s.track_path,
+                      title: s.track_title || "",
+                      artist: s.track_artist || "",
+                      album: s.track_album || "",
+                      duration: s.duration_sec,
+                      sampleRate: s.track_sample_rate,
+                      channels: s.track_channels,
+                      bitDepth: s.track_bit_depth,
+                      codec: s.track_codec,
+                    }
+                  : null,
+                deviceId: s.device_id,
+                sampleRate: s.sample_rate,
+                nativeStatus: s.native_status,
+              });
+              maybePrepareCrossfade(s);
             }
-          }
-        });
+          },
+        );
+
+        const unlistenEvent = await listen<PlaybackEvent>(
+          "audio:event",
+          (event: { payload: PlaybackEvent }) => {
+            const e = event.payload;
+            if (e.type === "TrackEnded") {
+              // Qualify short tracks only when they finish naturally, before the
+              // next track starts its own listening session.
+              void finalizeListeningSession(true).catch((error: unknown) =>
+                console.error("Could not finalize listening session", error),
+              );
+              void invoke("audio_clear_crossfade").catch((error: unknown) =>
+                console.error("Could not clear crossfade", error),
+              );
+              crossfadeFromPath = null;
+              const { nextTrack } = useAudioStore.getState();
+              const next = nextTrack("natural");
+              if (next && mounted) {
+                void invoke("audio_play_track", {
+                  path: next.path,
+                  startPos: 0,
+                });
+              }
+            }
+          },
+        );
 
         unlistenRef.current = () => {
           unlistenState();
           unlistenEvent();
         };
       } catch (error) {
-        console.error('Failed to initialize audio:', error);
+        console.error("Failed to initialize audio:", error);
       }
     };
 
@@ -242,19 +274,22 @@ export function useAudioEvents() {
     };
   }, []);
 
-  const subscribeToTelemetry = useCallback((callback: (payload: TelemetryPayload) => void) => {
-    telemetryCallbacksRef.current.add(callback);
-    // Send initial empty telemetry
-    callback({
-      spectrum: [],
-      rmsDb: -120,
-      peakDb: -120,
-      timestamp: Date.now(),
-    });
-    return () => {
-      telemetryCallbacksRef.current.delete(callback);
-    };
-  }, []);
+  const subscribeToTelemetry = useCallback(
+    (callback: (payload: TelemetryPayload) => void) => {
+      telemetryCallbacksRef.current.add(callback);
+      // Send initial empty telemetry
+      callback({
+        spectrum: [],
+        rmsDb: -120,
+        peakDb: -120,
+        timestamp: Date.now(),
+      });
+      return () => {
+        telemetryCallbacksRef.current.delete(callback);
+      };
+    },
+    [],
+  );
 
   const getTelemetrySnapshot = useCallback(() => telemetryRef.current, []);
 
@@ -310,12 +345,12 @@ export function useAudioControls() {
 
   const play = async (path: string) => {
     try {
-      await invoke('audio_play_track', { path, startPos: 0 });
+      await invoke("audio_play_track", { path, startPos: 0 });
       setPlaying(true);
       // Qualified listening is committed by useListeningHistory, not on start.
       // Track info will be updated via event
     } catch (error) {
-      console.error('Failed to play track:', error);
+      console.error("Failed to play track:", error);
     }
   };
 
@@ -332,7 +367,9 @@ export function useAudioControls() {
     const requestedPath = tracks[startIndex]?.path;
     const start = Math.max(
       0,
-      requestedPath ? playable.findIndex((track) => track.path === requestedPath) : 0,
+      requestedPath
+        ? playable.findIndex((track) => track.path === requestedPath)
+        : 0,
     );
     const queue = toQueueTracks(playable);
     setQueue(queue, start, options);
@@ -347,11 +384,9 @@ export function useAudioControls() {
     startIndex?: number,
     options?: { shuffleStart?: boolean },
   ) => {
-    const queue = queueCollection(
-      tracks,
-      startIndex ?? 0,
-      { shuffleStart: options?.shuffleStart ?? startIndex === undefined },
-    );
+    const queue = queueCollection(tracks, startIndex ?? 0, {
+      shuffleStart: options?.shuffleStart ?? startIndex === undefined,
+    });
     if (!queue.length) return;
     const audio = useAudioStore.getState();
     const current = audio.queue[audio.currentIndex];
@@ -360,37 +395,37 @@ export function useAudioControls() {
 
   const playNext = async (path: string) => {
     try {
-      await invoke('audio_queue_next_track', { path });
+      await invoke("audio_queue_next_track", { path });
     } catch (error) {
-      console.error('Failed to queue next track:', error);
+      console.error("Failed to queue next track:", error);
     }
   };
 
   const pause = async () => {
     try {
-      await invoke('audio_pause');
+      await invoke("audio_pause");
       setPlaying(false);
     } catch (error) {
-      console.error('Failed to pause:', error);
+      console.error("Failed to pause:", error);
     }
   };
 
   const resume = async () => {
     try {
-      await invoke('audio_resume');
+      await invoke("audio_resume");
       setPlaying(true);
     } catch (error) {
-      console.error('Failed to resume:', error);
+      console.error("Failed to resume:", error);
     }
   };
 
   const stop = async () => {
     try {
-      await invoke('audio_pause');
+      await invoke("audio_pause");
       setPlaying(false);
       setPosition(0);
     } catch (error) {
-      console.error('Failed to stop:', error);
+      console.error("Failed to stop:", error);
     }
   };
 
@@ -400,51 +435,53 @@ export function useAudioControls() {
     const previousPosition = useAudioStore.getState().state.position;
     setPosition(position);
     try {
-      await invoke('audio_seek', { position });
+      await invoke("audio_seek", { position });
     } catch (error) {
       setPosition(previousPosition);
-      console.error('Failed to seek:', error);
+      console.error("Failed to seek:", error);
     }
   };
 
   const setVolumeLevel = async (volume: number) => {
-    if (useAudioStore.getState().outputMode === 'bitperfect') return;
+    if (useAudioStore.getState().outputMode === "bitperfect") return;
     try {
-      await invoke('audio_set_volume', { volume });
+      await invoke("audio_set_volume", { volume });
       setVolume(volume);
     } catch (error) {
-      console.error('Failed to set volume:', error);
+      console.error("Failed to set volume:", error);
     }
   };
 
   const loadDevices = async () => {
     try {
-      const devices = await invoke<AudioDevice[]>('audio_get_output_devices');
+      const devices = await invoke<AudioDevice[]>("audio_get_output_devices");
       setDevices(devices);
     } catch (error) {
-      console.error('Failed to load devices:', error);
+      console.error("Failed to load devices:", error);
     }
   };
 
   const changeDevice = async (deviceId: string) => {
     try {
-      await invoke('audio_set_output_device', { deviceId });
+      await invoke("audio_set_output_device", { deviceId });
       useAudioStore.getState().setSelectedDevice(deviceId);
     } catch (error) {
-      console.error('Failed to change device:', error);
+      console.error("Failed to change device:", error);
     }
   };
 
-  const changeOutputMode = async (mode: PlaybackOutputMode): Promise<boolean> => {
+  const changeOutputMode = async (
+    mode: PlaybackOutputMode,
+  ): Promise<boolean> => {
     try {
-      await invoke('audio_set_playback_output_mode', { mode });
+      await invoke("audio_set_playback_output_mode", { mode });
       setOutputMode(mode);
       setOutputModeStatus(null);
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setOutputModeStatus(message);
-      console.error('Failed to change playback output mode:', error);
+      console.error("Failed to change playback output mode:", error);
       return false;
     }
   };
@@ -493,35 +530,39 @@ export function useAudioControls() {
     importAutoEq(profileText, filename);
   };
 
-  const getBuiltinProfiles = async (): Promise<EQPreset[]> => BUILTIN_EQ_PRESETS;
-  const parseAutoEqPreset = async (text: string, filename?: string) => parseAutoEQ(text, filename);
+  const getBuiltinProfiles = async (): Promise<EQPreset[]> =>
+    BUILTIN_EQ_PRESETS;
+  const parseAutoEqPreset = async (text: string, filename?: string) =>
+    parseAutoEQ(text, filename);
 
   const loadState = async () => {
     try {
-      const state = await invoke<PlaybackState>('audio_get_state');
+      const state = await invoke<PlaybackState>("audio_get_state");
       const storeSetState = useAudioStore.getState().setState;
       storeSetState({
         playing: state.playing,
         position: state.position_sec,
         duration: state.duration_sec,
         volume: state.volume,
-        track: state.track_path ? {
-          path: state.track_path,
-          title: state.track_title || '',
-          artist: state.track_artist || '',
-          album: state.track_album || '',
-          duration: state.duration_sec,
-          sampleRate: state.track_sample_rate,
-          channels: state.track_channels,
-          bitDepth: state.track_bit_depth,
-          codec: state.track_codec,
-        } : null,
+        track: state.track_path
+          ? {
+              path: state.track_path,
+              title: state.track_title || "",
+              artist: state.track_artist || "",
+              album: state.track_album || "",
+              duration: state.duration_sec,
+              sampleRate: state.track_sample_rate,
+              channels: state.track_channels,
+              bitDepth: state.track_bit_depth,
+              codec: state.track_codec,
+            }
+          : null,
         deviceId: state.device_id,
         sampleRate: state.sample_rate,
         nativeStatus: state.native_status,
       });
     } catch (error) {
-      console.error('Failed to load state:', error);
+      console.error("Failed to load state:", error);
     }
   };
 

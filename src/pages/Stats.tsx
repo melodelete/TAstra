@@ -49,33 +49,58 @@ function formatBaseline(timestamp: number): string {
 
 function ActivityChart({ buckets }: { buckets: ActivityBucket[] }) {
   const maxSeconds = useMemo(
-    () => buckets.reduce((max, bucket) => Math.max(max, bucket.listened_seconds), 0),
+    () =>
+      buckets.reduce(
+        (max, bucket) => Math.max(max, bucket.listened_seconds),
+        0,
+      ),
     [buckets],
   );
 
   return (
-    <div className="stats-activity-chart" role="group" aria-label="Listening time activity chart">
+    <div
+      className="stats-activity-chart"
+      role="group"
+      aria-label="Listening time activity chart"
+    >
       {buckets.map((bucket, index) => {
         const exactTime = formatExactDuration(bucket.listened_seconds);
         const plays = formatCount(bucket.qualified_plays, "play");
-        const height = maxSeconds > 0 && bucket.listened_seconds > 0
-          ? Math.max(2, (bucket.listened_seconds / maxSeconds) * 100)
-          : 0;
-        const animationDelay = buckets.length > 1
-          ? Math.round((index / (buckets.length - 1)) * 220)
-          : 0;
+        const height =
+          maxSeconds > 0 && bucket.listened_seconds > 0
+            ? Math.max(2, (bucket.listened_seconds / maxSeconds) * 100)
+            : 0;
+        const animationDelay =
+          buckets.length > 1
+            ? Math.round((index / (buckets.length - 1)) * 220)
+            : 0;
         const detail = `${bucket.label}: ${exactTime} listening time, ${plays}`;
         return (
-          <div className="stats-bar-column" key={`${bucket.start_at}-${bucket.label}`}>
-            <button className="stats-bar-target" type="button" aria-label={detail} title={detail}>
-              <span className="stats-bar-detail" aria-hidden="true">{exactTime}</span>
+          <div
+            className="stats-bar-column"
+            key={`${bucket.start_at}-${bucket.label}`}
+          >
+            <button
+              className="stats-bar-target"
+              type="button"
+              aria-label={detail}
+              title={detail}
+            >
+              <span className="stats-bar-detail" aria-hidden="true">
+                {exactTime}
+              </span>
               <span
                 className="stats-bar"
-                style={{ height: `${height}%`, animationDelay: `${animationDelay}ms` }}
+                style={{
+                  height: `${height}%`,
+                  animationDelay: `${animationDelay}ms`,
+                }}
                 aria-hidden="true"
               />
             </button>
-            <span className="stats-bar-label" aria-hidden="true">{bucket.label}</span>
+            <span className="stats-bar-label" aria-hidden="true">
+              {bucket.label}
+            </span>
           </div>
         );
       })}
@@ -136,23 +161,35 @@ function RankingCard<T>({
                   type="button"
                   disabled={!available}
                   onClick={() => onOpen(item)}
-                  title={available ? `Play ${getTitle(item)}` : `${getTitle(item)} is no longer in the library`}
+                  title={
+                    available
+                      ? `Play ${getTitle(item)}`
+                      : `${getTitle(item)} is no longer in the library`
+                  }
                 >
                   <span className="stats-ranking-position">{index + 1}</span>
                   <div className="stats-ranking-artwork">
                     {artwork ? (
                       <img src={artwork} alt="" loading="lazy" />
                     ) : (
-                      <span className="stats-art-empty"><Music2 size={14} /></span>
+                      <span className="stats-art-empty">
+                        <Music2 size={14} />
+                      </span>
                     )}
                   </div>
                   <span className="stats-ranking-copy">
-                    <span className="stats-ranking-title">{getTitle(item)}</span>
+                    <span className="stats-ranking-title">
+                      {getTitle(item)}
+                    </span>
                     <span className="stats-ranking-subtitle">
-                      {getSubtitle(item)}{available ? "" : " · Removed from Library"}
+                      {getSubtitle(item)}
+                      {available ? "" : " · Removed from Library"}
                     </span>
                   </span>
-                  <RankingValue plays={getPlays(item)} seconds={getSeconds(item)} />
+                  <RankingValue
+                    plays={getPlays(item)}
+                    seconds={getSeconds(item)}
+                  />
                 </button>
               </li>
             );
@@ -173,36 +210,48 @@ export function Stats() {
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<StatsRange>("30d");
   const [metric, setMetric] = useState<StatsMetric>("plays");
-  const [shareSnapshot, setShareSnapshot] = useState<ListeningStatsDashboard | null>(null);
+  const [shareSnapshot, setShareSnapshot] =
+    useState<ListeningStatsDashboard | null>(null);
   const checkpointTimeout = useRef<number | null>(null);
 
-  const refresh = useCallback(async (showLoading = false) => {
-    if (showLoading) setLoading(true);
-    setError(null);
-    try {
-      await loadDashboard(range, metric);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [loadDashboard, metric, range]);
+  const refresh = useCallback(
+    async (showLoading = false) => {
+      if (showLoading) setLoading(true);
+      setError(null);
+      try {
+        await loadDashboard(range, metric);
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    },
+    [loadDashboard, metric, range],
+  );
 
   useEffect(() => {
     void refresh(true);
     const interval = window.setInterval(() => void refresh(), 10_000);
     const handleCheckpoint = () => {
-      if (checkpointTimeout.current !== null) window.clearTimeout(checkpointTimeout.current);
+      if (checkpointTimeout.current !== null)
+        window.clearTimeout(checkpointTimeout.current);
       checkpointTimeout.current = window.setTimeout(() => {
         checkpointTimeout.current = null;
         void refresh();
       }, 350);
     };
-    window.addEventListener("astra:listening-history-checkpoint", handleCheckpoint);
+    window.addEventListener(
+      "astra:listening-history-checkpoint",
+      handleCheckpoint,
+    );
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener("astra:listening-history-checkpoint", handleCheckpoint);
-      if (checkpointTimeout.current !== null) window.clearTimeout(checkpointTimeout.current);
+      window.removeEventListener(
+        "astra:listening-history-checkpoint",
+        handleCheckpoint,
+      );
+      if (checkpointTimeout.current !== null)
+        window.clearTimeout(checkpointTimeout.current);
     };
   }, [refresh]);
 
@@ -222,28 +271,40 @@ export function Stats() {
   }, [artworkPaths, preloadTrackArt]);
 
   const playableTracks = useMemo(
-    () => dashboard?.top_tracks.flatMap(({ track }) =>
-      track.path && track.id >= 0 ? [track] : []) ?? [],
+    () =>
+      dashboard?.top_tracks.flatMap(({ track }) =>
+        track.path && track.id >= 0 ? [track] : [],
+      ) ?? [],
     [dashboard],
   );
 
-  const hasDetailedHistory = Boolean(dashboard && dashboard.status.started_at > 0);
+  const hasDetailedHistory = Boolean(
+    dashboard && dashboard.status.started_at > 0,
+  );
   const hasRangeActivity = Boolean(
-    dashboard && (dashboard.summary.listened_seconds > 0 || dashboard.summary.qualified_plays > 0),
+    dashboard &&
+    (dashboard.summary.listened_seconds > 0 ||
+      dashboard.summary.qualified_plays > 0),
   );
 
   const handlePlayTrack = (item: RankedTrack) => {
-    const index = playableTracks.findIndex((track) => track.path === item.track.path);
+    const index = playableTracks.findIndex(
+      (track) => track.path === item.track.path,
+    );
     if (index < 0) return;
     void playCollection(playableTracks, index);
   };
 
   const handleOpenArtist = (artist: RankedArtist) => {
-    void libraryArtistTracks(artist.name).then((tracks) => playCollection(tracks));
+    void libraryArtistTracks(artist.name).then((tracks) =>
+      playCollection(tracks),
+    );
   };
 
   const handleOpenAlbum = (album: RankedAlbum) => {
-    void libraryAlbumTracks(album.name).then((tracks) => playCollection(tracks));
+    void libraryAlbumTracks(album.name).then((tracks) =>
+      playCollection(tracks),
+    );
   };
 
   return (
@@ -252,19 +313,29 @@ export function Stats() {
         <div>
           <p className="stats-eyebrow">Your Library</p>
           <h1>Listening Stats</h1>
-          <p>Local listening time and qualified plays from this installation.</p>
+          <p>
+            Local listening time and qualified plays from this installation.
+          </p>
         </div>
         <div className="stats-header-actions">
           <button
             className="stats-share-button"
             type="button"
             disabled={!dashboard || !hasDetailedHistory || !hasRangeActivity}
-            title={hasRangeActivity ? "View a shareable listening-stats summary" : "Listen to something in this range before sharing"}
+            title={
+              hasRangeActivity
+                ? "View a shareable listening-stats summary"
+                : "Listen to something in this range before sharing"
+            }
             onClick={() => setShareSnapshot(dashboard)}
           >
             <Share2 size={16} /> Share
           </button>
-          <div className="stats-range-control" role="group" aria-label="Listening stats date range">
+          <div
+            className="stats-range-control"
+            role="group"
+            aria-label="Listening stats date range"
+          >
             {RANGE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -284,40 +355,54 @@ export function Stats() {
         <div className="stats-state stats-state-error" role="alert">
           <strong>Listening Stats could not be loaded.</strong>
           <span>{error}</span>
-          <button type="button" onClick={() => void refresh(true)}>Try Again</button>
+          <button type="button" onClick={() => void refresh(true)}>
+            Try Again
+          </button>
         </div>
       )}
 
       {!error && loading && !dashboard && (
-        <div className="stats-state" role="status">Loading listening history…</div>
+        <div className="stats-state" role="status">
+          Loading listening history…
+        </div>
       )}
 
       {!error && dashboard && !hasDetailedHistory && (
         <div className="stats-state">
           <strong>No detailed listening history yet</strong>
-          <span>Play something from your library to begin. Existing play counts are intentionally not included here.</span>
+          <span>
+            Play something from your library to begin. Existing play counts are
+            intentionally not included here.
+          </span>
         </div>
       )}
 
       {!error && dashboard && hasDetailedHistory && (
         <>
           <p className="stats-baseline">
-            Detailed history since {formatBaseline(dashboard.status.started_at || Date.now())}
+            Detailed history since{" "}
+            {formatBaseline(dashboard.status.started_at || Date.now())}
             {loading ? <span role="status"> · Refreshing…</span> : null}
           </p>
 
           <section className="stats-summary" aria-label="Listening summary">
             <article>
               <span>Listening Time</span>
-              <strong>{formatExactDuration(dashboard.summary.listened_seconds)}</strong>
+              <strong>
+                {formatExactDuration(dashboard.summary.listened_seconds)}
+              </strong>
             </article>
             <article>
               <span>Qualified Plays</span>
-              <strong>{dashboard.summary.qualified_plays.toLocaleString()}</strong>
+              <strong>
+                {dashboard.summary.qualified_plays.toLocaleString()}
+              </strong>
             </article>
             <article>
               <span>Tracks Played</span>
-              <strong>{dashboard.summary.tracks_played.toLocaleString()}</strong>
+              <strong>
+                {dashboard.summary.tracks_played.toLocaleString()}
+              </strong>
             </article>
             <article>
               <span>Active Days</span>
@@ -328,7 +413,9 @@ export function Stats() {
           {!hasRangeActivity ? (
             <div className="stats-state stats-state-compact">
               <strong>No listening in this range</strong>
-              <span>Choose another range or start playing a library track.</span>
+              <span>
+                Choose another range or start playing a library track.
+              </span>
             </div>
           ) : (
             <>
@@ -340,7 +427,10 @@ export function Stats() {
                   </div>
                   <span>Focus or hover a bar for exact time.</span>
                 </div>
-                <ActivityChart key={dashboard.range} buckets={dashboard.activity} />
+                <ActivityChart
+                  key={dashboard.range}
+                  buckets={dashboard.activity}
+                />
               </section>
 
               <div className="stats-rankings-heading">
@@ -348,7 +438,11 @@ export function Stats() {
                   <p>Rankings</p>
                   <h2>Your Top Listening</h2>
                 </div>
-                <div className="stats-metric-control" role="group" aria-label="Rank listening results by">
+                <div
+                  className="stats-metric-control"
+                  role="group"
+                  aria-label="Rank listening results by"
+                >
                   <button
                     type="button"
                     className={metric === "plays" ? "active" : ""}
@@ -375,8 +469,12 @@ export function Stats() {
                   emptyLabel="No tracks in this range."
                   getKey={({ track }) => track.path || String(track.id)}
                   getTitle={({ track }) => track.title || "Unknown"}
-                  getSubtitle={({ track }) => `${track.artist || "Unknown"} · ${track.album || "Unknown"}`}
-                  getArtwork={({ track }) => track.path ? artCache[track.path] : undefined}
+                  getSubtitle={({ track }) =>
+                    `${track.artist || "Unknown"} · ${track.album || "Unknown"}`
+                  }
+                  getArtwork={({ track }) =>
+                    track.path ? artCache[track.path] : undefined
+                  }
                   getAvailable={({ track }) => !!track.path && track.id >= 0}
                   getPlays={({ play_count }) => play_count}
                   getSeconds={({ listened_seconds }) => listened_seconds}
@@ -389,7 +487,9 @@ export function Stats() {
                   getKey={(artist) => artist.id}
                   getTitle={(artist) => artist.name || "Unknown"}
                   getSubtitle={() => "Artist"}
-                  getArtwork={(artist) => artist.path ? artCache[artist.path] : undefined}
+                  getArtwork={(artist) =>
+                    artist.path ? artCache[artist.path] : undefined
+                  }
                   getAvailable={(artist) => artist.available}
                   getPlays={(artist) => artist.play_count}
                   getSeconds={(artist) => artist.listened_seconds}
@@ -402,7 +502,9 @@ export function Stats() {
                   getKey={(album) => album.id}
                   getTitle={(album) => album.name || "Unknown"}
                   getSubtitle={(album) => album.artist || "Unknown"}
-                  getArtwork={(album) => album.path ? artCache[album.path] : undefined}
+                  getArtwork={(album) =>
+                    album.path ? artCache[album.path] : undefined
+                  }
                   getAvailable={(album) => album.available}
                   getPlays={(album) => album.play_count}
                   getSeconds={(album) => album.listened_seconds}
@@ -438,7 +540,10 @@ function StatsShareModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={(event) => event.stopPropagation()}>
+      <div
+        className="modal-content"
+        onClick={(event) => event.stopPropagation()}
+      >
         <header className="modal-header">
           <h2>Share Listening Stats</h2>
           <button className="modal-close" onClick={onClose} aria-label="Close">
@@ -447,15 +552,20 @@ function StatsShareModal({
         </header>
         <div className="modal-body stats-share-body">
           <p>
-            {formatCount(snapshot.summary.qualified_plays, "qualified play")} · {formatExactDuration(snapshot.summary.listened_seconds)} listened
+            {formatCount(snapshot.summary.qualified_plays, "qualified play")} ·{" "}
+            {formatExactDuration(snapshot.summary.listened_seconds)} listened
           </p>
           <p>
-            {formatCount(snapshot.summary.tracks_played, "track")} · {formatCount(snapshot.summary.active_days, "active day")} in the selected range.
+            {formatCount(snapshot.summary.tracks_played, "track")} ·{" "}
+            {formatCount(snapshot.summary.active_days, "active day")} in the
+            selected range.
           </p>
           {snapshot.top_tracks[0] && (
             <p>Top track: {snapshot.top_tracks[0].track.title || "Unknown"}</p>
           )}
-          <button className="modal-primary" onClick={onClose}>Close</button>
+          <button className="modal-primary" onClick={onClose}>
+            Close
+          </button>
         </div>
       </div>
     </div>

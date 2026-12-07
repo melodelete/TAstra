@@ -41,36 +41,47 @@ function isTauriRuntime(): boolean {
 function buildSnapshot(favorite: FavoriteMeta): MiniPlayerSnapshot {
   const audio = useAudioStore.getState();
   const track = audio.state.track;
-  const queueEntry = audio.currentIndex >= 0 ? audio.queue[audio.currentIndex] : null;
-  const visibleQueueEntry = queueEntry?.path === track?.path ? queueEntry : null;
+  const queueEntry =
+    audio.currentIndex >= 0 ? audio.queue[audio.currentIndex] : null;
+  const visibleQueueEntry =
+    queueEntry?.path === track?.path ? queueEntry : null;
   const path = track?.path ?? null;
-  const duration = audio.state.duration > 0
-    ? audio.state.duration
-    : visibleQueueEntry?.duration || track?.duration || 0;
+  const duration =
+    audio.state.duration > 0
+      ? audio.state.duration
+      : visibleQueueEntry?.duration || track?.duration || 0;
   const queueLength = audio.queue.length;
-  const canPrevious = queueLength > 0 && audio.currentIndex >= 0 && (
-    audio.state.position > 3
-    || audio.currentIndex > 0
-    || (audio.repeat === "all" && queueLength > 1)
-  );
-  const canNext = queueLength > 0
-    && audio.currentIndex >= 0
-    && (audio.currentIndex < queueLength - 1 || audio.repeat === "all");
-  const artUrl = path ? useStore.getState().artCache[path] ?? null : null;
+  const canPrevious =
+    queueLength > 0 &&
+    audio.currentIndex >= 0 &&
+    (audio.state.position > 3 ||
+      audio.currentIndex > 0 ||
+      (audio.repeat === "all" && queueLength > 1));
+  const canNext =
+    queueLength > 0 &&
+    audio.currentIndex >= 0 &&
+    (audio.currentIndex < queueLength - 1 || audio.repeat === "all");
+  const artUrl = path ? (useStore.getState().artCache[path] ?? null) : null;
   const theme = visualizerTheme();
 
   return {
     playing: audio.state.playing,
     position: audio.state.position,
     duration,
-    track: track ? {
-      path: track.path,
-      title: track.title?.trim() || visibleQueueEntry?.title?.trim() || fileName(track.path),
-      artist: track.artist?.trim() || visibleQueueEntry?.artist?.trim() || "",
-      album: track.album?.trim() || visibleQueueEntry?.album?.trim() || "",
-      artUrl,
-      favorite: favorite.path === track.path ? favorite.favorite : false,
-    } : null,
+    track: track
+      ? {
+          path: track.path,
+          title:
+            track.title?.trim() ||
+            visibleQueueEntry?.title?.trim() ||
+            fileName(track.path),
+          artist:
+            track.artist?.trim() || visibleQueueEntry?.artist?.trim() || "",
+          album: track.album?.trim() || visibleQueueEntry?.album?.trim() || "",
+          artUrl,
+          favorite: favorite.path === track.path ? favorite.favorite : false,
+        }
+      : null,
     canPrevious,
     canNext,
     visualizerMode: useVisualizerStore.getState().miniVisualizer,
@@ -79,7 +90,10 @@ function buildSnapshot(favorite: FavoriteMeta): MiniPlayerSnapshot {
   };
 }
 
-async function handleCommand(command: MiniPlayerCommand, favorite: FavoriteMeta): Promise<void> {
+async function handleCommand(
+  command: MiniPlayerCommand,
+  favorite: FavoriteMeta,
+): Promise<void> {
   const audio = useAudioStore.getState();
   const library = useStore.getState();
 
@@ -98,7 +112,8 @@ async function handleCommand(command: MiniPlayerCommand, favorite: FavoriteMeta)
       break;
     case "toggleFavorite": {
       const track = audio.state.track;
-      if (!track || favorite.path !== track.path || favorite.trackId === null) return;
+      if (!track || favorite.path !== track.path || favorite.trackId === null)
+        return;
       await library.setTrackFavorite(favorite.trackId, !favorite.favorite);
       break;
     }
@@ -119,7 +134,11 @@ async function handleCommand(command: MiniPlayerCommand, favorite: FavoriteMeta)
  * commands here so queue state and playback handlers never exist twice.
  */
 export function useMiniPlayerHost(): void {
-  const favoriteRef = useRef<FavoriteMeta>({ path: null, trackId: null, favorite: false });
+  const favoriteRef = useRef<FavoriteMeta>({
+    path: null,
+    trackId: null,
+    favorite: false,
+  });
   const publishRef = useRef<() => void>(() => {});
   const artAttemptRef = useRef<string | null>(null);
   const trackPath = useAudioStore((state) => state.state.track?.path ?? null);
@@ -140,7 +159,8 @@ export function useMiniPlayerHost(): void {
           path: trackPath,
           trackId: track?.id ?? null,
           favorite: track
-            ? useStore.getState().trackPreferences[track.id]?.favorite ?? false
+            ? (useStore.getState().trackPreferences[track.id]?.favorite ??
+              false)
             : false,
         };
         publishRef.current();
@@ -177,11 +197,18 @@ export function useMiniPlayerHost(): void {
       lastSnapshot = serialized;
 
       const trackPathNow = snapshot.track?.path ?? null;
-      if (trackPathNow && !snapshot.track?.artUrl && artAttemptRef.current !== trackPathNow) {
+      if (
+        trackPathNow &&
+        !snapshot.track?.artUrl &&
+        artAttemptRef.current !== trackPathNow
+      ) {
         artAttemptRef.current = trackPathNow;
-        void useStore.getState().preloadTrackArt(trackPathNow).catch((error: unknown) =>
-          console.error("Could not load mini player artwork", error),
-        );
+        void useStore
+          .getState()
+          .preloadTrackArt(trackPathNow)
+          .catch((error: unknown) =>
+            console.error("Could not load mini player artwork", error),
+          );
       }
 
       void emit(MINI_PLAYER_SNAPSHOT_EVENT, snapshot).catch((error: unknown) =>
@@ -200,36 +227,48 @@ export function useMiniPlayerHost(): void {
     });
 
     void listen<MiniPlayerCommand>(MINI_PLAYER_COMMAND_EVENT, (event) => {
-      void handleCommand(event.payload, favoriteRef.current).catch((error: unknown) => {
-        console.error("Could not handle mini player command", event.payload.type, error);
+      void handleCommand(event.payload, favoriteRef.current).catch(
+        (error: unknown) => {
+          console.error(
+            "Could not handle mini player command",
+            event.payload.type,
+            error,
+          );
+        },
+      );
+    })
+      .then((release) => {
+        if (disposed) release();
+        else unlistenCommand = release;
+      })
+      .catch((error: unknown) => {
+        console.error("Could not listen for mini player commands", error);
       });
-    }).then((release) => {
-      if (disposed) release();
-      else unlistenCommand = release;
-    }).catch((error: unknown) => {
-      console.error("Could not listen for mini player commands", error);
-    });
 
     void listen(MINI_PLAYER_READY_EVENT, () => {
       miniActive = true;
       lastReadyAt = Date.now();
       publish(true);
-    }).then((release) => {
-      if (disposed) release();
-      else unlistenReady = release;
-    }).catch((error: unknown) => {
-      console.error("Could not listen for mini player readiness", error);
-    });
+    })
+      .then((release) => {
+        if (disposed) release();
+        else unlistenReady = release;
+      })
+      .catch((error: unknown) => {
+        console.error("Could not listen for mini player readiness", error);
+      });
 
     void listen(MINI_PLAYER_CLOSED_EVENT, () => {
       miniActive = false;
       lastSnapshot = "";
-    }).then((release) => {
-      if (disposed) release();
-      else unlistenClosed = release;
-    }).catch((error: unknown) => {
-      console.error("Could not listen for mini player close", error);
-    });
+    })
+      .then((release) => {
+        if (disposed) release();
+        else unlistenClosed = release;
+      })
+      .catch((error: unknown) => {
+        console.error("Could not listen for mini player close", error);
+      });
 
     return () => {
       disposed = true;

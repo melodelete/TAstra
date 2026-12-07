@@ -55,7 +55,8 @@ export const usePhoneRemoteStore = create<PhoneRemoteState>((set, get) => ({
   status: null,
   busy: false,
   initialize: async () => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))
+      return;
     if (!get().enabled) {
       set({
         status: {
@@ -129,7 +130,9 @@ export const usePhoneRemoteStore = create<PhoneRemoteState>((set, get) => ({
   approve: async (requestId) => {
     set({ busy: true });
     try {
-      const status = await invoke<PhoneRemoteStatus>("phone_remote_approve", { requestId });
+      const status = await invoke<PhoneRemoteStatus>("phone_remote_approve", {
+        requestId,
+      });
       set({ status, busy: false });
     } catch {
       set({ busy: false });
@@ -138,7 +141,9 @@ export const usePhoneRemoteStore = create<PhoneRemoteState>((set, get) => ({
   deny: async (requestId) => {
     set({ busy: true });
     try {
-      const status = await invoke<PhoneRemoteStatus>("phone_remote_deny", { requestId });
+      const status = await invoke<PhoneRemoteStatus>("phone_remote_deny", {
+        requestId,
+      });
       set({ status, busy: false });
     } catch {
       set({ busy: false });
@@ -147,7 +152,9 @@ export const usePhoneRemoteStore = create<PhoneRemoteState>((set, get) => ({
   revoke: async (deviceId) => {
     set({ busy: true });
     try {
-      const status = await invoke<PhoneRemoteStatus>("phone_remote_revoke", { deviceId });
+      const status = await invoke<PhoneRemoteStatus>("phone_remote_revoke", {
+        deviceId,
+      });
       set({ status, busy: false });
     } catch {
       set({ busy: false });

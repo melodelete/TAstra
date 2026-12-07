@@ -1,11 +1,25 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  BrowserRouter, Routes, Route, NavLink, Link, useLocation,
+  BrowserRouter,
+  Routes,
+  Route,
+  NavLink,
+  Link,
+  useLocation,
 } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  AudioLines, BarChart3, BookOpen, Clock, Grid2X2, Heart, History, ListMusic,
-  PictureInPicture2, Settings as SettingsIconComponent, SlidersHorizontal
+  AudioLines,
+  BarChart3,
+  BookOpen,
+  Clock,
+  Grid2X2,
+  Heart,
+  History,
+  ListMusic,
+  PictureInPicture2,
+  Settings as SettingsIconComponent,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useStore } from "./store";
 import "./stores/themeStore";
@@ -47,7 +61,8 @@ import type { NativeDspSettings } from "./types/audio";
 import { nativeEqFilterType } from "./types/audio";
 
 const IS_MAC =
-  typeof navigator !== "undefined" && /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
+  typeof navigator !== "undefined" &&
+  /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
 
 function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
   const location = useLocation();
@@ -62,7 +77,9 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
     const played = playlists
       .filter((playlist) => playlist.id >= 0 && playlist.last_played)
       .sort((a, b) => (b.last_played ?? "").localeCompare(a.last_played ?? ""));
-    const unplayed = playlists.filter((playlist) => playlist.id >= 0 && !playlist.last_played);
+    const unplayed = playlists.filter(
+      (playlist) => playlist.id >= 0 && !playlist.last_played,
+    );
     return [...played, ...unplayed].slice(0, 2);
   }, [playlists]);
 
@@ -75,7 +92,12 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
   }, [artCache, preloadTrackArt, recentPlaylists]);
 
   const links = [
-    { id: FAVORITES_PLAYLIST_ID, label: "Favorites", trackPath: null, icon: <Heart size={18} /> },
+    {
+      id: FAVORITES_PLAYLIST_ID,
+      label: "Favorites",
+      trackPath: null,
+      icon: <Heart size={18} />,
+    },
     ...recentPlaylists.map((playlist, index) => ({
       id: playlist.id,
       label: playlist.name,
@@ -87,19 +109,27 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
   return (
     <nav className="sidebar-playlists" aria-label="Playlists">
       {links.map((link) => {
-        const active = location.pathname === "/playlists" && selectedPlaylist === String(link.id);
+        const active =
+          location.pathname === "/playlists" &&
+          selectedPlaylist === String(link.id);
         return (
           <NavLink
             key={link.id}
             to={`/playlists?playlist=${link.id}`}
-            className={() => `sidebar-link sidebar-playlist-link${active ? " active" : ""}${disabled ? " disabled" : ""}`}
+            className={() =>
+              `sidebar-link sidebar-playlist-link${active ? " active" : ""}${disabled ? " disabled" : ""}`
+            }
             title={disabled ? "Library scanning in progress" : link.label}
             aria-label={link.label}
             aria-disabled={disabled}
             onClick={disabled ? (event) => event.preventDefault() : undefined}
           >
             {link.trackPath && artCache[link.trackPath] ? (
-              <img className="sidebar-playlist-art" src={artCache[link.trackPath]} alt="" />
+              <img
+                className="sidebar-playlist-art"
+                src={artCache[link.trackPath]}
+                alt=""
+              />
             ) : (
               link.icon
             )}
@@ -115,9 +145,8 @@ export default function App() {
   if (params.get("mini") === "1") return <MiniPlayer />;
 
   const popoutScopeParam = params.get("scope");
-  const popoutScope: ScopeKind | null = SCOPE_KINDS.find(
-    (scope) => scope === popoutScopeParam,
-  ) ?? null;
+  const popoutScope: ScopeKind | null =
+    SCOPE_KINDS.find((scope) => scope === popoutScopeParam) ?? null;
   if (popoutScope) return <ScopePopout scope={popoutScope} />;
 
   return <MainApp />;
@@ -133,8 +162,12 @@ function MainApp() {
   const miniVisualizer = useVisualizerStore((state) => state.miniVisualizer);
   const rackHeight = useVisualizerStore((state) => state.rackHeight);
   const editing = useVisualizerStore((state) => state.editing);
-  const spectrumSettings = useVisualizerStore((state) => state.settingsByScope.spectrum);
-  const setMasterEnabled = useVisualizerStore((state) => state.setMasterEnabled);
+  const spectrumSettings = useVisualizerStore(
+    (state) => state.settingsByScope.spectrum,
+  );
+  const setMasterEnabled = useVisualizerStore(
+    (state) => state.setMasterEnabled,
+  );
   const toggleEditing = useVisualizerStore((state) => state.toggleEditing);
 
   const outputMode = useAudioStore((state) => state.outputMode);
@@ -145,11 +178,14 @@ function MainApp() {
   const spatialEnabled = useAudioStore((state) => state.spatialEnabled);
   const spatialWidth = useAudioStore((state) => state.spatialWidth);
   const spatialCrossfeed = useAudioStore((state) => state.spatialCrossfeed);
-  const normalizationEnabled = useAudioStore((state) => state.normalizationEnabled);
+  const normalizationEnabled = useAudioStore(
+    (state) => state.normalizationEnabled,
+  );
   const normalizationMode = useAudioStore((state) => state.normalizationMode);
   const stereoUpmixEnabled = useAudioStore((state) => state.stereoUpmixEnabled);
   const [appVisible, setAppVisible] = useState(
-    () => typeof document === "undefined" || document.visibilityState !== "hidden",
+    () =>
+      typeof document === "undefined" || document.visibilityState !== "hidden",
   );
 
   useAudioEvents();
@@ -166,9 +202,11 @@ function MainApp() {
   useMiniPlayerHost();
 
   useEffect(() => {
-    const updateVisibility = () => setAppVisible(document.visibilityState !== "hidden");
+    const updateVisibility = () =>
+      setAppVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", updateVisibility);
-    return () => document.removeEventListener("visibilitychange", updateVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", updateVisibility);
   }, []);
 
   useEffect(() => {
@@ -182,13 +220,22 @@ function MainApp() {
         fft_size: spectrumSettings.fftSize,
         spectrum_smoothing: spectrumSettings.smoothing,
       },
-    }).catch((error: unknown) => console.error("Could not configure analyser", error));
-  }, [appVisible, masterEnabled, miniVisualizer, spectrumSettings.fftSize, spectrumSettings.smoothing]);
+    }).catch((error: unknown) =>
+      console.error("Could not configure analyser", error),
+    );
+  }, [
+    appVisible,
+    masterEnabled,
+    miniVisualizer,
+    spectrumSettings.fftSize,
+    spectrumSettings.smoothing,
+  ]);
 
   useEffect(() => {
     // Bit-perfect must remain untouched. Every processed path receives the
     // same native DSP settings; Standard keeps app volume in PcmRenderer.
-    if (outputMode === "bitperfect" || !("__TAURI_INTERNALS__" in window)) return;
+    if (outputMode === "bitperfect" || !("__TAURI_INTERNALS__" in window))
+      return;
     const settings: NativeDspSettings = {
       eq_enabled: eqEnabled,
       preamp_db: dspPreampDb,
@@ -212,10 +259,23 @@ function MainApp() {
       },
       stereo_upmix: stereoUpmixEnabled,
     };
-    void invoke("audio_set_native_dsp_settings", { settings }).catch((error: unknown) =>
-      console.error("Could not configure native DSP", error),
+    void invoke("audio_set_native_dsp_settings", { settings }).catch(
+      (error: unknown) =>
+        console.error("Could not configure native DSP", error),
     );
-  }, [dspLimiterEnabled, dspPreampDb, eqBands, eqEnabled, normalizationEnabled, normalizationMode, outputMode, spatialEnabled, spatialCrossfeed, spatialWidth, stereoUpmixEnabled]);
+  }, [
+    dspLimiterEnabled,
+    dspPreampDb,
+    eqBands,
+    eqEnabled,
+    normalizationEnabled,
+    normalizationMode,
+    outputMode,
+    spatialEnabled,
+    spatialCrossfeed,
+    spatialWidth,
+    stereoUpmixEnabled,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,16 +313,24 @@ function MainApp() {
 
   useEffect(() => {
     const store = useStore.getState();
-    void store.loadPlaylists().catch((error: unknown) => console.error("Could not load playlists", error));
-    void store.loadTrackPreferences().catch((error: unknown) => console.error("Could not load track ratings", error));
+    void store
+      .loadPlaylists()
+      .catch((error: unknown) =>
+        console.error("Could not load playlists", error),
+      );
+    void store
+      .loadTrackPreferences()
+      .catch((error: unknown) =>
+        console.error("Could not load track ratings", error),
+      );
   }, []);
 
   const navItems = [
-    { id: 'home', label: 'Home', icon: <Grid2X2 size={18} /> },
-    { id: 'library', label: 'Library', icon: <BookOpen size={18} /> },
-    { id: 'playlists', label: 'Playlists', icon: <ListMusic size={18} /> },
-    { id: 'eq', label: 'Equalizer', icon: <SlidersHorizontal size={18} /> },
-    { id: 'stats', label: 'Stats', icon: <BarChart3 size={18} /> },
+    { id: "home", label: "Home", icon: <Grid2X2 size={18} /> },
+    { id: "library", label: "Library", icon: <BookOpen size={18} /> },
+    { id: "playlists", label: "Playlists", icon: <ListMusic size={18} /> },
+    { id: "eq", label: "Equalizer", icon: <SlidersHorizontal size={18} /> },
+    { id: "stats", label: "Stats", icon: <BarChart3 size={18} /> },
   ];
 
   return (
@@ -272,8 +340,15 @@ function MainApp() {
         style={{ "--analyzer-height": `${rackHeight}px` } as CSSProperties}
       >
         <header className="app-titlebar" data-tauri-drag-region>
-          <div className="window-lights" aria-hidden="true"><i /><i /><i /></div>
-          <Link to="/" className="titlebar-brand"><AudioLines size={12} /> TAstra<span className="titlebar-version"> v0.1.0-beta</span></Link>
+          <div className="window-lights" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+          <Link to="/" className="titlebar-brand">
+            <AudioLines size={12} /> TAstra
+            <span className="titlebar-version"> v0.1.0-beta</span>
+          </Link>
           <TitlebarStats />
           <button
             type="button"
@@ -294,16 +369,23 @@ function MainApp() {
                 className={`sidebar-live sidebar-editor-toggle${editing ? " is-editing" : ""}`}
                 onClick={toggleEditing}
                 aria-pressed={editing}
-                aria-label={editing ? "Close scope editor" : "Open scope editor"}
+                aria-label={
+                  editing ? "Close scope editor" : "Open scope editor"
+                }
                 title={editing ? "Close scope editor" : "Open scope editor"}
               >
                 <span className="live-dot" aria-hidden="true" />
-                <span className={`sidebar-editor-label${editing ? " active" : ""}`}>
+                <span
+                  className={`sidebar-editor-label${editing ? " active" : ""}`}
+                >
                   {editing ? "DONE" : "EDIT"}
                 </span>
               </button>
             ) : (
-              <div className="sidebar-live sidebar-editor-toggle sidebar-editor-placeholder" aria-hidden="true">
+              <div
+                className="sidebar-live sidebar-editor-toggle sidebar-editor-placeholder"
+                aria-hidden="true"
+              >
                 <span className="live-dot" />
               </div>
             )}
@@ -311,10 +393,14 @@ function MainApp() {
               {navItems.map((item) => (
                 <NavLink
                   key={item.id}
-                  to={item.id === 'home' ? '/' : `/${item.id}`}
-                  end={item.id === 'home'}
-                  className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}${isScanning ? " disabled" : ""}`}
-                  title={isScanning ? "Library scanning in progress" : item.label}
+                  to={item.id === "home" ? "/" : `/${item.id}`}
+                  end={item.id === "home"}
+                  className={({ isActive }) =>
+                    `sidebar-link${isActive ? " active" : ""}${isScanning ? " disabled" : ""}`
+                  }
+                  title={
+                    isScanning ? "Library scanning in progress" : item.label
+                  }
                   aria-label={item.label}
                   aria-disabled={isScanning}
                   onClick={isScanning ? (e) => e.preventDefault() : undefined}
@@ -415,7 +501,9 @@ function TitlebarStats() {
       if (!cancelled) setTimeout(loop, 1000);
     };
     void loop();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (memMb === null) return null;

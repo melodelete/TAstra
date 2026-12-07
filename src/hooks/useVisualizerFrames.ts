@@ -25,7 +25,9 @@ function makeDemoFrame(): VisualizerFrame {
     const normalized = index / 255;
     const tilt = 0.72 - normalized * 0.56;
     const wave = 0.5 + 0.5 * Math.sin(time * 2.2 + normalized * 18);
-    const pulse = Math.exp(-Math.pow((normalized - 0.08 - 0.05 * Math.sin(time)) * 9, 2));
+    const pulse = Math.exp(
+      -Math.pow((normalized - 0.08 - 0.05 * Math.sin(time)) * 9, 2),
+    );
     return Math.max(0, Math.min(1, tilt * (0.28 + wave * 0.22) + pulse * 0.5));
   });
   const waveform: number[] = [];
@@ -36,7 +38,10 @@ function makeDemoFrame(): VisualizerFrame {
   }
   for (let i = 0; i < 256; i += 1) {
     const phase = (i / 256) * Math.PI * 2;
-    vectorscope.push(Math.sin(phase + time) * 0.7, Math.sin(phase * 2 + time * 0.7) * 0.6);
+    vectorscope.push(
+      Math.sin(phase + time) * 0.7,
+      Math.sin(phase * 2 + time * 0.7) * 0.6,
+    );
   }
   return {
     sample_rate: 48000,
@@ -84,8 +89,7 @@ export function startVisualizerFrames(): () => void {
   startCount += 1;
   if (startCount === 1) {
     const isTauri =
-      typeof window !== "undefined" &&
-      "__TAURI_INTERNALS__" in window;
+      typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
     if (isTauri) {
       void listen<VisualizerEventPayload>("audio:visualizer", (event) => {

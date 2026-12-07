@@ -70,7 +70,12 @@ export function MiniPlayerBackdropVisualizer({
           const value = clamp01(values[source] ?? 0) * idleScale;
           const barHeight = Math.max(1, value * height * 0.62);
           const x = (index / bars) * width;
-          const gradient = ctx.createLinearGradient(0, height, 0, height - barHeight);
+          const gradient = ctx.createLinearGradient(
+            0,
+            height,
+            0,
+            height - barHeight,
+          );
           gradient.addColorStop(0, `${color}00`);
           gradient.addColorStop(1, color);
           ctx.fillStyle = gradient;
@@ -122,8 +127,15 @@ export function MiniPlayerBackdropVisualizer({
   }, []);
 
   return (
-    <div className="mini-player-backdrop-visualizer" data-mode={mode} aria-hidden="true">
-      <canvas ref={canvasRef} className="mini-player-backdrop-visualizer-canvas" />
+    <div
+      className="mini-player-backdrop-visualizer"
+      data-mode={mode}
+      aria-hidden="true"
+    >
+      <canvas
+        ref={canvasRef}
+        className="mini-player-backdrop-visualizer-canvas"
+      />
     </div>
   );
 }

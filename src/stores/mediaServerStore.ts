@@ -49,9 +49,11 @@ export const useMediaServerStore = create<MediaServerState>((set, get) => ({
       const server = await api.mediaServerAdd(input);
       const servers = await api.mediaServersList();
       set({ servers, message: `Added ${server.name}. Syncing its library…` });
-      void get().sync(server.id).catch(() => {
-        // The server was added successfully; the sync error is shown in the UI.
-      });
+      void get()
+        .sync(server.id)
+        .catch(() => {
+          // The server was added successfully; the sync error is shown in the UI.
+        });
     } catch (error) {
       set({ error: errorMessage(error) });
       throw error;
@@ -102,7 +104,10 @@ export const useMediaServerStore = create<MediaServerState>((set, get) => ({
     try {
       const result = await api.mediaServerSync(id);
       const servers = await api.mediaServersList();
-      const removed = result.removed > 0 ? ` Removed ${result.removed} stale track${result.removed === 1 ? "" : "s"}.` : "";
+      const removed =
+        result.removed > 0
+          ? ` Removed ${result.removed} stale track${result.removed === 1 ? "" : "s"}.`
+          : "";
       set({
         servers,
         progress: null,

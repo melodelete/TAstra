@@ -23,13 +23,17 @@ function cacheSet(key: string, value: string | null) {
 
 export function useCoverArtAccent() {
   const trackPath = useAudioStore((state) => state.state.track?.path ?? null);
-  const artUrl = useStore((state) => trackPath ? state.artCache[trackPath] : undefined);
+  const artUrl = useStore((state) =>
+    trackPath ? state.artCache[trackPath] : undefined,
+  );
   const preloadTrackArt = useStore((state) => state.preloadTrackArt);
   const accentSource = useThemeStore((state) => state.accentSource);
   const method = useThemeStore((state) => state.coverArtAccentMethod);
   const presetId = useThemeStore((state) => state.presetId);
   const setCoverArtAccent = useThemeStore((state) => state.setCoverArtAccent);
-  const isLight = Boolean(THEME_PRESETS.find((preset) => preset.id === presetId)?.isLight);
+  const isLight = Boolean(
+    THEME_PRESETS.find((preset) => preset.id === presetId)?.isLight,
+  );
 
   useEffect(() => {
     if (accentSource !== "cover-art") {
@@ -53,7 +57,11 @@ export function useCoverArtAccent() {
     }
 
     let cancelled = false;
-    void extractCoverArtAccent(artUrl, method as CoverArtAccentMethod, isLight).then((accent) => {
+    void extractCoverArtAccent(
+      artUrl,
+      method as CoverArtAccentMethod,
+      isLight,
+    ).then((accent) => {
       if (cancelled) return;
       cacheSet(key, accent);
       setCoverArtAccent(accent);
@@ -61,5 +69,13 @@ export function useCoverArtAccent() {
     return () => {
       cancelled = true;
     };
-  }, [accentSource, artUrl, isLight, method, preloadTrackArt, setCoverArtAccent, trackPath]);
+  }, [
+    accentSource,
+    artUrl,
+    isLight,
+    method,
+    preloadTrackArt,
+    setCoverArtAccent,
+    trackPath,
+  ]);
 }

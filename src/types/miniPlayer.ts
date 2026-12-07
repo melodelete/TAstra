@@ -8,7 +8,10 @@ export const MINI_PLAYER_VISUALIZER_MODES: MiniPlayerVisualizerMode[] = [
   "spectrum",
 ];
 
-export const MINI_PLAYER_VISUALIZER_LABELS: Record<MiniPlayerVisualizerMode, string> = {
+export const MINI_PLAYER_VISUALIZER_LABELS: Record<
+  MiniPlayerVisualizerMode,
+  string
+> = {
   off: "Off",
   oscilloscope: "Oscilloscope",
   spectrum: "Spectrum",
@@ -36,7 +39,9 @@ export function nextMiniPlayerVisualizerMode(
 ): MiniPlayerVisualizerMode {
   const current = normalizeMiniPlayerVisualizerMode(value);
   const index = MINI_PLAYER_VISUALIZER_MODES.indexOf(current);
-  return MINI_PLAYER_VISUALIZER_MODES[(index + 1) % MINI_PLAYER_VISUALIZER_MODES.length];
+  return MINI_PLAYER_VISUALIZER_MODES[
+    (index + 1) % MINI_PLAYER_VISUALIZER_MODES.length
+  ];
 }
 
 export function resolveMiniPlayerLayout(
@@ -45,17 +50,21 @@ export function resolveMiniPlayerLayout(
 ): MiniPlayerLayoutMode {
   const safeWidth = Number.isFinite(width) ? Math.max(0, width) : 0;
   const safeHeight = Number.isFinite(height) ? Math.max(0, height) : 0;
-  const aspectRatio = safeHeight > 0 ? safeWidth / safeHeight : Number.POSITIVE_INFINITY;
+  const aspectRatio =
+    safeHeight > 0 ? safeWidth / safeHeight : Number.POSITIVE_INFINITY;
 
   if (
-    safeWidth >= MINI_PLAYER_COVER_MIN_WIDTH
-    && safeHeight >= MINI_PLAYER_COVER_MIN_HEIGHT
-    && aspectRatio <= MINI_PLAYER_COVER_MAX_ASPECT_RATIO
+    safeWidth >= MINI_PLAYER_COVER_MIN_WIDTH &&
+    safeHeight >= MINI_PLAYER_COVER_MIN_HEIGHT &&
+    aspectRatio <= MINI_PLAYER_COVER_MAX_ASPECT_RATIO
   ) {
     return "cover";
   }
 
-  if (safeHeight <= MINI_PLAYER_STRIP_MAX_HEIGHT || safeWidth <= MINI_PLAYER_STRIP_MAX_WIDTH) {
+  if (
+    safeHeight <= MINI_PLAYER_STRIP_MAX_HEIGHT ||
+    safeWidth <= MINI_PLAYER_STRIP_MAX_WIDTH
+  ) {
     return "strip";
   }
 

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -28,8 +34,6 @@ import {
   type MiniPlayerSnapshot,
   type MiniPlayerTimeDisplayMode,
 } from "@/types/miniPlayer";
-
-
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -68,7 +72,8 @@ export function MiniPlayer() {
   const [layout, setLayout] = useState<MiniPlayerLayoutMode>("strip");
   const [layoutWidth, setLayoutWidth] = useState(440);
   const [scrub, setScrub] = useState<number | null>(null);
-  const [timeMode, setTimeMode] = useState<MiniPlayerTimeDisplayMode>("remaining");
+  const [timeMode, setTimeMode] =
+    useState<MiniPlayerTimeDisplayMode>("remaining");
   const [pinned, setPinned] = useState(true);
   const scrubReleaseRef = useRef<number | null>(null);
 
@@ -88,9 +93,12 @@ export function MiniPlayer() {
 
     const setup = async () => {
       try {
-        const release = await listen<MiniPlayerSnapshot>(MINI_PLAYER_SNAPSHOT_EVENT, (event) => {
-          setSnapshot(event.payload);
-        });
+        const release = await listen<MiniPlayerSnapshot>(
+          MINI_PLAYER_SNAPSHOT_EVENT,
+          (event) => {
+            setSnapshot(event.payload);
+          },
+        );
         if (disposed) {
           release();
           return;
@@ -106,8 +114,10 @@ export function MiniPlayer() {
       heartbeat = window.setInterval(announce, 3_000);
 
       try {
-        const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-        if (!disposed) setPinned(await getCurrentWebviewWindow().isAlwaysOnTop());
+        const { getCurrentWebviewWindow } =
+          await import("@tauri-apps/api/webviewWindow");
+        if (!disposed)
+          setPinned(await getCurrentWebviewWindow().isAlwaysOnTop());
       } catch {
         // The window is created pinned by default; keep that state.
       }
@@ -148,7 +158,10 @@ export function MiniPlayer() {
   const hasTrack = Boolean(track);
   const isPlaying = snapshot?.playing ?? false;
   const duration = Math.max(0, snapshot?.duration ?? 0);
-  const shownPosition = Math.max(0, Math.min(scrub ?? snapshot?.position ?? 0, duration || 0));
+  const shownPosition = Math.max(
+    0,
+    Math.min(scrub ?? snapshot?.position ?? 0, duration || 0),
+  );
   const remaining = Math.max(0, duration - shownPosition);
   const progress = duration > 0 ? (shownPosition / duration) * 100 : 0;
   const showTimeLabels = layout !== "strip";
@@ -164,25 +177,31 @@ export function MiniPlayer() {
     setScrub(null);
   }, [track?.path, duration]);
 
-  useEffect(() => () => {
-    if (scrubReleaseRef.current !== null) {
-      window.clearTimeout(scrubReleaseRef.current);
-    }
-  }, []);
+  useEffect(
+    () => () => {
+      if (scrubReleaseRef.current !== null) {
+        window.clearTimeout(scrubReleaseRef.current);
+      }
+    },
+    [],
+  );
 
-  const commitSeek = useCallback((value: number) => {
-    if (duration <= 0) return;
-    const target = Math.max(0, Math.min(value, duration));
-    setScrub(target);
-    sendCommand({ type: "seek", position: target });
-    if (scrubReleaseRef.current !== null) {
-      window.clearTimeout(scrubReleaseRef.current);
-    }
-    scrubReleaseRef.current = window.setTimeout(() => {
-      scrubReleaseRef.current = null;
-      setScrub(null);
-    }, 450);
-  }, [duration]);
+  const commitSeek = useCallback(
+    (value: number) => {
+      if (duration <= 0) return;
+      const target = Math.max(0, Math.min(value, duration));
+      setScrub(target);
+      sendCommand({ type: "seek", position: target });
+      if (scrubReleaseRef.current !== null) {
+        window.clearTimeout(scrubReleaseRef.current);
+      }
+      scrubReleaseRef.current = window.setTimeout(() => {
+        scrubReleaseRef.current = null;
+        setScrub(null);
+      }, 450);
+    },
+    [duration],
+  );
 
   const closeWindow = async () => {
     if (!isTauriRuntime()) {
@@ -191,7 +210,8 @@ export function MiniPlayer() {
     }
     try {
       await emit(MINI_PLAYER_CLOSED_EVENT);
-      const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+      const { getCurrentWebviewWindow } =
+        await import("@tauri-apps/api/webviewWindow");
       await getCurrentWebviewWindow().close();
     } catch {
       window.close();
@@ -203,7 +223,8 @@ export function MiniPlayer() {
     setPinned(next);
     if (!isTauriRuntime()) return;
     try {
-      const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+      const { getCurrentWebviewWindow } =
+        await import("@tauri-apps/api/webviewWindow");
       await getCurrentWebviewWindow().setAlwaysOnTop(next);
     } catch (error) {
       setPinned(!next);
@@ -220,16 +241,22 @@ export function MiniPlayer() {
       ref={rootRef}
       className={`mini-player-root mini-player-mode-${layout}`}
       data-tauri-drag-region="deep"
-      style={{
-        "--mini-accent": accent,
-        "--mini-accent-rgb": accentRgb,
-        "--mini-accent-hover": "var(--accent-hover)",
-      } as CSSProperties}
+      style={
+        {
+          "--mini-accent": accent,
+          "--mini-accent-rgb": accentRgb,
+          "--mini-accent-hover": "var(--accent-hover)",
+        } as CSSProperties
+      }
     >
       <div className="mini-player-backdrop" aria-hidden="true">
         <div className="mini-player-backdrop-layer mini-player-backdrop-layer-current">
           {track?.artUrl ? (
-            <img className="mini-player-backdrop-image" src={track.artUrl} alt="" />
+            <img
+              className="mini-player-backdrop-image"
+              src={track.artUrl}
+              alt=""
+            />
           ) : (
             <div className="mini-player-backdrop-fallback" />
           )}
@@ -248,7 +275,9 @@ export function MiniPlayer() {
       <div className="mini-player-chrome">
         <header className="mini-player-header" data-tauri-drag-region>
           <div className="mini-player-drag" data-tauri-drag-region>
-            <span className="mini-player-brand" data-tauri-drag-region>TAstra Mini</span>
+            <span className="mini-player-brand" data-tauri-drag-region>
+              TAstra Mini
+            </span>
           </div>
           <div className="mini-player-header-controls">
             <button
@@ -299,11 +328,16 @@ export function MiniPlayer() {
 
           <div className="mini-player-main">
             <div className="mini-player-meta">
-              <div className="mini-player-title" title={track?.title ?? "No track playing"}>
+              <div
+                className="mini-player-title"
+                title={track?.title ?? "No track playing"}
+              >
                 {track?.title ?? "No track playing"}
               </div>
               <div className="mini-player-secondary-line">
-                {track ? trackContext(track.artist, track.album) : "Choose a track in TAstra"}
+                {track
+                  ? trackContext(track.artist, track.album)
+                  : "Choose a track in TAstra"}
               </div>
             </div>
 
@@ -326,7 +360,11 @@ export function MiniPlayer() {
                 aria-label={isPlaying ? "Pause" : "Play"}
                 title={isPlaying ? "Pause" : "Play"}
               >
-                {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+                {isPlaying ? (
+                  <Pause size={15} fill="currentColor" />
+                ) : (
+                  <Play size={15} fill="currentColor" />
+                )}
               </button>
               <button
                 type="button"
@@ -344,11 +382,22 @@ export function MiniPlayer() {
                   className={`mini-favorite-btn${track?.favorite ? " active" : ""}`}
                   onClick={() => sendCommand({ type: "toggleFavorite" })}
                   disabled={!track}
-                  aria-label={track?.favorite ? "Remove from favorites" : "Add to favorites"}
-                  title={track?.favorite ? "Remove from favorites" : "Add to favorites"}
+                  aria-label={
+                    track?.favorite
+                      ? "Remove from favorites"
+                      : "Add to favorites"
+                  }
+                  title={
+                    track?.favorite
+                      ? "Remove from favorites"
+                      : "Add to favorites"
+                  }
                   aria-pressed={Boolean(track?.favorite)}
                 >
-                  <Heart size={15} fill={track?.favorite ? "currentColor" : "none"} />
+                  <Heart
+                    size={15}
+                    fill={track?.favorite ? "currentColor" : "none"}
+                  />
                 </button>
               )}
             </div>
@@ -360,31 +409,57 @@ export function MiniPlayer() {
                   <button
                     type="button"
                     className="mini-player-time-toggle"
-                    onClick={() => setTimeMode((mode) => mode === "remaining" ? "duration" : "remaining")}
-                    aria-label={timeMode === "remaining" ? "Show total duration" : "Show remaining time"}
-                    title={timeMode === "remaining" ? "Show total duration" : "Show remaining time"}
+                    onClick={() =>
+                      setTimeMode((mode) =>
+                        mode === "remaining" ? "duration" : "remaining",
+                      )
+                    }
+                    aria-label={
+                      timeMode === "remaining"
+                        ? "Show total duration"
+                        : "Show remaining time"
+                    }
+                    title={
+                      timeMode === "remaining"
+                        ? "Show total duration"
+                        : "Show remaining time"
+                    }
                   >
-                    {timeMode === "remaining" ? `-${formatTime(remaining)}` : formatTime(duration)}
+                    {timeMode === "remaining"
+                      ? `-${formatTime(remaining)}`
+                      : formatTime(duration)}
                   </button>
                 </div>
               )}
               <input
                 className="mini-player-seek"
-                style={{ "--seek-progress": `${Math.max(0, Math.min(100, progress))}%` } as CSSProperties}
+                style={
+                  {
+                    "--seek-progress": `${Math.max(0, Math.min(100, progress))}%`,
+                  } as CSSProperties
+                }
                 type="range"
                 min={0}
                 max={duration > 0 ? duration : 1}
                 step={0.01}
                 value={duration > 0 ? shownPosition : 0}
                 onChange={(event) => setScrub(Number(event.target.value))}
-                onPointerUp={(event) => commitSeek(Number(event.currentTarget.value))}
+                onPointerUp={(event) =>
+                  commitSeek(Number(event.currentTarget.value))
+                }
                 onPointerCancel={() => setScrub(null)}
                 onKeyUp={(event) => {
-                  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+                  if (
+                    ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                      event.key,
+                    )
+                  ) {
                     commitSeek(Number(event.currentTarget.value));
                   }
                 }}
-                onBlur={(event) => commitSeek(Number(event.currentTarget.value))}
+                onBlur={(event) =>
+                  commitSeek(Number(event.currentTarget.value))
+                }
                 disabled={!hasTrack || duration <= 0}
                 aria-label="Playback position"
               />

@@ -8,7 +8,10 @@ export function Equalizer() {
         <div>
           <p className="eq-page-eyebrow">Audio Processing</p>
           <h1>Equalizer</h1>
-          <p>Shape the sound in Standard and Exclusive DSP. Bit-perfect playback stays untouched.</p>
+          <p>
+            Shape the sound in Standard and Exclusive DSP. Bit-perfect playback
+            stays untouched.
+          </p>
         </div>
       </header>
       <EqPanel />

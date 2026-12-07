@@ -78,8 +78,17 @@ export type Playlist = {
   track_path: string | null;
   last_played: string | null;
 };
-export type TrackPreference = { track_id: number; rating: number; favorite: boolean };
-export type RankedTrack = { track: Track; play_count: number; listened_seconds: number; last_played: string };
+export type TrackPreference = {
+  track_id: number;
+  rating: number;
+  favorite: boolean;
+};
+export type RankedTrack = {
+  track: Track;
+  play_count: number;
+  listened_seconds: number;
+  last_played: string;
+};
 export type RankedArtist = {
   id: string;
   name: string;
@@ -172,13 +181,16 @@ export type AppStats = {
 // Library
 // ---------------------------------------------------------------------------
 
-export const libraryAddFolder = (path: string) => invoke<void>("library_add_folder", { path });
+export const libraryAddFolder = (path: string) =>
+  invoke<void>("library_add_folder", { path });
 export const libraryRemoveFolder = (path: string) =>
   invoke<void>("library_remove_folder", { path });
 export const libraryFolders = () => invoke<string[]>("library_folders", {});
 export const libraryScan = () => invoke<ScanProgress>("library_scan", {});
-export const libraryStartFlacIntegrity = () => invoke<void>("library_start_flac_integrity", {});
-export const libraryRemoveMissing = () => invoke<number>("library_remove_missing", {});
+export const libraryStartFlacIntegrity = () =>
+  invoke<void>("library_start_flac_integrity", {});
+export const libraryRemoveMissing = () =>
+  invoke<number>("library_remove_missing", {});
 export const libraryTracks = (args: {
   offset: number;
   limit: number;
@@ -186,27 +198,46 @@ export const libraryTracks = (args: {
   artist?: string | null;
   album?: string | null;
 }) => invoke<Track[]>("library_tracks", args);
-export const libraryTrack = (path: string) => invoke<Track | null>("library_track", { path });
-export const libraryArtists = (limit?: number) => invoke<Artist[]>("library_artists", { limit });
+export const libraryTrack = (path: string) =>
+  invoke<Track | null>("library_track", { path });
+export const libraryArtists = (limit?: number) =>
+  invoke<Artist[]>("library_artists", { limit });
 export const libraryCounts = () => invoke<LibraryCounts>("library_counts", {});
 export const libraryAlbums = (
   artist?: string | null,
   limit?: number,
   excludeSingles?: boolean,
   random?: boolean,
-) => invoke<Album[]>("library_albums", { artist, limit, excludeSingles, random });
+) =>
+  invoke<Album[]>("library_albums", { artist, limit, excludeSingles, random });
 export const libraryAlbumTracks = (album: string, artist?: string | null) =>
   invoke<Track[]>("library_album_tracks", { album, artist });
 export const libraryArtistTracks = (artist: string) =>
   invoke<Track[]>("library_artist_tracks", { artist });
-export const libraryPlaylists = () => invoke<Playlist[]>("library_playlists", {});
+export const libraryPlaylists = () =>
+  invoke<Playlist[]>("library_playlists", {});
 export const libraryCreatePlaylist = (name: string) =>
   invoke<number>("library_create_playlist", { name });
+
+export type PlaylistImportResult = {
+  playlist_id: number;
+  name: string;
+  imported: number;
+  skipped: number;
+};
+
+export const libraryImportPlaylist = (path: string) =>
+  invoke<PlaylistImportResult>("library_import_playlist", { path });
 export const libraryDeletePlaylist = (playlistId: number) =>
   invoke<void>("library_delete_playlist", { playlistId });
-export const libraryAddTrackToPlaylist = (playlistId: number, trackId: number) =>
-  invoke<void>("library_add_track_to_playlist", { playlistId, trackId });
-export const libraryRemoveTrackFromPlaylist = (playlistId: number, trackId: number) =>
+export const libraryAddTrackToPlaylist = (
+  playlistId: number,
+  trackId: number,
+) => invoke<void>("library_add_track_to_playlist", { playlistId, trackId });
+export const libraryRemoveTrackFromPlaylist = (
+  playlistId: number,
+  trackId: number,
+) =>
   invoke<void>("library_remove_track_from_playlist", { playlistId, trackId });
 export const libraryPlaylistTracks = (playlistId: number) =>
   invoke<Track[]>("library_playlist_tracks", { playlistId });
@@ -214,25 +245,43 @@ export const libraryRecordPlaylistPlay = (playlistId: number) =>
   invoke<void>("library_record_playlist_play", { playlistId });
 export const libraryTrackPreferences = () =>
   invoke<TrackPreference[]>("library_track_preferences", {});
-export const libraryFavoriteTracks = () => invoke<Track[]>("library_favorite_tracks", {});
+export const libraryFavoriteTracks = () =>
+  invoke<Track[]>("library_favorite_tracks", {});
 export const librarySetTrackRating = (trackId: number, rating: number) =>
   invoke<void>("library_set_track_rating", { trackId, rating });
 export const librarySetTrackFavorite = (trackId: number, favorite: boolean) =>
   invoke<void>("library_set_track_favorite", { trackId, favorite });
 export const libraryRecordTrackPlay = (trackId: number) =>
   invoke<void>("library_record_track_play", { trackId });
-export const libraryRecordListenedSeconds = (trackId: number, seconds: number) =>
-  invoke<void>("library_record_listened_seconds", { trackId, seconds });
-export const libraryListeningStats = () => invoke<ListeningStats>("library_listening_stats", {});
+export const libraryRecordListenedSeconds = (
+  trackId: number,
+  seconds: number,
+) => invoke<void>("library_record_listened_seconds", { trackId, seconds });
+export const libraryListeningStats = () =>
+  invoke<ListeningStats>("library_listening_stats", {});
 export const libraryListeningHistoryStatus = () =>
   invoke<ListeningHistoryStatus>("library_get_listening_history_status", {});
-export const libraryCheckpointListeningSession = (checkpoint: ListeningSessionCheckpoint) =>
-  invoke<ListeningCheckpointResult>("library_checkpoint_listening_session", { checkpoint });
-export const libraryListeningStatsDashboard = (range: string, metric: "plays" | "time") =>
-  invoke<ListeningStatsDashboard>("library_listening_stats_dashboard", { range, metric });
+export const libraryCheckpointListeningSession = (
+  checkpoint: ListeningSessionCheckpoint,
+) =>
+  invoke<ListeningCheckpointResult>("library_checkpoint_listening_session", {
+    checkpoint,
+  });
+export const libraryListeningStatsDashboard = (
+  range: string,
+  metric: "plays" | "time",
+) =>
+  invoke<ListeningStatsDashboard>("library_listening_stats_dashboard", {
+    range,
+    metric,
+  });
 export const libraryClearDetailedListeningHistory = () =>
-  invoke<ListeningHistoryStatus>("library_clear_detailed_listening_history", {});
-export const libraryRecentTracks = (limit?: number) => invoke<RecentTrack[]>("library_recent_tracks", { limit });
+  invoke<ListeningHistoryStatus>(
+    "library_clear_detailed_listening_history",
+    {},
+  );
+export const libraryRecentTracks = (limit?: number) =>
+  invoke<RecentTrack[]>("library_recent_tracks", { limit });
 /** Lyrics stored beside the audio file or embedded in its tags. */
 export interface LocalLyricsPayload {
   embedded: string | null;
@@ -312,23 +361,30 @@ export function trackSourceLabel(path: string): string {
   return kind ? MEDIA_SERVER_LABELS[kind] : "Local";
 }
 
-export function mediaServerKey(server: Pick<MediaServer, "kind" | "id">): string {
+export function mediaServerKey(
+  server: Pick<MediaServer, "kind" | "id">,
+): string {
   return `${server.kind}:${server.id}`;
 }
 
-export const mediaServersList = () => invoke<MediaServer[]>("media_servers_list");
+export const mediaServersList = () =>
+  invoke<MediaServer[]>("media_servers_list");
 export const mediaServerAdd = (input: MediaServerInput) =>
   invoke<MediaServer>("media_server_add", { input });
 export const mediaServerUpdate = (id: number, input: MediaServerUpdateInput) =>
   invoke<MediaServer>("media_server_update", { id, input });
-export const mediaServerRemove = (id: number) => invoke<void>("media_server_remove", { id });
-export const mediaServerTest = (id: number) => invoke<void>("media_server_test", { id });
+export const mediaServerRemove = (id: number) =>
+  invoke<void>("media_server_remove", { id });
+export const mediaServerTest = (id: number) =>
+  invoke<void>("media_server_test", { id });
 export const mediaServerSync = (serverId: number) =>
   invoke<MediaServerSyncResult>("media_server_sync", { serverId });
 export const onMediaServerSyncProgress = async (
   cb: (progress: MediaServerSyncProgress) => void,
 ): Promise<Listener> =>
-  listen<MediaServerSyncProgress>("media-server:sync-progress", (event) => cb(event.payload));
+  listen<MediaServerSyncProgress>("media-server:sync-progress", (event) =>
+    cb(event.payload),
+  );
 
 // ---------------------------------------------------------------------------
 // App stats
@@ -342,13 +398,19 @@ export const appStats = () => invoke<AppStats>("app_stats", {});
 
 export type Listener = ReturnType<typeof listen>;
 
-export const onScanProgress = async (cb: (progress: ScanProgress) => void): Promise<Listener> =>
+export const onScanProgress = async (
+  cb: (progress: ScanProgress) => void,
+): Promise<Listener> =>
   listen<ScanProgress>("library:scan-progress", (event) => cb(event.payload));
 export const onFlacIntegrityProgress = async (
   cb: (progress: FlacIntegrityProgress) => void,
 ): Promise<Listener> =>
-  listen<FlacIntegrityProgress>("library:flac-integrity-progress", (event) => cb(event.payload));
+  listen<FlacIntegrityProgress>("library:flac-integrity-progress", (event) =>
+    cb(event.payload),
+  );
 export const onFlacIntegrityComplete = async (
   cb: (report: FlacIntegrityReport) => void,
 ): Promise<Listener> =>
-  listen<FlacIntegrityReport>("library:flac-integrity-complete", (event) => cb(event.payload));
+  listen<FlacIntegrityReport>("library:flac-integrity-complete", (event) =>
+    cb(event.payload),
+  );

@@ -1,3 +1,3 @@
-import { PlayerBar } from './player';
+import { PlayerBar } from "./player";
 
 export { PlayerBar as NowPlayingBar };

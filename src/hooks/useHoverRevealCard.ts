@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // Shared reduced motion state - single listener for all cards
 let reducedMotionState = false;
@@ -6,15 +6,15 @@ let reducedMotionInitialized = false;
 const reducedMotionListeners = new Set<(value: boolean) => void>();
 
 function initializeReducedMotion() {
-  if (typeof window === 'undefined' || reducedMotionInitialized) return;
+  if (typeof window === "undefined" || reducedMotionInitialized) return;
   reducedMotionInitialized = true;
-  const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   reducedMotionState = mediaQuery.matches;
   const handler = (e: MediaQueryListEvent) => {
     reducedMotionState = e.matches;
-    reducedMotionListeners.forEach(listener => listener(e.matches));
+    reducedMotionListeners.forEach((listener) => listener(e.matches));
   };
-  mediaQuery.addEventListener?.('change', handler);
+  mediaQuery.addEventListener?.("change", handler);
 }
 
 function subscribeReducedMotion(listener: (value: boolean) => void) {
@@ -36,7 +36,10 @@ interface HoverRevealCardReturn {
   reducedMotion: boolean;
 }
 
-export function useHoverRevealCard(key: string, enabled = true): HoverRevealCardReturn {
+export function useHoverRevealCard(
+  key: string,
+  enabled = true,
+): HoverRevealCardReturn {
   const [reveal, setReveal] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -1,132 +1,255 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#06080b" />
-<title>Pair TAstra Remote</title>
-<style>
-  :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #06080b; color: #e8edf2; padding: 20px; }
-  main { width: min(100%, 420px); padding: 26px; border: 1px solid rgba(255,255,255,.1); border-radius: 22px; background: linear-gradient(160deg, #111820, #080b10 70%); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
-  .eyebrow { color: #38bdf8; font: 700 10px ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; }
-  h1 { margin: 8px 0 8px; font-size: 26px; line-height: 1.15; }
-  p { margin: 0 0 10px; color: #8b96a3; font-size: 13px; line-height: 1.5; }
-  .device { margin: 22px 0; padding: 14px 16px; border: 1px solid rgba(56,189,248,.22); border-radius: 12px; background: rgba(56,189,248,.06); }
-  .device strong { display: block; color: #d9f4ff; font-size: 14px; }
-  .device small { color: #7f9aaa; font: 10px ui-monospace, monospace; }
-  .state { display: flex; align-items: center; gap: 9px; margin-top: 18px; color: #8b96a3; font-size: 12px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 4px rgba(56,189,248,.12); animation: pulse 1.4s ease-in-out infinite; }
-  .dot.ready { background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.14); animation: none; }
-  .dot.error { background: #ef4444; box-shadow: 0 0 0 4px rgba(239,68,68,.14); animation: none; }
-  @keyframes pulse { 50% { opacity: .4; } }
-  button { margin-top: 18px; width: 100%; min-height: 46px; border: 1px solid rgba(255,255,255,.13); border-radius: 12px; background: #0d1319; color: #e8edf2; font-size: 13px; cursor: pointer; }
-</style>
-</head>
-<body>
-<main>
-  <div class="eyebrow">TAstra · Pairing</div>
-  <h1>Connect this phone</h1>
-  <p>Approve this request on the TAstra desktop app. The controller link will be saved on this phone.</p>
-  <div class="device">
-    <strong id="deviceName">This browser</strong>
-    <small id="requestId">Waiting for pairing request…</small>
-  </div>
-  <div class="state"><span class="dot" id="dot"></span><span id="status">Sending pairing request…</span></div>
-  <button id="retry" type="button" hidden>Try again</button>
-</main>
-<script>
-(() => {
-  const key = "astra_phone_remote_token";
-  const tokenFromUrl = new URLSearchParams(location.search).get("token");
-  if (tokenFromUrl) {
-    localStorage.setItem(key, tokenFromUrl);
-    location.replace(`/?token=${encodeURIComponent(tokenFromUrl)}`);
-    return;
-  }
-  const savedToken = localStorage.getItem(key);
-  if (savedToken) {
-    fetch(`/api/state?token=${encodeURIComponent(savedToken)}`, { cache: "no-store" })
-      .then((response) => {
-        if (response.ok) location.replace(`/?token=${encodeURIComponent(savedToken)}`);
-      })
-      .catch(() => {});
-  }
-  const code = new URLSearchParams(location.search).get("code") || "";
-  const name = (() => {
-    const ua = navigator.userAgent;
-    if (/iPhone/i.test(ua)) return "iPhone browser";
-    if (/iPad/i.test(ua)) return "iPad browser";
-    if (/Android/i.test(ua)) return "Android browser";
-    if (/Macintosh/i.test(ua)) return "Mac browser";
-    return "Phone browser";
-  })();
-  const $ = (id) => document.getElementById(id);
-  const deviceName = $("deviceName"), requestId = $("requestId"), status = $("status");
-  const dot = $("dot"), retry = $("retry");
-  let id = "";
-  let timer = null;
-
-  const setState = (text, kind) => {
-    status.textContent = text;
-    dot.className = `dot${kind ? ` ${kind}` : ""}`;
-  };
-
-  const poll = async () => {
-    if (!id) return;
-    try {
-      const response = await fetch(`/api/pair/status?id=${encodeURIComponent(id)}`, { cache: "no-store" });
-      const payload = await response.json();
-      if (payload.status === "approved" && payload.token) {
-        localStorage.setItem(key, payload.token);
-        setState("Approved. Opening the remote…", "ready");
-        setTimeout(() => location.replace(`/?token=${encodeURIComponent(payload.token)}`), 250);
-        return;
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#06080b" />
+    <title>Pair TAstra Remote</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family:
+          Inter,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
       }
-      if (payload.status === "denied") {
-        setState("Pairing denied on the desktop.", "error");
-        retry.hidden = false;
-        return;
+      * {
+        box-sizing: border-box;
       }
-      if (payload.status === "expired") {
-        setState("This pairing request expired. Scan the QR code again.", "error");
-        retry.hidden = false;
-        return;
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #06080b;
+        color: #e8edf2;
+        padding: 20px;
       }
-      setState("Waiting for approval on the desktop…", "");
-    } catch {
-      setState("Waiting for TAstra…", "");
-    }
-    timer = setTimeout(poll, 1200);
-  };
+      main {
+        width: min(100%, 420px);
+        padding: 26px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 22px;
+        background: linear-gradient(160deg, #111820, #080b10 70%);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+      }
+      .eyebrow {
+        color: #38bdf8;
+        font:
+          700 10px ui-monospace,
+          monospace;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 8px 0 8px;
+        font-size: 26px;
+        line-height: 1.15;
+      }
+      p {
+        margin: 0 0 10px;
+        color: #8b96a3;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .device {
+        margin: 22px 0;
+        padding: 14px 16px;
+        border: 1px solid rgba(56, 189, 248, 0.22);
+        border-radius: 12px;
+        background: rgba(56, 189, 248, 0.06);
+      }
+      .device strong {
+        display: block;
+        color: #d9f4ff;
+        font-size: 14px;
+      }
+      .device small {
+        color: #7f9aaa;
+        font:
+          10px ui-monospace,
+          monospace;
+      }
+      .state {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin-top: 18px;
+        color: #8b96a3;
+        font-size: 12px;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #38bdf8;
+        box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+      .dot.ready {
+        background: #22c55e;
+        box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.14);
+        animation: none;
+      }
+      .dot.error {
+        background: #ef4444;
+        box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.14);
+        animation: none;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.4;
+        }
+      }
+      button {
+        margin-top: 18px;
+        width: 100%;
+        min-height: 46px;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 12px;
+        background: #0d1319;
+        color: #e8edf2;
+        font-size: 13px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow">TAstra · Pairing</div>
+      <h1>Connect this phone</h1>
+      <p>
+        Approve this request on the TAstra desktop app. The controller link will
+        be saved on this phone.
+      </p>
+      <div class="device">
+        <strong id="deviceName">This browser</strong>
+        <small id="requestId">Waiting for pairing request…</small>
+      </div>
+      <div class="state">
+        <span class="dot" id="dot"></span
+        ><span id="status">Sending pairing request…</span>
+      </div>
+      <button id="retry" type="button" hidden>Try again</button>
+    </main>
+    <script>
+      (() => {
+        const key = "astra_phone_remote_token";
+        const tokenFromUrl = new URLSearchParams(location.search).get("token");
+        if (tokenFromUrl) {
+          localStorage.setItem(key, tokenFromUrl);
+          location.replace(`/?token=${encodeURIComponent(tokenFromUrl)}`);
+          return;
+        }
+        const savedToken = localStorage.getItem(key);
+        if (savedToken) {
+          fetch(`/api/state?token=${encodeURIComponent(savedToken)}`, {
+            cache: "no-store",
+          })
+            .then((response) => {
+              if (response.ok)
+                location.replace(`/?token=${encodeURIComponent(savedToken)}`);
+            })
+            .catch(() => {});
+        }
+        const code = new URLSearchParams(location.search).get("code") || "";
+        const name = (() => {
+          const ua = navigator.userAgent;
+          if (/iPhone/i.test(ua)) return "iPhone browser";
+          if (/iPad/i.test(ua)) return "iPad browser";
+          if (/Android/i.test(ua)) return "Android browser";
+          if (/Macintosh/i.test(ua)) return "Mac browser";
+          return "Phone browser";
+        })();
+        const $ = (id) => document.getElementById(id);
+        const deviceName = $("deviceName"),
+          requestId = $("requestId"),
+          status = $("status");
+        const dot = $("dot"),
+          retry = $("retry");
+        let id = "";
+        let timer = null;
 
-  const requestPairing = async () => {
-    if (timer) clearTimeout(timer);
-    retry.hidden = true;
-    setState("Sending pairing request…", "");
-    try {
-      const response = await fetch("/api/pair/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, name }),
-      });
-      if (!response.ok) throw new Error("Pairing link expired");
-      const payload = await response.json();
-      id = payload.id;
-      requestId.textContent = `Request ${id.slice(0, 8)}…`;
-      setState("Waiting for approval on the desktop…", "");
-      poll();
-    } catch {
-      setState("Pairing link expired. Scan a fresh QR code from TAstra.", "error");
-      retry.hidden = false;
-    }
-  };
+        const setState = (text, kind) => {
+          status.textContent = text;
+          dot.className = `dot${kind ? ` ${kind}` : ""}`;
+        };
 
-  deviceName.textContent = name;
-  retry.addEventListener("click", requestPairing);
-  requestPairing();
-})();
-</script>
-</body>
+        const poll = async () => {
+          if (!id) return;
+          try {
+            const response = await fetch(
+              `/api/pair/status?id=${encodeURIComponent(id)}`,
+              { cache: "no-store" },
+            );
+            const payload = await response.json();
+            if (payload.status === "approved" && payload.token) {
+              localStorage.setItem(key, payload.token);
+              setState("Approved. Opening the remote…", "ready");
+              setTimeout(
+                () =>
+                  location.replace(
+                    `/?token=${encodeURIComponent(payload.token)}`,
+                  ),
+                250,
+              );
+              return;
+            }
+            if (payload.status === "denied") {
+              setState("Pairing denied on the desktop.", "error");
+              retry.hidden = false;
+              return;
+            }
+            if (payload.status === "expired") {
+              setState(
+                "This pairing request expired. Scan the QR code again.",
+                "error",
+              );
+              retry.hidden = false;
+              return;
+            }
+            setState("Waiting for approval on the desktop…", "");
+          } catch {
+            setState("Waiting for TAstra…", "");
+          }
+          timer = setTimeout(poll, 1200);
+        };
+
+        const requestPairing = async () => {
+          if (timer) clearTimeout(timer);
+          retry.hidden = true;
+          setState("Sending pairing request…", "");
+          try {
+            const response = await fetch("/api/pair/request", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code, name }),
+            });
+            if (!response.ok) throw new Error("Pairing link expired");
+            const payload = await response.json();
+            id = payload.id;
+            requestId.textContent = `Request ${id.slice(0, 8)}…`;
+            setState("Waiting for approval on the desktop…", "");
+            poll();
+          } catch {
+            setState(
+              "Pairing link expired. Scan a fresh QR code from TAstra.",
+              "error",
+            );
+            retry.hidden = false;
+          }
+        };
+
+        deviceName.textContent = name;
+        retry.addEventListener("click", requestPairing);
+        requestPairing();
+      })();
+    </script>
+  </body>
 </html>

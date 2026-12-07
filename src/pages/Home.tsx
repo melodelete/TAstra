@@ -3,9 +3,17 @@ import { Shuffle, Clock, Filter } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "../store";
 import { useAudioControls } from "@/hooks/useAudioEvents";
-import { libraryAlbumTracks, libraryCounts, type LibraryCounts, type RecentTrack } from "../lib/api";
+import {
+  libraryAlbumTracks,
+  libraryCounts,
+  type LibraryCounts,
+  type RecentTrack,
+} from "../lib/api";
 import { HomeGreetingCard } from "../components/home/HomeGreetingCard";
-import { HomeAlbumSection, HomeSectionHeader } from "../components/home/HomeSection";
+import {
+  HomeAlbumSection,
+  HomeSectionHeader,
+} from "../components/home/HomeSection";
 
 export function Home() {
   const tracks = useStore((state) => state.tracks);
@@ -25,29 +33,33 @@ export function Home() {
 
   const [homeDataLoaded, setHomeDataLoaded] = useState(false);
   const [hideSingles, setHideSingles] = useState(false);
-  const [libraryTotals, setLibraryTotals] = useState<LibraryCounts | null>(null);
+  const [libraryTotals, setLibraryTotals] = useState<LibraryCounts | null>(
+    null,
+  );
 
   // Only fetch limited data needed for home page - not all tracks/albums/artists
   useEffect(() => {
     let mounted = true;
-    
+
     const loadHomeData = async () => {
       // Fetch limited data for home page - only what we display
       await fetchTracks({ offset: 0, limit: 50 });
-      
+
       // Load listening stats for the greeting card (has total duration, etc.)
       await loadListeningStats();
       const totals = await libraryCounts();
       if (mounted) setLibraryTotals(totals);
-      
+
       // Load recent listening history
       await loadRecentTracks(10);
-      
+
       if (mounted) setHomeDataLoaded(true);
     };
-    
+
     loadHomeData();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, [fetchTracks, loadListeningStats, loadRecentTracks]);
 
   // Rediscover is a fresh random sample on launch and whenever it is shuffled.
@@ -58,7 +70,7 @@ export function Home() {
   // Preload cover art ONLY for the albums actually displayed (first 12)
   useEffect(() => {
     if (!homeDataLoaded) return;
-    
+
     const displayAlbums = albums.slice(0, 12);
     for (const album of displayAlbums) {
       // Try track_path first, then fall back to art_path
@@ -79,38 +91,46 @@ export function Home() {
   }, [recentTracks, artCache, preloadTrackArt, homeDataLoaded]);
 
   // Prepare data for home sections
-  const recentAlbums = useMemo(() =>
-    albums.slice(0, 12).map(album => ({
-      id: String(album.id),
-      title: album.title,
-      artist: album.artist || "Unknown artist",
-      artworkHash: album.track_path || album.art_path, // fallback to album art path if track_path is null
-      playback: {
-        playing: false, // We don't have track IDs for albums in this context
-        pending: false,
-        disabled: false,
-      }
-    })), [albums]);
+  const recentAlbums = useMemo(
+    () =>
+      albums.slice(0, 12).map((album) => ({
+        id: String(album.id),
+        title: album.title,
+        artist: album.artist || "Unknown artist",
+        artworkHash: album.track_path || album.art_path, // fallback to album art path if track_path is null
+        playback: {
+          playing: false, // We don't have track IDs for albums in this context
+          pending: false,
+          disabled: false,
+        },
+      })),
+    [albums],
+  );
 
   // Prepare recent listening tracks
-  const recentListeningTracks = useMemo(() =>
-    recentTracks.slice(0, 10).map((rt: RecentTrack) => ({
-      id: `recent-${rt.track.id}`,
-      title: rt.track.title || "Unknown title",
-      artist: rt.track.artist || "Unknown artist",
-      artworkHash: rt.track.path || null,
-      playback: {
-        playing: playingTrackId === rt.track.id,
-        pending: false,
-        disabled: false,
-      }
-    })), [recentTracks, playingTrackId]);
+  const recentListeningTracks = useMemo(
+    () =>
+      recentTracks.slice(0, 10).map((rt: RecentTrack) => ({
+        id: `recent-${rt.track.id}`,
+        title: rt.track.title || "Unknown title",
+        artist: rt.track.artist || "Unknown artist",
+        artworkHash: rt.track.path || null,
+        playback: {
+          playing: playingTrackId === rt.track.id,
+          pending: false,
+          disabled: false,
+        },
+      })),
+    [recentTracks, playingTrackId],
+  );
 
   // Use whole-library totals, not the page of tracks/albums loaded for Home.
-  const totalTracks = libraryTotals?.tracks ?? listeningStats?.tracks_played ?? tracks.length;
+  const totalTracks =
+    libraryTotals?.tracks ?? listeningStats?.tracks_played ?? tracks.length;
   const totalAlbums = libraryTotals?.albums ?? albums.length;
   const totalArtists = libraryTotals?.artists ?? 0;
-  const totalDurationSeconds = listeningStats?.listened_seconds ?? 
+  const totalDurationSeconds =
+    listeningStats?.listened_seconds ??
     tracks.reduce((total, track) => total + (track.duration_sec ?? 0), 0);
 
   return (
@@ -134,17 +154,25 @@ export function Home() {
             }
             items={recentListeningTracks}
             onOpen={(id) => {
-              const rt = recentTracks.find((r: RecentTrack) => `recent-${r.track.id}` === id);
+              const rt = recentTracks.find(
+                (r: RecentTrack) => `recent-${r.track.id}` === id,
+              );
               if (rt) {
                 // Navigate to library view for this track
                 navigate("/library");
               }
             }}
             onPlay={(id) => {
-              const index = recentTracks.findIndex((r: RecentTrack) => `recent-${r.track.id}` === id);
-              if (index >= 0) void playCollection(recentTracks.map((r: RecentTrack) => r.track), index);
+              const index = recentTracks.findIndex(
+                (r: RecentTrack) => `recent-${r.track.id}` === id,
+              );
+              if (index >= 0)
+                void playCollection(
+                  recentTracks.map((r: RecentTrack) => r.track),
+                  index,
+                );
             }}
-            reason={`Played ${new Date(recentTracks[0]?.last_played || '').toLocaleDateString()}`}
+            reason={`Played ${new Date(recentTracks[0]?.last_played || "").toLocaleDateString()}`}
           />
         ) : (
           <section className="home-section home-section--empty">
@@ -161,7 +189,9 @@ export function Home() {
             <HomeSectionHeader title="Rediscover">
               <button
                 className="home-refresh"
-                onClick={() => { void fetchAlbums(undefined, 12, hideSingles, true); }}
+                onClick={() => {
+                  void fetchAlbums(undefined, 12, hideSingles, true);
+                }}
                 aria-label="Shuffle rediscover albums"
               >
                 <Shuffle size={12} /> Shuffle
@@ -179,17 +209,23 @@ export function Home() {
           }
           items={recentAlbums}
           onOpen={(id) => {
-            const album = albums.find(a => String(a.id) === id);
+            const album = albums.find((a) => String(a.id) === id);
             if (!album) return;
-            void fetchAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => {
+            void fetchAlbumTracks(
+              album.title,
+              album.album_artist ?? undefined,
+            ).then((tracks) => {
               queueCollection(tracks);
               navigate("/library");
             });
           }}
           onPlay={(id) => {
-            const album = albums.find(a => String(a.id) === id);
+            const album = albums.find((a) => String(a.id) === id);
             if (!album) return;
-            void libraryAlbumTracks(album.title, album.album_artist ?? undefined).then((tracks) => playCollection(tracks));
+            void libraryAlbumTracks(
+              album.title,
+              album.album_artist ?? undefined,
+            ).then((tracks) => playCollection(tracks));
           }}
           reason="From your library"
         />

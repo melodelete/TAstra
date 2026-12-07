@@ -3,8 +3,5 @@
   "identifier": "scope-popout",
   "description": "Capabilities for popped-out analyzer scope windows",
   "windows": ["scope-popout-*"],
-  "permissions": [
-    "core:default",
-    "core:window:allow-close"
-  ]
+  "permissions": ["core:default", "core:window:allow-close"]
 }

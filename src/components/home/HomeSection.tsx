@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import HomeExpandableGrid from './HomeExpandableGrid';
-import { HomeCollectionCard, HomeAlbumCard } from './HomeMediaCards';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import HomeExpandableGrid from "./HomeExpandableGrid";
+import { HomeCollectionCard, HomeAlbumCard } from "./HomeMediaCards";
 
 export interface HomeSectionHeaderProps {
   title: string;
@@ -9,7 +15,11 @@ export interface HomeSectionHeaderProps {
   children?: ReactNode;
 }
 
-export function HomeSectionHeader({ title, action, children }: HomeSectionHeaderProps) {
+export function HomeSectionHeader({
+  title,
+  action,
+  children,
+}: HomeSectionHeaderProps) {
   return (
     <header className="home-section-header">
       <h2 className="home-section-title">{title}</h2>
@@ -25,7 +35,11 @@ export interface HomeSectionProps {
   gridClassName?: string;
 }
 
-export function HomeSection({ header, children, gridClassName = 'home-media-grid' }: HomeSectionProps) {
+export function HomeSection({
+  header,
+  children,
+  gridClassName = "home-media-grid",
+}: HomeSectionProps) {
   return (
     <section className="home-section">
       {header}
@@ -34,12 +48,20 @@ export function HomeSection({ header, children, gridClassName = 'home-media-grid
   );
 }
 
-export interface HomeExpandingSectionProps extends Omit<HomeSectionProps, 'gridClassName'> {
+export interface HomeExpandingSectionProps extends Omit<
+  HomeSectionProps,
+  "gridClassName"
+> {
   initialRows?: number;
   maxRows?: number;
 }
 
-export function HomeExpandingSection({ header, children, initialRows = 2, maxRows }: HomeExpandingSectionProps) {
+export function HomeExpandingSection({
+  header,
+  children,
+  initialRows = 2,
+  maxRows,
+}: HomeExpandingSectionProps) {
   return (
     <section className="home-section home-section--expanding">
       {header}
@@ -63,18 +85,20 @@ export function HomeShelf({ children }: { children: ReactNode }) {
     const track = trackRef.current;
     if (!track) return;
     setCanScrollLeft(track.scrollLeft > 4);
-    setCanScrollRight(track.scrollLeft + track.clientWidth < track.scrollWidth - 4);
+    setCanScrollRight(
+      track.scrollLeft + track.clientWidth < track.scrollWidth - 4,
+    );
   }, []);
 
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
     update();
-    track.addEventListener('scroll', update, { passive: true });
+    track.addEventListener("scroll", update, { passive: true });
     const observer = new ResizeObserver(update);
     observer.observe(track);
     return () => {
-      track.removeEventListener('scroll', update);
+      track.removeEventListener("scroll", update);
       observer.disconnect();
     };
   }, [children, update]);
@@ -84,7 +108,7 @@ export function HomeShelf({ children }: { children: ReactNode }) {
     if (!track) return;
     track.scrollBy({
       left: direction * Math.max(240, track.clientWidth * 0.8),
-      behavior: 'smooth',
+      behavior: "smooth",
     });
   };
 
@@ -115,9 +139,21 @@ export function HomeShelf({ children }: { children: ReactNode }) {
   );
 }
 
-export function HomeAlbumSection({ header, items, onOpen, onPlay, reason }: {
+export function HomeAlbumSection({
+  header,
+  items,
+  onOpen,
+  onPlay,
+  reason,
+}: {
   header: ReactNode;
-  items: ReadonlyArray<{ id: string; title: string; artist: string; artworkHash: string | null; playback: { playing: boolean; pending: boolean; disabled: boolean } }>;
+  items: ReadonlyArray<{
+    id: string;
+    title: string;
+    artist: string;
+    artworkHash: string | null;
+    playback: { playing: boolean; pending: boolean; disabled: boolean };
+  }>;
   onOpen: (id: string) => void;
   onPlay: (id: string) => void;
   reason: string;
@@ -143,9 +179,28 @@ export function HomeAlbumSection({ header, items, onOpen, onPlay, reason }: {
   );
 }
 
-export function HomeCollectionSection({ header, items, onOpen, onPlay, maxRows, initialRows = 2, hoverPlayback = false, playlist = false, favorites = false, revealTitle = false, revealSubtitle, subtitleDetail }: {
+export function HomeCollectionSection({
+  header,
+  items,
+  onOpen,
+  onPlay,
+  maxRows,
+  initialRows = 2,
+  hoverPlayback = false,
+  playlist = false,
+  favorites = false,
+  revealTitle = false,
+  revealSubtitle,
+  subtitleDetail,
+}: {
   header: ReactNode;
-  items: ReadonlyArray<{ id: string; title: string; subtitle: ReactNode; artworkHash: string | null; playback: { playing: boolean; pending: boolean; disabled: boolean } }>;
+  items: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: ReactNode;
+    artworkHash: string | null;
+    playback: { playing: boolean; pending: boolean; disabled: boolean };
+  }>;
   onOpen: (id: string) => void;
   onPlay: (id: string) => void;
   maxRows?: number;

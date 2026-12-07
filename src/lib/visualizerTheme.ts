@@ -28,7 +28,9 @@ let cached: VisualizerTheme | null = null;
 
 function readVar(name: string, fallback: string): string {
   if (typeof document === "undefined") return fallback;
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
   return value || fallback;
 }
 
@@ -38,7 +40,8 @@ function parseTriplet(value: string): [number, number, number] | null {
     .filter(Boolean)
     .slice(0, 3)
     .map((part) => Number(part));
-  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return null;
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part)))
+    return null;
   return [
     Math.max(0, Math.min(255, Math.round(parts[0]))),
     Math.max(0, Math.min(255, Math.round(parts[1]))),
@@ -50,9 +53,13 @@ function parseColor(value: string): [number, number, number] | null {
   const trimmed = value.trim();
   if (trimmed.startsWith("#")) {
     const hex = trimmed.slice(1);
-    const normalized = hex.length === 3
-      ? hex.split("").map((part) => part + part).join("")
-      : hex;
+    const normalized =
+      hex.length === 3
+        ? hex
+            .split("")
+            .map((part) => part + part)
+            .join("")
+        : hex;
     if (normalized.length !== 6) return null;
     return [
       parseInt(normalized.slice(0, 2), 16),
@@ -98,7 +105,10 @@ export function accentAlpha(alpha: number): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+if (
+  typeof document !== "undefined" &&
+  typeof MutationObserver !== "undefined"
+) {
   const observer = new MutationObserver(() => invalidateVisualizerTheme());
   observer.observe(document.documentElement, {
     attributes: true,

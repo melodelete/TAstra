@@ -1,8 +1,12 @@
 /* Theme layer: the store sets the base variables, this file maps the older
    hardcoded chrome/card colors onto them. */
 
-:root[data-theme-tone="dark"] { color-scheme: dark; }
-:root[data-theme-tone="light"] { color-scheme: light; }
+:root[data-theme-tone="dark"] {
+  color-scheme: dark;
+}
+:root[data-theme-tone="light"] {
+  color-scheme: light;
+}
 
 .app-shell {
   width: calc(100vw / var(--ui-scale, 1));
@@ -205,7 +209,10 @@
   border-radius: 8px;
   background: var(--theme-panel);
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
 }
 
 .settings-theme-card:hover {
@@ -295,7 +302,11 @@
 }
 
 :root[data-theme-preset] .player-dock {
-  background: linear-gradient(180deg, var(--bg-secondary) 0%, var(--bg) 100%) !important;
+  background: linear-gradient(
+    180deg,
+    var(--bg-secondary) 0%,
+    var(--bg) 100%
+  ) !important;
   border-color: var(--theme-border) !important;
 }
 
@@ -352,7 +363,13 @@
   color: var(--text) !important;
 }
 
-:root[data-theme-preset] .app-shell :is(input:not([type="range"]):not([type="color"]):not([type="checkbox"]), select, textarea) {
+:root[data-theme-preset]
+  .app-shell
+  :is(
+    input:not([type="range"]):not([type="color"]):not([type="checkbox"]),
+    select,
+    textarea
+  ) {
   color: var(--text) !important;
   background-color: var(--theme-input) !important;
   border-color: var(--theme-border) !important;
@@ -362,30 +379,36 @@
   color: var(--text-muted) !important;
 }
 
-:root[data-theme-preset] .app-shell :is(
-  .library-tab,
-  .library-count,
-  .library-sort,
-  .library-search,
-  .home-refresh,
-  .settings-nav-item,
-  .settings-section-description,
-  .settings-mode-note,
-  .playlist-card-count,
-  .playlist-detail-meta,
-  .stats-baseline,
-  .stats-ranking-subtitle,
-  .dock-device,
-  .time-display,
-  .volume-percent,
-  .home-media-context
-) {
+:root[data-theme-preset]
+  .app-shell
+  :is(
+    .library-tab,
+    .library-count,
+    .library-sort,
+    .library-search,
+    .home-refresh,
+    .settings-nav-item,
+    .settings-section-description,
+    .settings-mode-note,
+    .playlist-card-count,
+    .playlist-detail-meta,
+    .stats-baseline,
+    .stats-ranking-subtitle,
+    .dock-device,
+    .time-display,
+    .volume-percent,
+    .home-media-context
+  ) {
   color: var(--text-secondary) !important;
 }
 
 :root[data-theme-preset] .home-refresh.active {
   color: var(--accent) !important;
-  background-color: color-mix(in srgb, var(--accent) 12%, var(--theme-input)) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--accent) 12%,
+    var(--theme-input)
+  ) !important;
   border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
 }
 
@@ -394,7 +417,11 @@
 :root[data-theme-preset] .settings-theme-card.active {
   color: var(--accent) !important;
   border-color: color-mix(in srgb, var(--accent) 55%, transparent) !important;
-  background-color: color-mix(in srgb, var(--accent) 14%, var(--theme-input)) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--accent) 14%,
+    var(--theme-input)
+  ) !important;
 }
 
 :root[data-theme-preset] .settings-nav-item.active,
@@ -402,7 +429,11 @@
 :root[data-theme-preset] .sidebar-link.active,
 :root[data-theme-preset] .sidebar-playlist-link.active {
   color: var(--accent) !important;
-  background-color: color-mix(in srgb, var(--accent) 13%, transparent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--accent) 13%,
+    transparent
+  ) !important;
   border-color: color-mix(in srgb, var(--accent) 35%, transparent) !important;
 }
 
@@ -460,12 +491,20 @@
 
 :root[data-theme-preset] .track-row.selected,
 :root[data-theme-preset] .playlist-track-row.selected {
-  background-color: color-mix(in srgb, var(--accent) 9%, transparent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--accent) 9%,
+    transparent
+  ) !important;
 }
 
 :root[data-theme-preset] .track-row.active,
 :root[data-theme-preset] .playlist-track-row.playing {
-  background-color: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--accent) 12%,
+    transparent
+  ) !important;
 }
 
 :root[data-theme-preset] .track-row,

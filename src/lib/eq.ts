@@ -62,22 +62,66 @@ export function normalizeEqBand(raw: RawEqBand, index: number): EqBand {
     filterType,
     frequency: clampEQFrequency(finite(raw.frequency, 1000)),
     gainDb: isPassFilter(filterType) ? 0 : clampEQGain(finite(raw.gainDb, 0)),
-    q: clampEQQ(finite(raw.q, filterType === "lowShelf" || filterType === "highShelf" ? EQ_PASS_FILTER_DEFAULT_Q : 1)),
+    q: clampEQQ(
+      finite(
+        raw.q,
+        filterType === "lowShelf" || filterType === "highShelf"
+          ? EQ_PASS_FILTER_DEFAULT_Q
+          : 1,
+      ),
+    ),
   };
 }
 
 export function createDefaultEqBands(): EqBand[] {
   return [
-    { index: 0, enabled: true, filterType: "lowShelf", frequency: 60, gainDb: 0, q: EQ_PASS_FILTER_DEFAULT_Q },
-    { index: 1, enabled: true, filterType: "peaking", frequency: 250, gainDb: 0, q: 1 },
-    { index: 2, enabled: true, filterType: "peaking", frequency: 1000, gainDb: 0, q: 1 },
-    { index: 3, enabled: true, filterType: "peaking", frequency: 4000, gainDb: 0, q: 1 },
-    { index: 4, enabled: true, filterType: "highShelf", frequency: 12000, gainDb: 0, q: EQ_PASS_FILTER_DEFAULT_Q },
+    {
+      index: 0,
+      enabled: true,
+      filterType: "lowShelf",
+      frequency: 60,
+      gainDb: 0,
+      q: EQ_PASS_FILTER_DEFAULT_Q,
+    },
+    {
+      index: 1,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 250,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 2,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 1000,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 3,
+      enabled: true,
+      filterType: "peaking",
+      frequency: 4000,
+      gainDb: 0,
+      q: 1,
+    },
+    {
+      index: 4,
+      enabled: true,
+      filterType: "highShelf",
+      frequency: 12000,
+      gainDb: 0,
+      q: EQ_PASS_FILTER_DEFAULT_Q,
+    },
   ].map((band) => normalizeEqBand(band, band.index));
 }
 
 export function copyPresetBands(preset: EQPreset): EqBand[] {
-  return preset.bands.slice(0, EQ_MAX_BANDS).map((band, index) => normalizeEqBand(band, index));
+  return preset.bands
+    .slice(0, EQ_MAX_BANDS)
+    .map((band, index) => normalizeEqBand(band, index));
 }
 
 export const BUILTIN_EQ_PRESETS: EQPreset[] = [
@@ -87,11 +131,46 @@ export const BUILTIN_EQ_PRESETS: EQPreset[] = [
     name: "Bass Boost",
     preampDb: -2,
     bands: [
-      { index: 0, enabled: true, filterType: "lowShelf", frequency: 60, gainDb: 6, q: EQ_PASS_FILTER_DEFAULT_Q },
-      { index: 1, enabled: true, filterType: "peaking", frequency: 150, gainDb: 4, q: 1 },
-      { index: 2, enabled: true, filterType: "peaking", frequency: 400, gainDb: 1, q: 1 },
-      { index: 3, enabled: true, filterType: "peaking", frequency: 1000, gainDb: 0, q: 1 },
-      { index: 4, enabled: true, filterType: "highShelf", frequency: 12000, gainDb: 0, q: EQ_PASS_FILTER_DEFAULT_Q },
+      {
+        index: 0,
+        enabled: true,
+        filterType: "lowShelf",
+        frequency: 60,
+        gainDb: 6,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
+      {
+        index: 1,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 150,
+        gainDb: 4,
+        q: 1,
+      },
+      {
+        index: 2,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 400,
+        gainDb: 1,
+        q: 1,
+      },
+      {
+        index: 3,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 1000,
+        gainDb: 0,
+        q: 1,
+      },
+      {
+        index: 4,
+        enabled: true,
+        filterType: "highShelf",
+        frequency: 12000,
+        gainDb: 0,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
     ].map((band) => normalizeEqBand(band, band.index)),
   },
   {
@@ -99,11 +178,46 @@ export const BUILTIN_EQ_PRESETS: EQPreset[] = [
     name: "Treble Boost",
     preampDb: -2,
     bands: [
-      { index: 0, enabled: true, filterType: "lowShelf", frequency: 60, gainDb: 0, q: EQ_PASS_FILTER_DEFAULT_Q },
-      { index: 1, enabled: true, filterType: "peaking", frequency: 1000, gainDb: 0, q: 1 },
-      { index: 2, enabled: true, filterType: "peaking", frequency: 4000, gainDb: 3, q: 1 },
-      { index: 3, enabled: true, filterType: "peaking", frequency: 8000, gainDb: 5, q: 1 },
-      { index: 4, enabled: true, filterType: "highShelf", frequency: 12000, gainDb: 6, q: EQ_PASS_FILTER_DEFAULT_Q },
+      {
+        index: 0,
+        enabled: true,
+        filterType: "lowShelf",
+        frequency: 60,
+        gainDb: 0,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
+      {
+        index: 1,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 1000,
+        gainDb: 0,
+        q: 1,
+      },
+      {
+        index: 2,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 4000,
+        gainDb: 3,
+        q: 1,
+      },
+      {
+        index: 3,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 8000,
+        gainDb: 5,
+        q: 1,
+      },
+      {
+        index: 4,
+        enabled: true,
+        filterType: "highShelf",
+        frequency: 12000,
+        gainDb: 6,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
     ].map((band) => normalizeEqBand(band, band.index)),
   },
   {
@@ -111,11 +225,46 @@ export const BUILTIN_EQ_PRESETS: EQPreset[] = [
     name: "Vocal",
     preampDb: -1,
     bands: [
-      { index: 0, enabled: true, filterType: "lowShelf", frequency: 80, gainDb: -2, q: EQ_PASS_FILTER_DEFAULT_Q },
-      { index: 1, enabled: true, filterType: "peaking", frequency: 250, gainDb: 1, q: 1 },
-      { index: 2, enabled: true, filterType: "peaking", frequency: 1500, gainDb: 4, q: 1.2 },
-      { index: 3, enabled: true, filterType: "peaking", frequency: 4000, gainDb: 3, q: 1 },
-      { index: 4, enabled: true, filterType: "highShelf", frequency: 12000, gainDb: 1, q: EQ_PASS_FILTER_DEFAULT_Q },
+      {
+        index: 0,
+        enabled: true,
+        filterType: "lowShelf",
+        frequency: 80,
+        gainDb: -2,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
+      {
+        index: 1,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 250,
+        gainDb: 1,
+        q: 1,
+      },
+      {
+        index: 2,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 1500,
+        gainDb: 4,
+        q: 1.2,
+      },
+      {
+        index: 3,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 4000,
+        gainDb: 3,
+        q: 1,
+      },
+      {
+        index: 4,
+        enabled: true,
+        filterType: "highShelf",
+        frequency: 12000,
+        gainDb: 1,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
     ].map((band) => normalizeEqBand(band, band.index)),
   },
   {
@@ -123,11 +272,46 @@ export const BUILTIN_EQ_PRESETS: EQPreset[] = [
     name: "Loudness",
     preampDb: -3,
     bands: [
-      { index: 0, enabled: true, filterType: "lowShelf", frequency: 60, gainDb: 5, q: EQ_PASS_FILTER_DEFAULT_Q },
-      { index: 1, enabled: true, filterType: "peaking", frequency: 400, gainDb: 2, q: 1 },
-      { index: 2, enabled: true, filterType: "peaking", frequency: 1000, gainDb: -1, q: 1 },
-      { index: 3, enabled: true, filterType: "peaking", frequency: 4000, gainDb: 2, q: 1 },
-      { index: 4, enabled: true, filterType: "highShelf", frequency: 12000, gainDb: 5, q: EQ_PASS_FILTER_DEFAULT_Q },
+      {
+        index: 0,
+        enabled: true,
+        filterType: "lowShelf",
+        frequency: 60,
+        gainDb: 5,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
+      {
+        index: 1,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 400,
+        gainDb: 2,
+        q: 1,
+      },
+      {
+        index: 2,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 1000,
+        gainDb: -1,
+        q: 1,
+      },
+      {
+        index: 3,
+        enabled: true,
+        filterType: "peaking",
+        frequency: 4000,
+        gainDb: 2,
+        q: 1,
+      },
+      {
+        index: 4,
+        enabled: true,
+        filterType: "highShelf",
+        frequency: 12000,
+        gainDb: 5,
+        q: EQ_PASS_FILTER_DEFAULT_Q,
+      },
     ].map((band) => normalizeEqBand(band, band.index)),
   },
 ];
@@ -143,7 +327,10 @@ export function parseAutoEQ(content: string, filename?: string): EQPreset {
   let preampDb = 0;
   const bands: EqBand[] = [];
 
-  for (const line of content.split("\n").map((entry) => entry.trim()).filter(Boolean)) {
+  for (const line of content
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter(Boolean)) {
     const preampMatch = line.match(/^Preamp:\s*([-\d.]+)\s*dB/i);
     if (preampMatch) {
       preampDb = clampEQGain(Number(preampMatch[1]));
@@ -159,7 +346,8 @@ export function parseAutoEQ(content: string, filename?: string): EQPreset {
       normalizeEqBand(
         {
           enabled: true,
-          filterType: AUTOEQ_TYPE_MAP[filterMatch[2].toUpperCase()] ?? "peaking",
+          filterType:
+            AUTOEQ_TYPE_MAP[filterMatch[2].toUpperCase()] ?? "peaking",
           frequency: Number(filterMatch[3]),
           gainDb: Number(filterMatch[4]),
           q: Number(filterMatch[5]),
@@ -178,11 +366,15 @@ export function parseAutoEQ(content: string, filename?: string): EQPreset {
     id: `autoeq-${Date.now()}`,
     name: name || "Imported AutoEQ",
     preampDb,
-    bands: bands.slice(0, EQ_MAX_BANDS).map((band, index) => ({ ...band, index })),
+    bands: bands
+      .slice(0, EQ_MAX_BANDS)
+      .map((band, index) => ({ ...band, index })),
   };
 }
 
-export function serializeEqPreset(preset: Pick<EQPreset, "name" | "preampDb" | "bands">) {
+export function serializeEqPreset(
+  preset: Pick<EQPreset, "name" | "preampDb" | "bands">,
+) {
   return {
     version: EQ_PRESET_VERSION,
     name: preset.name,
@@ -207,11 +399,19 @@ interface RawEQPreset {
 
 export function parseEqPresetJSON(content: string, id: string): EQPreset {
   const raw = JSON.parse(content) as RawEQPreset;
-  if (!raw || typeof raw !== "object" || typeof raw.name !== "string" || !Array.isArray(raw.bands)) {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    typeof raw.name !== "string" ||
+    !Array.isArray(raw.bands)
+  ) {
     throw new Error("Invalid EQ preset file");
   }
   const bands = raw.bands.slice(0, EQ_MAX_BANDS).map((entry, index) => {
-    const band = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const band = (entry && typeof entry === "object" ? entry : {}) as Record<
+      string,
+      unknown
+    >;
     return normalizeEqBand(
       {
         enabled: true,
@@ -231,7 +431,11 @@ export function parseEqPresetJSON(content: string, id: string): EQPreset {
   };
 }
 
-export function computeEQFilterMagnitude(band: EqBand, testFreq: number, sampleRate: number): number {
+export function computeEQFilterMagnitude(
+  band: EqBand,
+  testFreq: number,
+  sampleRate: number,
+): number {
   if (sampleRate <= 0 || testFreq <= 0) return 0;
 
   const w0 = (2 * Math.PI * band.frequency) / sampleRate;
@@ -259,20 +463,20 @@ export function computeEQFilterMagnitude(band: EqBand, testFreq: number, sampleR
       a2 = 1 - alpha / a;
       break;
     case "lowShelf":
-      b0 = a * ((a + 1) - (a - 1) * cosW0 + 2 * sqrtA * alpha);
-      b1 = 2 * a * ((a - 1) - (a + 1) * cosW0);
-      b2 = a * ((a + 1) - (a - 1) * cosW0 - 2 * sqrtA * alpha);
-      a0 = (a + 1) + (a - 1) * cosW0 + 2 * sqrtA * alpha;
-      a1 = -2 * ((a - 1) + (a + 1) * cosW0);
-      a2 = (a + 1) + (a - 1) * cosW0 - 2 * sqrtA * alpha;
+      b0 = a * (a + 1 - (a - 1) * cosW0 + 2 * sqrtA * alpha);
+      b1 = 2 * a * (a - 1 - (a + 1) * cosW0);
+      b2 = a * (a + 1 - (a - 1) * cosW0 - 2 * sqrtA * alpha);
+      a0 = a + 1 + (a - 1) * cosW0 + 2 * sqrtA * alpha;
+      a1 = -2 * (a - 1 + (a + 1) * cosW0);
+      a2 = a + 1 + (a - 1) * cosW0 - 2 * sqrtA * alpha;
       break;
     case "highShelf":
-      b0 = a * ((a + 1) + (a - 1) * cosW0 + 2 * sqrtA * alpha);
-      b1 = -2 * a * ((a - 1) + (a + 1) * cosW0);
-      b2 = a * ((a + 1) + (a - 1) * cosW0 - 2 * sqrtA * alpha);
-      a0 = (a + 1) - (a - 1) * cosW0 + 2 * sqrtA * alpha;
-      a1 = 2 * ((a - 1) - (a + 1) * cosW0);
-      a2 = (a + 1) - (a - 1) * cosW0 - 2 * sqrtA * alpha;
+      b0 = a * (a + 1 + (a - 1) * cosW0 + 2 * sqrtA * alpha);
+      b1 = -2 * a * (a - 1 + (a + 1) * cosW0);
+      b2 = a * (a + 1 + (a - 1) * cosW0 - 2 * sqrtA * alpha);
+      a0 = a + 1 - (a - 1) * cosW0 + 2 * sqrtA * alpha;
+      a1 = 2 * (a - 1 - (a + 1) * cosW0);
+      a2 = a + 1 - (a - 1) * cosW0 - 2 * sqrtA * alpha;
       break;
     case "lowpass":
       b0 = (1 - cosW0) / 2;
@@ -305,8 +509,16 @@ export function computeEQFilterMagnitude(band: EqBand, testFreq: number, sampleR
   return 20 * Math.log10(numMag / (denMag + 1e-20));
 }
 
-export function computeCombinedEQMagnitude(bands: EqBand[], testFreq: number, sampleRate: number): number {
+export function computeCombinedEQMagnitude(
+  bands: EqBand[],
+  testFreq: number,
+  sampleRate: number,
+): number {
   return bands
     .filter((band) => band.enabled)
-    .reduce((total, band) => total + computeEQFilterMagnitude(band, testFreq, sampleRate), 0);
+    .reduce(
+      (total, band) =>
+        total + computeEQFilterMagnitude(band, testFreq, sampleRate),
+      0,
+    );
 }

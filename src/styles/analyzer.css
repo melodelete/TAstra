@@ -105,7 +105,10 @@ button.sidebar-editor-toggle:hover {
   height: 100%;
   min-height: 0;
   gap: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(152px, clamp(152px, 18vw, calc(var(--analyzer-height) - 8px)));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(
+      152px,
+      clamp(152px, 18vw, calc(var(--analyzer-height) - 8px))
+    );
   background: transparent;
 }
 
@@ -123,7 +126,11 @@ button.sidebar-editor-toggle:hover {
   overflow: hidden;
   border-right: 1px solid var(--stage-border);
   background: var(--stage-bg);
-  transition: transform 140ms ease, opacity 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+  transition:
+    transform 140ms ease,
+    opacity 140ms ease,
+    box-shadow 140ms ease,
+    border-color 140ms ease;
 }
 
 .visualizer-item:last-child {
@@ -142,12 +149,20 @@ button.sidebar-editor-toggle:hover {
   content: "";
   pointer-events: none;
   border: 1px solid rgba(var(--accent-rgb), 0.34);
-  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.045), transparent 28%);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--accent-rgb), 0.045),
+    transparent 28%
+  );
 }
 
 .visualizer-item.is-edit-mode.is-linked-highlight::after {
   border-color: rgba(var(--accent-rgb), 0.5);
-  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.09), transparent 34%);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--accent-rgb), 0.09),
+    transparent 34%
+  );
 }
 
 .visualizer-item.is-dragging {
@@ -220,7 +235,9 @@ button.sidebar-editor-toggle:hover {
   cursor: pointer;
   opacity: 0;
   transform: translateX(4px) scale(0.96);
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
 }
 
 .visualizer-item:hover .visualizer-popout-btn,
@@ -235,7 +252,11 @@ button.sidebar-editor-toggle:hover {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: radial-gradient(circle at 50% 45%, rgba(var(--accent-rgb), 0.06), transparent 60%);
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(var(--accent-rgb), 0.06),
+    transparent 60%
+  );
 }
 
 .visualizer-popout-placeholder-label {
@@ -307,7 +328,12 @@ button.sidebar-editor-toggle:hover {
   position: absolute;
   inset: 0 7px;
   content: "";
-  background: linear-gradient(180deg, transparent, rgba(var(--accent-rgb), 0.38), transparent);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(var(--accent-rgb), 0.38),
+    transparent
+  );
 }
 
 .visualizer-resize-handle-grip {
@@ -330,7 +356,9 @@ button.sidebar-editor-toggle:hover {
   height: 14px;
   content: "";
   background: rgba(var(--accent-rgb), 0.7);
-  box-shadow: -3px 0 0 rgba(var(--accent-rgb), 0.25), 3px 0 0 rgba(var(--accent-rgb), 0.25);
+  box-shadow:
+    -3px 0 0 rgba(var(--accent-rgb), 0.25),
+    3px 0 0 rgba(var(--accent-rgb), 0.25);
   transform: translate(-50%, -50%);
 }
 
@@ -354,7 +382,14 @@ button.sidebar-editor-toggle:hover {
   right: 12px;
   left: 12px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.14), rgba(var(--accent-rgb), 0.5), rgba(var(--accent-rgb), 0.14), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(var(--accent-rgb), 0.14),
+    rgba(var(--accent-rgb), 0.5),
+    rgba(var(--accent-rgb), 0.14),
+    transparent
+  );
 }
 
 .analyzer-deck-height-seam-grip {
@@ -489,15 +524,25 @@ button.sidebar-editor-toggle:hover {
   place-items: center;
   border: 1px dashed rgba(var(--accent-rgb), 0.24);
   border-radius: 22px;
-  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.08), transparent 70%);
+  background: radial-gradient(
+    circle,
+    rgba(var(--accent-rgb), 0.08),
+    transparent 70%
+  );
   pointer-events: auto;
   transform: translateX(-50%);
-  transition: border-color 160ms ease, background 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
 }
 
 .analyzer-edit-stash-dropfield.is-active {
   border-color: rgba(var(--accent-rgb), 0.44);
-  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.12), transparent 70%);
+  background: radial-gradient(
+    circle,
+    rgba(var(--accent-rgb), 0.12),
+    transparent 70%
+  );
 }
 
 .analyzer-edit-stash-dropfield-label {
@@ -656,7 +701,10 @@ button.sidebar-editor-toggle:hover {
   border-radius: 16px;
   background: var(--stage-surface);
   cursor: grab;
-  transition: border-color 160ms ease, transform 160ms ease, opacity 160ms ease;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    opacity 160ms ease;
 }
 
 .analyzer-edit-stash-scope:hover {
@@ -689,7 +737,13 @@ button.sidebar-editor-toggle:hover {
   place-items: center;
   border: 1px solid rgba(var(--accent-rgb), 0.08);
   border-radius: 10px;
-  background: radial-gradient(circle at 50% 45%, rgba(var(--accent-rgb), 0.08), transparent 68%), var(--stage-bg);
+  background:
+    radial-gradient(
+      circle at 50% 45%,
+      rgba(var(--accent-rgb), 0.08),
+      transparent 68%
+    ),
+    var(--stage-bg);
 }
 
 .analyzer-edit-stash-preview svg {

@@ -1,10 +1,19 @@
 // Audio playback + parametric EQ state.
-import { create } from 'zustand';
+import { create } from "zustand";
 import type {
-  AudioDevice, TrackInfo, PlaybackState, EqBand, EQPreset, EQDeviceProfile,
-  TelemetryPayload, AutoEqProfile, PlaybackOutputMode, NowPlayingSubtitleMode,
-  RepeatMode, NormalizationMode,
-} from '@/types/audio';
+  AudioDevice,
+  TrackInfo,
+  PlaybackState,
+  EqBand,
+  EQPreset,
+  EQDeviceProfile,
+  TelemetryPayload,
+  AutoEqProfile,
+  PlaybackOutputMode,
+  NowPlayingSubtitleMode,
+  RepeatMode,
+  NormalizationMode,
+} from "@/types/audio";
 import {
   EQ_CUSTOM_PRESETS_STORAGE_KEY,
   EQ_DEVICE_PROFILES_STORAGE_KEY,
@@ -26,7 +35,7 @@ import {
   normalizeNowPlayingSubtitleMode,
   normalizePlaybackOutputMode,
   normalizeRepeatMode,
-} from '@/types/audio';
+} from "@/types/audio";
 import {
   EQ_MAX_BANDS,
   copyPresetBands,
@@ -35,7 +44,7 @@ import {
   parseAutoEQ,
   parseEqPresetJSON,
   serializeEqPreset,
-} from '@/lib/eq';
+} from "@/lib/eq";
 
 interface PlaybackSlice {
   state: PlaybackState;
@@ -56,7 +65,7 @@ export interface QueueEntry extends TrackInfo {
   orderLocked: boolean;
 }
 
-export type QueueAdvanceReason = 'manual' | 'natural';
+export type QueueAdvanceReason = "manual" | "natural";
 
 interface QueueSlice {
   queue: QueueEntry[];
@@ -165,7 +174,7 @@ interface StereoUpmixSlice {
 const EQ_DEVICE_PROFILE_VERSION = 1;
 
 function localStorageAvailable(): boolean {
-  return typeof localStorage !== 'undefined';
+  return typeof localStorage !== "undefined";
 }
 
 function clampPreamp(value: number): number {
@@ -176,16 +185,22 @@ const SPATIAL_WIDTH_DEFAULT = 1.15;
 const SPATIAL_CROSSFEED_DEFAULT = 0.2;
 
 function clampSpatialWidth(value: number): number {
-  return Math.max(0, Math.min(2, Number.isFinite(value) ? value : SPATIAL_WIDTH_DEFAULT));
+  return Math.max(
+    0,
+    Math.min(2, Number.isFinite(value) ? value : SPATIAL_WIDTH_DEFAULT),
+  );
 }
 
 function clampSpatialCrossfeed(value: number): number {
-  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : SPATIAL_CROSSFEED_DEFAULT));
+  return Math.max(
+    0,
+    Math.min(1, Number.isFinite(value) ? value : SPATIAL_CROSSFEED_DEFAULT),
+  );
 }
 
 function loadSpatialEnabled(): boolean {
   if (!localStorageAvailable()) return false;
-  return localStorage.getItem(SPATIAL_ENABLED_STORAGE_KEY) === 'true';
+  return localStorage.getItem(SPATIAL_ENABLED_STORAGE_KEY) === "true";
 }
 
 function loadSpatialWidth(): number {
@@ -197,80 +212,105 @@ function loadSpatialWidth(): number {
 function loadSpatialCrossfeed(): number {
   if (!localStorageAvailable()) return SPATIAL_CROSSFEED_DEFAULT;
   const raw = localStorage.getItem(SPATIAL_CROSSFEED_STORAGE_KEY);
-  return raw === null ? SPATIAL_CROSSFEED_DEFAULT : clampSpatialCrossfeed(Number(raw));
+  return raw === null
+    ? SPATIAL_CROSSFEED_DEFAULT
+    : clampSpatialCrossfeed(Number(raw));
 }
 
 const CROSSFADE_DURATION_DEFAULT = 6;
 
 function clampCrossfadeDuration(value: number): number {
-  return Math.max(1, Math.min(12, Number.isFinite(value) ? value : CROSSFADE_DURATION_DEFAULT));
+  return Math.max(
+    1,
+    Math.min(12, Number.isFinite(value) ? value : CROSSFADE_DURATION_DEFAULT),
+  );
 }
 
 function loadCrossfadeEnabled(): boolean {
   if (!localStorageAvailable()) return false;
-  return localStorage.getItem(CROSSFADE_ENABLED_STORAGE_KEY) === 'true';
+  return localStorage.getItem(CROSSFADE_ENABLED_STORAGE_KEY) === "true";
 }
 
 function loadCrossfadeDuration(): number {
   if (!localStorageAvailable()) return CROSSFADE_DURATION_DEFAULT;
   const raw = localStorage.getItem(CROSSFADE_DURATION_STORAGE_KEY);
-  return raw === null ? CROSSFADE_DURATION_DEFAULT : clampCrossfadeDuration(Number(raw));
+  return raw === null
+    ? CROSSFADE_DURATION_DEFAULT
+    : clampCrossfadeDuration(Number(raw));
 }
 
 function loadNormalizationEnabled(): boolean {
   if (!localStorageAvailable()) return false;
-  return localStorage.getItem(NORMALIZATION_ENABLED_STORAGE_KEY) === 'true';
+  return localStorage.getItem(NORMALIZATION_ENABLED_STORAGE_KEY) === "true";
 }
 
 function loadNormalizationMode(): NormalizationMode {
-  if (!localStorageAvailable()) return 'track';
-  return normalizeNormalizationMode(localStorage.getItem(NORMALIZATION_MODE_STORAGE_KEY));
+  if (!localStorageAvailable()) return "track";
+  return normalizeNormalizationMode(
+    localStorage.getItem(NORMALIZATION_MODE_STORAGE_KEY),
+  );
 }
 
 function loadStereoUpmixEnabled(): boolean {
   if (!localStorageAvailable()) return false;
-  return localStorage.getItem(STEREO_UPMIX_STORAGE_KEY) === 'true';
+  return localStorage.getItem(STEREO_UPMIX_STORAGE_KEY) === "true";
 }
 
 function loadOutputMode(): PlaybackOutputMode {
-  if (!localStorageAvailable()) return 'standard';
-  return normalizePlaybackOutputMode(localStorage.getItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY));
+  if (!localStorageAvailable()) return "standard";
+  return normalizePlaybackOutputMode(
+    localStorage.getItem(PLAYBACK_OUTPUT_MODE_STORAGE_KEY),
+  );
 }
 
 function loadDspLimiterEnabled(): boolean {
   if (!localStorageAvailable()) return true;
-  return localStorage.getItem(EXCLUSIVE_LIMITER_STORAGE_KEY) !== 'false';
+  return localStorage.getItem(EXCLUSIVE_LIMITER_STORAGE_KEY) !== "false";
 }
 
 function loadDspPreampDb(): number {
   if (!localStorageAvailable()) return 0;
-  return clampPreamp(Number(localStorage.getItem(EXCLUSIVE_PREAMP_STORAGE_KEY)));
+  return clampPreamp(
+    Number(localStorage.getItem(EXCLUSIVE_PREAMP_STORAGE_KEY)),
+  );
 }
 
 function loadNowPlayingSubtitle(): NowPlayingSubtitleMode {
-  if (!localStorageAvailable()) return 'album';
-  return normalizeNowPlayingSubtitleMode(localStorage.getItem(NOW_PLAYING_SUBTITLE_STORAGE_KEY));
+  if (!localStorageAvailable()) return "album";
+  return normalizeNowPlayingSubtitleMode(
+    localStorage.getItem(NOW_PLAYING_SUBTITLE_STORAGE_KEY),
+  );
 }
 
 function loadShuffle(): boolean {
   if (!localStorageAvailable()) return false;
-  return localStorage.getItem(SHUFFLE_STORAGE_KEY) === 'true';
+  return localStorage.getItem(SHUFFLE_STORAGE_KEY) === "true";
 }
 
 function loadRepeat(): RepeatMode {
-  if (!localStorageAvailable()) return 'none';
+  if (!localStorageAvailable()) return "none";
   return normalizeRepeatMode(localStorage.getItem(REPEAT_MODE_STORAGE_KEY));
 }
 
 function loadCustomPresets(): EQPreset[] {
   if (!localStorageAvailable()) return [];
   try {
-    const raw = JSON.parse(localStorage.getItem(EQ_CUSTOM_PRESETS_STORAGE_KEY) ?? '[]');
+    const raw = JSON.parse(
+      localStorage.getItem(EQ_CUSTOM_PRESETS_STORAGE_KEY) ?? "[]",
+    );
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((entry, index): EQPreset[] => {
       try {
-        const preset = parseEqPresetJSON(JSON.stringify(entry), `custom-${index}-${Date.now()}`);
-        return [{ ...preset, id: typeof entry?.id === 'string' ? entry.id : preset.id }];
+        const preset = parseEqPresetJSON(
+          JSON.stringify(entry),
+          `custom-${index}-${Date.now()}`,
+        );
+        return [
+          {
+            ...preset,
+            id: typeof entry?.id === "string" ? entry.id : preset.id,
+          },
+        ];
       } catch {
         return [];
       }
@@ -282,22 +322,36 @@ function loadCustomPresets(): EQPreset[] {
 
 function persistCustomPresets(presets: EQPreset[]): void {
   if (!localStorageAvailable()) return;
-  const payload = presets.map((preset) => ({ id: preset.id, ...serializeEqPreset(preset) }));
+  const payload = presets.map((preset) => ({
+    id: preset.id,
+    ...serializeEqPreset(preset),
+  }));
   localStorage.setItem(EQ_CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify(payload));
 }
 
 function loadDeviceProfiles(): Record<string, EQDeviceProfile> {
   if (!localStorageAvailable()) return {};
   try {
-    const parsed = JSON.parse(localStorage.getItem(EQ_DEVICE_PROFILES_STORAGE_KEY) ?? '{}');
-    if (!parsed || typeof parsed !== 'object' || parsed.version !== EQ_DEVICE_PROFILE_VERSION) return {};
-    return typeof parsed.profiles === 'object' && parsed.profiles ? parsed.profiles : {};
+    const parsed = JSON.parse(
+      localStorage.getItem(EQ_DEVICE_PROFILES_STORAGE_KEY) ?? "{}",
+    );
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      parsed.version !== EQ_DEVICE_PROFILE_VERSION
+    )
+      return {};
+    return typeof parsed.profiles === "object" && parsed.profiles
+      ? parsed.profiles
+      : {};
   } catch {
     return {};
   }
 }
 
-function persistDeviceProfiles(profiles: Record<string, EQDeviceProfile>): void {
+function persistDeviceProfiles(
+  profiles: Record<string, EQDeviceProfile>,
+): void {
   if (!localStorageAvailable()) return;
   localStorage.setItem(
     EQ_DEVICE_PROFILES_STORAGE_KEY,
@@ -306,7 +360,7 @@ function persistDeviceProfiles(profiles: Record<string, EQDeviceProfile>): void 
 }
 
 function outputProfileKey(deviceId: string | null): string {
-  return deviceId || 'default';
+  return deviceId || "default";
 }
 
 let restoringDeviceProfile = false;
@@ -322,7 +376,9 @@ const defaultPlaybackState: PlaybackState = {
   nativeStatus: null,
 };
 
-type StoreSetter = (partial: Record<string, unknown> | ((state: any) => Record<string, unknown>)) => void;
+type StoreSetter = (
+  partial: Record<string, unknown> | ((state: any) => Record<string, unknown>),
+) => void;
 type StoreGetter = () => any;
 
 let queueIdCounter = 0;
@@ -359,7 +415,10 @@ function buildPass(baseQueue: QueueEntry[], shuffle: boolean): QueueEntry[] {
   return [...randomOrder, ...pinned];
 }
 
-function rebuildForShuffle(state: any, enabled: boolean): Record<string, unknown> {
+function rebuildForShuffle(
+  state: any,
+  enabled: boolean,
+): Record<string, unknown> {
   const queue = state.queue as QueueEntry[];
   const baseQueue = state.baseQueue as QueueEntry[];
   if (!queue.length || state.currentIndex < 0) {
@@ -375,7 +434,8 @@ function rebuildForShuffle(state: any, enabled: boolean): Record<string, unknown
   const remaining = baseQueue.filter((entry) => !heard.has(entry.queueId));
   // Keep entries that were introduced without going through setQueue.
   for (const entry of queue.slice(currentIndex + 1)) {
-    if (!remaining.some((item) => item.queueId === entry.queueId)) remaining.push(entry);
+    if (!remaining.some((item) => item.queueId === entry.queueId))
+      remaining.push(entry);
   }
 
   const tail = enabled
@@ -392,7 +452,9 @@ function saveProfile(set: StoreSetter, get: StoreGetter): void {
   if (restoringDeviceProfile) return;
   const state = get();
   const profiles = loadDeviceProfiles();
-  const key = outputProfileKey(state.selectedDeviceId ?? state.state.deviceId ?? null);
+  const key = outputProfileKey(
+    state.selectedDeviceId ?? state.state.deviceId ?? null,
+  );
   profiles[key] = {
     presetId: state.activePresetId,
     enabled: state.enabled,
@@ -426,117 +488,140 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
   queue: [] as QueueEntry[],
   baseQueue: [] as QueueEntry[],
   currentIndex: -1,
-  addToQueue: (tracks: TrackInfo[]) => set((state: any) => {
-    const additions = tracks
-      .filter((track) => !!track.path)
-      .map((track) => createQueueEntry(track, true));
-    if (!additions.length) return {};
-    return {
-      queue: [...state.queue, ...additions],
-      baseQueue: [...state.baseQueue, ...additions],
-    };
-  }),
-  removeFromQueue: (index: number) => set((state: any) => {
-    const queue = state.queue as QueueEntry[];
-    const removed = queue[index];
-    if (!removed) return {};
-    return {
-      queue: queue.filter((_: QueueEntry, i: number) => i !== index),
-      baseQueue: (state.baseQueue as QueueEntry[]).filter(
-        (entry) => entry.queueId !== removed.queueId,
-      ),
-      currentIndex: index <= state.currentIndex ? state.currentIndex - 1 : state.currentIndex,
-    };
-  }),
+  addToQueue: (tracks: TrackInfo[]) =>
+    set((state: any) => {
+      const additions = tracks
+        .filter((track) => !!track.path)
+        .map((track) => createQueueEntry(track, true));
+      if (!additions.length) return {};
+      return {
+        queue: [...state.queue, ...additions],
+        baseQueue: [...state.baseQueue, ...additions],
+      };
+    }),
+  removeFromQueue: (index: number) =>
+    set((state: any) => {
+      const queue = state.queue as QueueEntry[];
+      const removed = queue[index];
+      if (!removed) return {};
+      return {
+        queue: queue.filter((_: QueueEntry, i: number) => i !== index),
+        baseQueue: (state.baseQueue as QueueEntry[]).filter(
+          (entry) => entry.queueId !== removed.queueId,
+        ),
+        currentIndex:
+          index <= state.currentIndex
+            ? state.currentIndex - 1
+            : state.currentIndex,
+      };
+    }),
   clearQueue: () => set({ queue: [], baseQueue: [], currentIndex: -1 }),
   setQueue: (
     tracks: TrackInfo[],
     startIndex = 0,
     options?: { shuffleStart?: boolean },
-  ) => set((state: any) => {
-    const collection = tracks
-      .filter((track) => !!track.path)
-      .map((track) => createQueueEntry(track));
-    if (!collection.length) return {};
+  ) =>
+    set((state: any) => {
+      const collection = tracks
+        .filter((track) => !!track.path)
+        .map((track) => createQueueEntry(track));
+      if (!collection.length) return {};
 
-    // Explicitly queued tracks survive a new collection so they can interrupt
-    // or follow it, as they do in the desktop player.
-    const manual = (state.baseQueue as QueueEntry[]).filter((entry) => entry.manual);
-    const baseQueue = [...collection, ...manual];
-    const shuffle = !!state.shuffle;
+      // Explicitly queued tracks survive a new collection so they can interrupt
+      // or follow it, as they do in the desktop player.
+      const manual = (state.baseQueue as QueueEntry[]).filter(
+        (entry) => entry.manual,
+      );
+      const baseQueue = [...collection, ...manual];
+      const shuffle = !!state.shuffle;
 
-    if (!shuffle) {
+      if (!shuffle) {
+        const start = Math.max(0, Math.min(startIndex, collection.length - 1));
+        return { queue: baseQueue, baseQueue, currentIndex: start };
+      }
+
+      const shuffleStart = options?.shuffleStart ?? startIndex === 0;
+      if (shuffleStart && collection.length > 1) {
+        const randomOrder = shuffled(collection);
+        return {
+          queue: [...randomOrder, ...manual],
+          baseQueue,
+          currentIndex: 0,
+        };
+      }
+
       const start = Math.max(0, Math.min(startIndex, collection.length - 1));
-      return { queue: baseQueue, baseQueue, currentIndex: start };
-    }
-
-    const shuffleStart = options?.shuffleStart ?? startIndex === 0;
-    if (shuffleStart && collection.length > 1) {
-      const randomOrder = shuffled(collection);
+      const first = collection[start];
+      const rest = collection.filter(
+        (entry) => entry.queueId !== first.queueId,
+      );
       return {
-        queue: [...randomOrder, ...manual],
+        queue: [first, ...shuffled(rest), ...manual],
         baseQueue,
         currentIndex: 0,
       };
-    }
-
-    const start = Math.max(0, Math.min(startIndex, collection.length - 1));
-    const first = collection[start];
-    const rest = collection.filter((entry) => entry.queueId !== first.queueId);
-    return {
-      queue: [first, ...shuffled(rest), ...manual],
-      baseQueue,
-      currentIndex: 0,
-    };
-  }),
+    }),
   setCurrentIndex: (index: number) => {
     const { queue } = get();
     if (index < 0 || index >= queue.length) return null;
     set({ currentIndex: index });
     return queue[index];
   },
-  reorderQueue: (from: number, to: number) => set((state: any) => {
-    const queue = state.queue as QueueEntry[];
-    const currentIndex = state.currentIndex as number;
-    if (
-      from <= currentIndex || to <= currentIndex ||
-      from < 0 || to < 0 || from >= queue.length || to >= queue.length ||
-      from === to
-    ) return {};
+  reorderQueue: (from: number, to: number) =>
+    set((state: any) => {
+      const queue = state.queue as QueueEntry[];
+      const currentIndex = state.currentIndex as number;
+      if (
+        from <= currentIndex ||
+        to <= currentIndex ||
+        from < 0 ||
+        to < 0 ||
+        from >= queue.length ||
+        to >= queue.length ||
+        from === to
+      )
+        return {};
 
-    const reordered = [...queue];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved);
-    // A manual Up Next order wins even while shuffle is enabled.
-    const nextQueue = [
-      ...reordered.slice(0, currentIndex + 1),
-      ...reordered.slice(currentIndex + 1).map((entry) => ({ ...entry, orderLocked: true })),
-    ];
-    const ids = new Set(nextQueue.map((entry) => entry.queueId));
-    return {
-      queue: nextQueue,
-      baseQueue: [
-        ...nextQueue,
-        ...(state.baseQueue as QueueEntry[]).filter((entry) => !ids.has(entry.queueId)),
-      ],
-    };
-  }),
-  nextTrack: (reason: QueueAdvanceReason = 'manual') => {
+      const reordered = [...queue];
+      const [moved] = reordered.splice(from, 1);
+      reordered.splice(to, 0, moved);
+      // A manual Up Next order wins even while shuffle is enabled.
+      const nextQueue = [
+        ...reordered.slice(0, currentIndex + 1),
+        ...reordered
+          .slice(currentIndex + 1)
+          .map((entry) => ({ ...entry, orderLocked: true })),
+      ];
+      const ids = new Set(nextQueue.map((entry) => entry.queueId));
+      return {
+        queue: nextQueue,
+        baseQueue: [
+          ...nextQueue,
+          ...(state.baseQueue as QueueEntry[]).filter(
+            (entry) => !ids.has(entry.queueId),
+          ),
+        ],
+      };
+    }),
+  nextTrack: (reason: QueueAdvanceReason = "manual") => {
     const state = get();
     const queue = state.queue as QueueEntry[];
     const currentIndex = state.currentIndex as number;
     if (!queue.length || currentIndex < 0) return null;
 
     // Repeat One repeats at the natural end; manual Next still advances.
-    if (reason === 'natural' && state.repeat === 'one') return queue[currentIndex] ?? null;
+    if (reason === "natural" && state.repeat === "one")
+      return queue[currentIndex] ?? null;
 
     if (currentIndex + 1 < queue.length) {
       set({ currentIndex: currentIndex + 1 });
       return queue[currentIndex + 1];
     }
 
-    if (state.repeat === 'all') {
-      const baseQueue = (state.baseQueue.length ? state.baseQueue : queue) as QueueEntry[];
+    if (state.repeat === "all") {
+      const baseQueue = (
+        state.baseQueue.length ? state.baseQueue : queue
+      ) as QueueEntry[];
       const nextQueue = buildPass(baseQueue, !!state.shuffle);
       set({ queue: nextQueue, baseQueue, currentIndex: 0 });
       return nextQueue[0] ?? null;
@@ -559,7 +644,7 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
       set({ currentIndex: currentIndex - 1 });
       return queue[currentIndex - 1];
     }
-    if (state.repeat === 'all' && queue.length > 1) {
+    if (state.repeat === "all" && queue.length > 1) {
       set({ currentIndex: queue.length - 1 });
       return queue[queue.length - 1];
     }
@@ -570,26 +655,33 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
 const createQueuePreferencesSlice = (set: StoreSetter) => ({
   shuffle: loadShuffle(),
   repeat: loadRepeat(),
-  toggleShuffle: () => set((state: any) => {
-    const shuffle = !state.shuffle;
-    if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
-    return { ...rebuildForShuffle(state, shuffle), shuffle };
-  }),
-  setShuffle: (enabled: boolean) => set((state: any) => {
-    const shuffle = !!enabled;
-    if (localStorageAvailable()) localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
-    if (shuffle === state.shuffle) return { shuffle };
-    return { ...rebuildForShuffle(state, shuffle), shuffle };
-  }),
-  cycleRepeat: () => set((state: any) => {
-    const order: RepeatMode[] = ['none', 'all', 'one'];
-    const repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
-    if (localStorageAvailable()) localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
-    return { repeat };
-  }),
+  toggleShuffle: () =>
+    set((state: any) => {
+      const shuffle = !state.shuffle;
+      if (localStorageAvailable())
+        localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
+      return { ...rebuildForShuffle(state, shuffle), shuffle };
+    }),
+  setShuffle: (enabled: boolean) =>
+    set((state: any) => {
+      const shuffle = !!enabled;
+      if (localStorageAvailable())
+        localStorage.setItem(SHUFFLE_STORAGE_KEY, String(shuffle));
+      if (shuffle === state.shuffle) return { shuffle };
+      return { ...rebuildForShuffle(state, shuffle), shuffle };
+    }),
+  cycleRepeat: () =>
+    set((state: any) => {
+      const order: RepeatMode[] = ["none", "all", "one"];
+      const repeat = order[(order.indexOf(state.repeat) + 1) % order.length];
+      if (localStorageAvailable())
+        localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
+      return { repeat };
+    }),
   setRepeat: (mode: RepeatMode) => {
     const repeat = normalizeRepeatMode(mode);
-    if (localStorageAvailable()) localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
+    if (localStorageAvailable())
+      localStorage.setItem(REPEAT_MODE_STORAGE_KEY, repeat);
     set({ repeat });
   },
 });
@@ -616,7 +708,9 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
     activePresetId: null,
     setBands: (bands: EqBand[]) => {
       set({
-        bands: bands.slice(0, EQ_MAX_BANDS).map((band, index) => normalizeEqBand(band, index)),
+        bands: bands
+          .slice(0, EQ_MAX_BANDS)
+          .map((band, index) => normalizeEqBand(band, index)),
         activePresetId: null,
       });
       saveProfile(set, get);
@@ -646,7 +740,13 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
       if (state.bands.length >= EQ_MAX_BANDS) return;
       const index = state.bands.length;
       const band = normalizeEqBand(
-        { enabled: true, filterType: 'peaking', frequency: 1000, gainDb: 0, q: 1 },
+        {
+          enabled: true,
+          filterType: "peaking",
+          frequency: 1000,
+          gainDb: 0,
+          q: 1,
+        },
         index,
       );
       set({ bands: [...state.bands, band], activePresetId: null });
@@ -664,7 +764,7 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
     applyPreset,
     resetEq: () => {
       if (localStorageAvailable()) {
-        localStorage.setItem(EXCLUSIVE_PREAMP_STORAGE_KEY, '0');
+        localStorage.setItem(EXCLUSIVE_PREAMP_STORAGE_KEY, "0");
       }
       set({
         bands: createDefaultEqBands(),
@@ -676,8 +776,8 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
     },
     loadAutoEqProfile: (profile: AutoEqProfile) => {
       applyPreset({
-        id: 'autoeq',
-        name: profile.name || 'Imported AutoEQ',
+        id: "autoeq",
+        name: profile.name || "Imported AutoEQ",
         preampDb: profile.preampDb,
         bands: profile.bands.map((band, index) => ({
           index,
@@ -689,7 +789,8 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
         })),
       });
     },
-    importAutoEq: (text: string, filename?: string) => applyPreset(parseAutoEQ(text, filename)),
+    importAutoEq: (text: string, filename?: string) =>
+      applyPreset(parseAutoEQ(text, filename)),
     importPresetFile: (content: string) => {
       const preset = parseEqPresetJSON(content, `custom-${Date.now()}`);
       const customPresets = [...get().customPresets, preset];
@@ -707,17 +808,25 @@ const createEqSlice = (set: StoreSetter, get: StoreGetter) => {
         preampDb: state.dspPreampDb,
         bands: state.bands.map((band: EqBand) => ({ ...band })),
       };
-      const customPresets = [...state.customPresets.filter((item: EQPreset) => item.name !== trimmed), preset];
+      const customPresets = [
+        ...state.customPresets.filter(
+          (item: EQPreset) => item.name !== trimmed,
+        ),
+        preset,
+      ];
       persistCustomPresets(customPresets);
       set({ customPresets, activePresetId: preset.id });
       saveProfile(set, get);
     },
     deleteCustomPreset: (id: string) => {
-      const customPresets = get().customPresets.filter((preset: EQPreset) => preset.id !== id);
+      const customPresets = get().customPresets.filter(
+        (preset: EQPreset) => preset.id !== id,
+      );
       persistCustomPresets(customPresets);
       set((state: any) => ({
         customPresets,
-        activePresetId: state.activePresetId === id ? null : state.activePresetId,
+        activePresetId:
+          state.activePresetId === id ? null : state.activePresetId,
       }));
       saveProfile(set, get);
     },
@@ -734,11 +843,16 @@ const createDeviceSlice = (set: StoreSetter, get: StoreGetter) => ({
     if (profile) {
       restoringDeviceProfile = true;
       if (localStorageAvailable()) {
-        localStorage.setItem(EXCLUSIVE_PREAMP_STORAGE_KEY, String(clampPreamp(profile.preampDb)));
+        localStorage.setItem(
+          EXCLUSIVE_PREAMP_STORAGE_KEY,
+          String(clampPreamp(profile.preampDb)),
+        );
       }
       set({
         selectedDeviceId: deviceId,
-        bands: Array.isArray(profile.bands) ? profile.bands.map((band, index) => normalizeEqBand(band, index)) : createDefaultEqBands(),
+        bands: Array.isArray(profile.bands)
+          ? profile.bands.map((band, index) => normalizeEqBand(band, index))
+          : createDefaultEqBands(),
         enabled: !!profile.enabled,
         dspPreampDb: clampPreamp(profile.preampDb),
         activePresetId: profile.presetId ?? null,
@@ -753,7 +867,8 @@ const createDeviceSlice = (set: StoreSetter, get: StoreGetter) => ({
 
 const createTelemetrySlice = (set: StoreSetter) => ({
   latestTelemetry: null as TelemetryPayload | null,
-  setLatestTelemetry: (telemetry: TelemetryPayload) => set({ latestTelemetry: telemetry }),
+  setLatestTelemetry: (telemetry: TelemetryPayload) =>
+    set({ latestTelemetry: telemetry }),
 });
 
 const createPlaybackModeSlice = (set: StoreSetter) => ({
@@ -767,13 +882,17 @@ const createPlaybackModeSlice = (set: StoreSetter) => ({
     }
     set({ outputMode: mode });
   },
-  setOutputModeStatus: (status: string | null) => set({ outputModeStatus: status }),
+  setOutputModeStatus: (status: string | null) =>
+    set({ outputModeStatus: status }),
   setDspLimiterEnabled: (enabled: boolean) => {
     if (localStorageAvailable()) {
       localStorage.setItem(EXCLUSIVE_LIMITER_STORAGE_KEY, String(enabled));
     }
     set({ dspLimiterEnabled: enabled });
-    saveProfile(set, () => ({ ...useAudioStore.getState(), dspLimiterEnabled: enabled }));
+    saveProfile(set, () => ({
+      ...useAudioStore.getState(),
+      dspLimiterEnabled: enabled,
+    }));
   },
   setDspPreampDb: (db: number) => {
     const clamped = clampPreamp(db);
@@ -867,59 +986,80 @@ const createSpatialSlice = (set: StoreSetter) => ({
 });
 
 export const useAudioStore = create<
-  PlaybackSlice & QueueSlice & QueuePreferencesSlice & EqSlice & DeviceSlice & TelemetrySlice & PlaybackModeSlice & PlayerDisplaySlice & SpatialSlice & CrossfadeSlice & NormalizationSlice & StereoUpmixSlice
->()(
-  (set, get) => ({
-    ...createPlaybackSlice(set),
-    ...createQueueSlice(set, get),
-    ...createQueuePreferencesSlice(set),
-    ...createEqSlice(set, get),
-    ...createDeviceSlice(set, get),
-    ...createTelemetrySlice(set),
-    ...createPlaybackModeSlice(set),
-    ...createPlayerDisplaySlice(set),
-    ...createSpatialSlice(set),
-    ...createCrossfadeSlice(set),
-    ...createNormalizationSlice(set),
-    ...createStereoUpmixSlice(set),
-  }),
-);
+  PlaybackSlice &
+    QueueSlice &
+    QueuePreferencesSlice &
+    EqSlice &
+    DeviceSlice &
+    TelemetrySlice &
+    PlaybackModeSlice &
+    PlayerDisplaySlice &
+    SpatialSlice &
+    CrossfadeSlice &
+    NormalizationSlice &
+    StereoUpmixSlice
+>()((set, get) => ({
+  ...createPlaybackSlice(set),
+  ...createQueueSlice(set, get),
+  ...createQueuePreferencesSlice(set),
+  ...createEqSlice(set, get),
+  ...createDeviceSlice(set, get),
+  ...createTelemetrySlice(set),
+  ...createPlaybackModeSlice(set),
+  ...createPlayerDisplaySlice(set),
+  ...createSpatialSlice(set),
+  ...createCrossfadeSlice(set),
+  ...createNormalizationSlice(set),
+  ...createStereoUpmixSlice(set),
+}));
 
 export const usePlayback = () => useAudioStore((state) => state.state);
-export const useQueue = () => useAudioStore((state) => ({ queue: state.queue, currentIndex: state.currentIndex }));
-export const useEq = () => useAudioStore((state) => ({ bands: state.bands, enabled: state.enabled }));
-export const useDevices = () => useAudioStore((state) => ({ devices: state.devices, selectedDeviceId: state.selectedDeviceId }));
-export const useTelemetry = () => useAudioStore((state) => state.latestTelemetry);
-export const usePlaybackOutputMode = () => useAudioStore((state) => state.outputMode);
+export const useQueue = () =>
+  useAudioStore((state) => ({
+    queue: state.queue,
+    currentIndex: state.currentIndex,
+  }));
+export const useEq = () =>
+  useAudioStore((state) => ({ bands: state.bands, enabled: state.enabled }));
+export const useDevices = () =>
+  useAudioStore((state) => ({
+    devices: state.devices,
+    selectedDeviceId: state.selectedDeviceId,
+  }));
+export const useTelemetry = () =>
+  useAudioStore((state) => state.latestTelemetry);
+export const usePlaybackOutputMode = () =>
+  useAudioStore((state) => state.outputMode);
 
-export const useAudioActions = () => useAudioStore((state) => ({
-  play: state.setPlaying,
-  pause: () => state.setPlaying(false),
-  seek: state.setPosition,
-  setVolume: state.setVolume,
-  addToQueue: state.addToQueue,
-  removeFromQueue: state.removeFromQueue,
-  clearQueue: state.clearQueue,
-  setQueue: state.setQueue,
-  setCurrentIndex: state.setCurrentIndex,
-  reorderQueue: state.reorderQueue,
-  nextTrack: state.nextTrack,
-  previousTrack: state.previousTrack,
-  toggleShuffle: state.toggleShuffle,
-  setShuffle: state.setShuffle,
-  cycleRepeat: state.cycleRepeat,
-  setRepeat: state.setRepeat,
-  setEqBand: state.setBand,
-  setEqEnabled: state.setEnabled,
-  setEqPreamp: state.setPreampDb,
-  addEqBand: state.addBand,
-  removeEqBand: state.removeBand,
-  applyEqPreset: state.applyPreset,
-  saveEqPreset: state.saveCustomPreset,
-  deleteEqPreset: state.deleteCustomPreset,
-  importEqPreset: state.importPresetFile,
-  resetEq: state.resetEq,
-  loadAutoEqProfile: state.loadAutoEqProfile,
-  setDevices: state.setDevices,
-  selectDevice: state.setSelectedDevice,
-}));
+export const useAudioActions = () =>
+  useAudioStore((state) => ({
+    play: state.setPlaying,
+    pause: () => state.setPlaying(false),
+    seek: state.setPosition,
+    setVolume: state.setVolume,
+    addToQueue: state.addToQueue,
+    removeFromQueue: state.removeFromQueue,
+    clearQueue: state.clearQueue,
+    setQueue: state.setQueue,
+    setCurrentIndex: state.setCurrentIndex,
+    reorderQueue: state.reorderQueue,
+    nextTrack: state.nextTrack,
+    previousTrack: state.previousTrack,
+    toggleShuffle: state.toggleShuffle,
+    setShuffle: state.setShuffle,
+    cycleRepeat: state.cycleRepeat,
+    setRepeat: state.setRepeat,
+    setEqBand: state.setBand,
+    setEqEnabled: state.setEnabled,
+    setEqPreamp: state.setPreampDb,
+    addEqBand: state.addBand,
+    removeEqBand: state.removeBand,
+    applyEqPreset: state.applyPreset,
+    saveEqPreset: state.saveCustomPreset,
+    deleteEqPreset: state.deleteCustomPreset,
+    importEqPreset: state.importPresetFile,
+    resetEq: state.resetEq,
+    loadAutoEqProfile: state.loadAutoEqProfile,
+    setDevices: state.setDevices,
+    selectDevice: state.setSelectedDevice,
+  }));

@@ -55,7 +55,11 @@ function hslToHex(h: number, s: number, l: number): string {
     b = hueToRgb(p, q, h - 1 / 3);
   }
   return `#${[r, g, b]
-    .map((value) => Math.round(clamp(value, 0, 1) * 255).toString(16).padStart(2, "0"))
+    .map((value) =>
+      Math.round(clamp(value, 0, 1) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
     .join("")}`;
 }
 
@@ -115,10 +119,18 @@ export async function extractCoverArtAccent(
         b += pixels[index + 2] * w;
         weight += w;
       }
-      return weight > 0 ? normalizeAccent({ r: r / weight, g: g / weight, b: b / weight }, isLight) : null;
+      return weight > 0
+        ? normalizeAccent(
+            { r: r / weight, g: g / weight, b: b / weight },
+            isLight,
+          )
+        : null;
     }
 
-    const buckets = new Map<string, { count: number; r: number; g: number; b: number; score: number }>();
+    const buckets = new Map<
+      string,
+      { count: number; r: number; g: number; b: number; score: number }
+    >();
     for (let index = 0; index < pixels.length; index += 4) {
       const alpha = pixels[index + 3];
       if (alpha < MIN_ALPHA) continue;
@@ -131,11 +143,18 @@ export async function extractCoverArtAccent(
       const saturation = max === 0 ? 0 : (max - min) / max;
       const luminance = (max + min) / 510;
       const key = `${r >> 4}-${g >> 4}-${b >> 4}`;
-      const weight = method === "vibrant"
-        ? 0.45 + saturation * 1.8 + (max - min) / 255 * 0.8
-        : 1 + saturation * 0.9;
+      const weight =
+        method === "vibrant"
+          ? 0.45 + saturation * 1.8 + ((max - min) / 255) * 0.8
+          : 1 + saturation * 0.9;
       const midtone = 1 - Math.min(1, Math.abs(luminance - 0.52) / 0.52);
-      const entry = buckets.get(key) ?? { count: 0, r: 0, g: 0, b: 0, score: 0 };
+      const entry = buckets.get(key) ?? {
+        count: 0,
+        r: 0,
+        g: 0,
+        b: 0,
+        score: 0,
+      };
       entry.count += 1;
       entry.r += r;
       entry.g += g;

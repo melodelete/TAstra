@@ -59,11 +59,7 @@ export interface VisualizerFrame {
 export type SpectrumDisplay = "curve" | "bars";
 export type HeatPalette = "classic" | "accent";
 export type VectorscopeMode =
-  | "lissajous"
-  | "polar-uni"
-  | "polar-bi"
-  | "linear-uni"
-  | "linear-bi";
+  "lissajous" | "polar-uni" | "polar-bi" | "linear-uni" | "linear-bi";
 export type SpectrogramScale = "log" | "mel" | "linear";
 export type SpectrogramMode = "classic" | "sharp" | "sharper";
 export type SpectrogramOrientation = "horizontal" | "vertical";
@@ -193,7 +189,9 @@ export const DEFAULT_SCOPE_LAYOUT: ScopeLayout[] = [
 
 export const DEFAULT_RACK_HEIGHT = 196;
 
-export function cloneScopeSettings(settings: ScopeSettingsMap): ScopeSettingsMap {
+export function cloneScopeSettings(
+  settings: ScopeSettingsMap,
+): ScopeSettingsMap {
   return {
     spectrum: { ...settings.spectrum },
     oscilloscope: { ...settings.oscilloscope },
