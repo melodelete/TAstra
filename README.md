@@ -75,5 +75,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Library Graph**
 * **Better Metadata grabbing**
 * **QOL**
+
 ## License
 This project is licensed under the GNU General Public License v3.0. See LICENSE for the full text.
+
+## AI Declaration
+AI Was used to optimize code, and assist in playback
