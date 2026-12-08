@@ -176,7 +176,7 @@ fn render_loop(
     let mut renderer = PcmRenderer::new(
         params.audio_rx,
         actual_channels as usize,
-        true,
+        params.mode,
         params.volume,
         params.playing.clone(),
         params.flush_epoch.clone(),

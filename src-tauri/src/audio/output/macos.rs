@@ -47,7 +47,7 @@ pub(super) fn open(params: OutputParams) -> Result<OutputHandle> {
     let renderer = PcmRenderer::new(
         params.audio_rx,
         selected.channels as usize,
-        true,
+        params.mode,
         params.volume,
         params.playing.clone(),
         params.flush_epoch.clone(),

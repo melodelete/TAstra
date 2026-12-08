@@ -215,7 +215,7 @@ fn open_shared(params: OutputParams) -> Result<OutputHandle> {
     let renderer = PcmRenderer::new(
         params.audio_rx,
         channels as usize,
-        false,
+        params.mode,
         params.volume,
         params.playing.clone(),
         params.flush_epoch.clone(),
@@ -524,13 +524,13 @@ pub(crate) fn build_cpal_stream_for_format(
 }
 
 /// Shared PCM renderer used by CPAL, WASAPI, and ALSA sinks. It converts the
-/// decoder's chunk stream into callback-sized buffers and taps the exact f32
-/// PCM sent to the device for the analyser.
+/// decoder's chunk stream into callback-sized buffers and taps pre-volume f32
+/// PCM for the analyser so visualizers do not change with the volume slider.
 pub struct PcmRenderer {
     rx: Receiver<AudioChunk>,
     ring: Vec<f32>,
     channels: usize,
-    bypass_volume: bool,
+    mode: PlaybackOutputMode,
     volume: SharedVolume,
     playing: Arc<AtomicBool>,
     flush_epoch: Arc<AtomicU64>,
@@ -544,7 +544,7 @@ impl PcmRenderer {
     pub fn new(
         rx: Receiver<AudioChunk>,
         channels: usize,
-        bypass_volume: bool,
+        mode: PlaybackOutputMode,
         volume: SharedVolume,
         playing: Arc<AtomicBool>,
         flush_epoch: Arc<AtomicU64>,
@@ -555,7 +555,7 @@ impl PcmRenderer {
             rx,
             ring: Vec::with_capacity(8192),
             channels,
-            bypass_volume,
+            mode,
             volume,
             playing,
             flush_epoch,
@@ -567,13 +567,21 @@ impl PcmRenderer {
     }
 
     fn tap_visualizer(&mut self, samples: &[f32]) {
+        self.visualizer_scratch.clear();
         if let Some(mapper) = self.visualizer_mapper.as_ref() {
             let frames = samples.len() / self.channels;
             let needed = frames * 2;
             self.visualizer_scratch.resize(needed, 0.0);
             mapper.map_interleaved(samples, &mut self.visualizer_scratch[..needed]);
+            if self.mode == PlaybackOutputMode::Exclusive {
+                compensate_visualizer_volume(&mut self.visualizer_scratch[..needed], &self.volume);
+            }
             self.visualizer
                 .push_samples(&self.visualizer_scratch[..needed]);
+        } else if self.mode == PlaybackOutputMode::Exclusive {
+            self.visualizer_scratch.extend_from_slice(samples);
+            compensate_visualizer_volume(&mut self.visualizer_scratch, &self.volume);
+            self.visualizer.push_samples(&self.visualizer_scratch);
         } else {
             self.visualizer.push_samples(samples);
         }
@@ -605,12 +613,7 @@ impl PcmRenderer {
 
         while self.ring.len() < needed {
             match self.rx.try_recv() {
-                Ok(chunk) if self.bypass_volume => self.ring.extend(chunk),
-                Ok(chunk) => {
-                    let volume = *self.volume.lock().unwrap();
-                    self.ring
-                        .extend(chunk.into_iter().map(|sample| sample * volume));
-                }
+                Ok(chunk) => self.ring.extend(chunk),
                 Err(_) => break,
             }
         }
@@ -624,7 +627,27 @@ impl PcmRenderer {
             out[available..needed].fill(0.0);
         }
 
+        // Tap before app volume so the analyser always sees 100% level.
         self.tap_visualizer(&out[..needed]);
+
+        if self.mode != PlaybackOutputMode::Standard {
+            return;
+        }
+        let volume = *self.volume.lock().unwrap();
+        for sample in &mut out[..needed] {
+            *sample *= volume;
+        }
+    }
+}
+
+fn compensate_visualizer_volume(samples: &mut [f32], volume: &SharedVolume) {
+    let volume = *volume.lock().unwrap();
+    if volume <= 0.0001 {
+        return;
+    }
+    let gain = 1.0 / volume;
+    for sample in samples {
+        *sample = (*sample * gain).clamp(-1.0, 1.0);
     }
 }
 
@@ -683,12 +706,29 @@ pub(crate) fn report_native_error(
 
 #[cfg(test)]
 mod tests {
-    use super::closest_channels;
+    use super::{SharedVolume, closest_channels, compensate_visualizer_volume};
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn closest_channel_count_prefers_exact_then_wider_then_narrower() {
         assert_eq!(closest_channels(&[2, 6, 8], 6), Some(6));
         assert_eq!(closest_channels(&[2, 8], 6), Some(8));
         assert_eq!(closest_channels(&[2, 6], 8), Some(6));
+    }
+
+    #[test]
+    fn visualizer_volume_compensation_restores_full_scale() {
+        let volume: SharedVolume = Arc::new(Mutex::new(0.25));
+        let mut samples = vec![0.25, -0.25, 0.125, -0.125];
+        compensate_visualizer_volume(&mut samples, &volume);
+        assert_eq!(samples, vec![1.0, -1.0, 0.5, -0.5]);
+    }
+
+    #[test]
+    fn visualizer_volume_compensation_ignores_silence() {
+        let volume: SharedVolume = Arc::new(Mutex::new(0.0));
+        let mut samples = vec![0.0, 0.0];
+        compensate_visualizer_volume(&mut samples, &volume);
+        assert_eq!(samples, vec![0.0, 0.0]);
     }
 }
