@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use alsa::ValueOr;
-use alsa::pcm::{Access, Format, Frames, HwParams, IO, PCM};
+use alsa::pcm::{Access, Format, HwParams, IO, PCM};
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::{
@@ -105,8 +105,8 @@ fn render_loop(
             }
             candidate.sample_rate = actual_rate;
             hw.set_channels(candidate.channels as u32)?;
-            hw.set_period_size_near(Frames(512), ValueOr::Nearest)?;
-            hw.set_buffer_size_near(Frames(2048))?;
+            hw.set_period_size_near(512, ValueOr::Nearest)?;
+            hw.set_buffer_size_near(2048)?;
             pcm.hw_params(&hw)?;
             Ok(())
         })();
