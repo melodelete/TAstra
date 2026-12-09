@@ -69,6 +69,7 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Discord RPC**
 * **Sleep Timer**
 * **Media Server Support (untested)**
+* **Smart Playlists*
 
 ## To-Do    
 * **Keybings (Global)**

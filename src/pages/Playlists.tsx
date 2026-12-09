@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ListMusic,
   Plus,
@@ -26,8 +26,15 @@ import {
   Share2,
   Music2,
   Heart,
+  Sparkles,
+  SlidersHorizontal,
 } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
+import { DynamicPlaylistEditor } from "../components/playlists/DynamicPlaylistEditor";
+import {
+  parseDynamicRules,
+  serializeDynamicRules,
+} from "../lib/dynamicPlaylist";
 import { useAudioControls } from "../hooks/useAudioEvents";
 import {
   BUILTIN_PLAYLIST_IDS,
@@ -269,6 +276,12 @@ export function Playlists() {
     (state) => state.clearSelectedPlaylist,
   );
   const createPlaylist = useStore((state) => state.createPlaylist);
+  const createDynamicPlaylist = useStore(
+    (state) => state.createDynamicPlaylist,
+  );
+  const updateDynamicPlaylist = useStore(
+    (state) => state.updateDynamicPlaylist,
+  );
   const deletePlaylist = useStore((state) => state.deletePlaylist);
   const removeTrackFromPlaylist = useStore(
     (state) => state.removeTrackFromPlaylist,
@@ -282,16 +295,24 @@ export function Playlists() {
   const { playCollection, setShuffle } = useAudioControls();
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [importBusy, setImportBusy] = useState(false);
-  const [isPlaylistBrowser, setIsPlaylistBrowser] = useState(true);
+  const [isPlaylistBrowser, setIsPlaylistBrowser] = useState(
+    () => !searchParams.get("playlist"),
+  );
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState("");
   const [trackSearchQuery, setTrackSearchQuery] = useState("");
   const [sortState, setSortState] = useState<SortState>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
+  const [isSmartEditorOpen, setIsSmartEditorOpen] = useState(false);
+  const [editingSmartId, setEditingSmartId] = useState<number | null>(null);
+  const [smartEditorBusy, setSmartEditorBusy] = useState(false);
+  const [smartEditorError, setSmartEditorError] = useState<string | null>(null);
   const [isCreatePlaylistModalOpen, setIsCreatePlaylistModalOpen] =
     useState(false);
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
@@ -382,6 +403,45 @@ export function Playlists() {
     setIsCreatePlaylistModalOpen(true);
   };
 
+  const handleOpenSmartEditor = (playlistId: number | null) => {
+    setEditingSmartId(playlistId);
+    setSmartEditorError(null);
+    setIsSmartEditorOpen(true);
+    setIsContextMenuOpen(false);
+  };
+
+  const handleSaveSmartPlaylist = async (
+    playlistName: string,
+    rules: Parameters<typeof serializeDynamicRules>[0],
+  ) => {
+    setSmartEditorBusy(true);
+    setSmartEditorError(null);
+    try {
+      const rulesJson = serializeDynamicRules(rules);
+      if (editingSmartId !== null) {
+        await updateDynamicPlaylist(editingSmartId, playlistName, rulesJson);
+      } else {
+        const playlistId = await createDynamicPlaylist(
+          playlistName,
+          rulesJson,
+        );
+        setIsPlaylistBrowser(false);
+        setSearchParams(
+          { playlist: String(playlistId) },
+          { replace: true },
+        );
+      }
+      setIsSmartEditorOpen(false);
+      setEditingSmartId(null);
+    } catch (reason) {
+      setSmartEditorError(
+        reason instanceof Error ? reason.message : String(reason),
+      );
+    } finally {
+      setSmartEditorBusy(false);
+    }
+  };
+
   const handleRenamePlaylist = async (playlistId: number) => {
     if (BUILTIN_PLAYLIST_IDS.includes(playlistId)) return;
     const playlist = playlists.find((p) => p.id === playlistId);
@@ -440,11 +500,21 @@ export function Playlists() {
   };
 
   const handleBack = () => {
-    setSearchParams({}, { replace: true });
-    clearSelectedPlaylist();
+    const fromSidebar = Boolean(
+      (location.state as { fromSidebar?: boolean } | null)?.fromSidebar,
+    );
     setIsPlaylistBrowser(true);
     setTrackSearchQuery("");
     setSortState(null);
+    if (fromSidebar) {
+      clearSelectedPlaylist();
+      navigate(-1);
+      return;
+    }
+    // Let the URL clear before dropping the selection. Otherwise the
+    // playlistParam effect sees a null selection and reloads the playlist,
+    // which makes Back appear to do nothing on the first click.
+    setSearchParams({}, { replace: true });
   };
 
   const handleImportPlaylist = async () => {
@@ -577,7 +647,10 @@ export function Playlists() {
 
   const playlistParam = searchParams.get("playlist");
   useEffect(() => {
-    if (!playlistParam) return;
+    if (!playlistParam) {
+      if (selectedPlaylistId !== null) clearSelectedPlaylist();
+      return;
+    }
     const playlistId = Number(playlistParam);
     if (!Number.isInteger(playlistId)) return;
     setIsPlaylistBrowser(false);
@@ -585,21 +658,29 @@ export function Playlists() {
     void loadPlaylistTracks(playlistId).catch((reason: unknown) =>
       setError(reason instanceof Error ? reason.message : String(reason)),
     );
-  }, [playlistParam, selectedPlaylistId, loadPlaylistTracks]);
+  }, [
+    playlistParam,
+    selectedPlaylistId,
+    loadPlaylistTracks,
+    clearSelectedPlaylist,
+  ]);
 
-  const playPlaylist = async (playlistId: number, trackIndex = 0) => {
+  const playPlaylistTracks = async (
+    tracks: Track[],
+    playlistId: number | null,
+    trackIndex = 0,
+    options?: { shuffleStart?: boolean; shuffle?: boolean },
+  ) => {
     setError(null);
     try {
-      const tracks =
-        playlistId === selectedPlaylistId
-          ? playlistTracks
-          : await libraryPlaylistTracks(playlistId);
       if (!tracks.length) return;
       const startIndex = Math.min(Math.max(trackIndex, 0), tracks.length - 1);
-      await playCollection(tracks, startIndex, {
-        shuffleStart: startIndex === 0,
-      });
-      if (playlistId !== FAVORITES_PLAYLIST_ID) {
+      await playCollection(
+        tracks,
+        startIndex,
+        options ?? { shuffleStart: trackIndex === 0 },
+      );
+      if (playlistId !== null && playlistId !== FAVORITES_PLAYLIST_ID) {
         await recordPlaylistPlay(playlistId);
       }
     } catch (reason) {
@@ -607,9 +688,24 @@ export function Playlists() {
     }
   };
 
-  const shufflePlaylist = async (playlistId: number) => {
-    setShuffle(true);
-    await playPlaylist(playlistId);
+  const playPlaylist = async (playlistId: number, trackIndex = 0) => {
+    const tracks =
+      playlistId === selectedPlaylistId
+        ? playlistTracks
+        : await libraryPlaylistTracks(playlistId);
+    await playPlaylistTracks(tracks, playlistId, trackIndex);
+  };
+
+  // The detail header already has the playlist tracks on screen. Play that
+  // exact list instead of depending on the selected id or a second fetch.
+  const playLoadedPlaylist = async (shuffle = false) => {
+    // Headers always clear the global shuffle indicator. Shuffle applies only
+    // to this one queue, so the player bar stays in normal mode.
+    setShuffle(false);
+    await playPlaylistTracks(playlistTracks, selectedPlaylistId, 0, {
+      shuffleStart: shuffle,
+      shuffle,
+    });
   };
 
   // Filter playlists for browser view
@@ -662,8 +758,19 @@ export function Playlists() {
   }, [sortedTracks, trackSearchQuery]);
 
   const isPlaylistBrowserView =
-    isPlaylistBrowser && selectedPlaylistId === null;
+    isPlaylistBrowser &&
+    selectedPlaylistId === null &&
+    !searchParams.get("playlist");
   const currentPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
+  const editingSmartPlaylist =
+    editingSmartId !== null
+      ? playlists.find((playlist) => playlist.id === editingSmartId)
+      : undefined;
+  const smartEditorRules = useMemo(
+    () => parseDynamicRules(editingSmartPlaylist?.rules_json),
+    [editingSmartPlaylist?.rules_json],
+  );
+  const isDynamicPlaylist = currentPlaylist?.kind === "dynamic";
   const isBuiltInPlaylist =
     selectedPlaylistId !== null &&
     BUILTIN_PLAYLIST_IDS.includes(selectedPlaylistId);
@@ -723,6 +830,12 @@ export function Playlists() {
               disabled={importBusy}
             >
               <Upload size={16} /> {importBusy ? "Importing…" : "Import"}
+            </button>
+            <button
+              className="playlist-action-button secondary"
+              onClick={() => handleOpenSmartEditor(null)}
+            >
+              <Sparkles size={16} /> Smart Playlist
             </button>
             <button
               className="playlist-action-button primary"
@@ -836,6 +949,12 @@ export function Playlists() {
                 >
                   <Upload size={16} /> {importBusy ? "Importing…" : "Import"}
                 </button>
+                <button
+                  className="playlist-action-button secondary"
+                  onClick={() => handleOpenSmartEditor(null)}
+                >
+                  <Sparkles size={16} /> Smart Playlist
+                </button>
               </div>
             </div>
           ) : (
@@ -863,6 +982,11 @@ export function Playlists() {
                     <h3 className="playlist-card-name">{playlist.name}</h3>
                     <span className="playlist-card-count">
                       {playlist.track_count} tracks
+                      {playlist.kind === "dynamic" && (
+                        <span className="playlist-card-kind">
+                          <Sparkles size={9} /> Smart
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="playlist-card-actions">
@@ -930,7 +1054,9 @@ export function Playlists() {
                 <span className="library-detail-eyebrow">
                   {selectedPlaylistId === FAVORITES_PLAYLIST_ID
                     ? "FAVORITES"
-                    : "PLAYLIST"}
+                    : isDynamicPlaylist
+                      ? "SMART PLAYLIST"
+                      : "PLAYLIST"}
                 </span>
               </div>
               {isRenaming ? (
@@ -966,9 +1092,7 @@ export function Playlists() {
               <button
                 type="button"
                 className="library-detail-action is-play"
-                onClick={() =>
-                  selectedPlaylistId && void playPlaylist(selectedPlaylistId)
-                }
+                onClick={() => void playLoadedPlaylist()}
                 disabled={!filteredTracks.length}
                 title={`Play ${currentPlaylist?.name ?? "playlist"}`}
               >
@@ -978,15 +1102,24 @@ export function Playlists() {
               <button
                 type="button"
                 className="library-detail-action"
-                onClick={() =>
-                  selectedPlaylistId && void shufflePlaylist(selectedPlaylistId)
-                }
+                onClick={() => void playLoadedPlaylist(true)}
                 disabled={!filteredTracks.length}
                 title={`Shuffle ${currentPlaylist?.name ?? "playlist"}`}
               >
                 <Shuffle size={14} />
                 <span>Shuffle</span>
               </button>
+              {isDynamicPlaylist && currentPlaylist && (
+                <button
+                  type="button"
+                  className="library-detail-action"
+                  onClick={() => handleOpenSmartEditor(currentPlaylist.id)}
+                  title="Edit smart playlist rules"
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>Rules</span>
+                </button>
+              )}
             </div>
           </header>
 
@@ -1067,8 +1200,12 @@ export function Playlists() {
                     <div
                       key={track.id}
                       className={`playlist-track-row${isSelected ? " selected" : ""}${isPlaying ? " playing" : ""}`}
-                      draggable={true}
-                      onDragStart={(e) => handleTrackDragStart(e, track)}
+                      draggable={!isDynamicPlaylist}
+                      onDragStart={
+                        isDynamicPlaylist
+                          ? undefined
+                          : (e) => handleTrackDragStart(e, track)
+                      }
                       onContextMenu={(e) => handleTrackContextMenu(e, track)}
                       onClick={() => setSelectedTrack(track)}
                     >
@@ -1114,25 +1251,27 @@ export function Playlists() {
                       <div className="playlist-track-col playlist-track-col-duration">
                         {formatDuration(track.duration_sec)}
                       </div>
-                      <button
-                        className="playlist-track-remove"
-                        aria-label={`Remove ${track.title || "track"} from ${selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "favorites" : "playlist"}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void removeTrackFromPlaylist(
-                            selectedPlaylistId!,
-                            track.id,
-                          ).catch((reason: unknown) =>
-                            setError(
-                              reason instanceof Error
-                                ? reason.message
-                                : String(reason),
-                            ),
-                          );
-                        }}
-                      >
-                        <X size={14} />
-                      </button>
+                      {!isDynamicPlaylist && (
+                        <button
+                          className="playlist-track-remove"
+                          aria-label={`Remove ${track.title || "track"} from ${selectedPlaylistId === FAVORITES_PLAYLIST_ID ? "favorites" : "playlist"}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void removeTrackFromPlaylist(
+                              selectedPlaylistId!,
+                              track.id,
+                            ).catch((reason: unknown) =>
+                              setError(
+                                reason instanceof Error
+                                  ? reason.message
+                                  : String(reason),
+                              ),
+                            );
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1148,12 +1287,23 @@ export function Playlists() {
           style={{ left: contextMenuPosition.x, top: contextMenuPosition.y }}
           role="menu"
         >
-          <button
-            role="menuitem"
-            onClick={() => handleRenamePlaylist(contextMenuPlaylistId!)}
-          >
-            <Edit2 size={14} /> Rename
-          </button>
+          {playlists.find(
+            (playlist) => playlist.id === contextMenuPlaylistId,
+          )?.kind === "dynamic" ? (
+            <button
+              role="menuitem"
+              onClick={() => handleOpenSmartEditor(contextMenuPlaylistId!)}
+            >
+              <Sparkles size={14} /> Edit rules
+            </button>
+          ) : (
+            <button
+              role="menuitem"
+              onClick={() => handleRenamePlaylist(contextMenuPlaylistId!)}
+            >
+              <Edit2 size={14} /> Rename
+            </button>
+          )}
           <button
             role="menuitem"
             className="danger"
@@ -1190,28 +1340,34 @@ export function Playlists() {
           <button role="menuitem">
             <Share2 size={14} /> Share
           </button>
-          <hr />
-          <button
-            role="menuitem"
-            className="danger"
-            onClick={() => {
-              selectedPlaylistId &&
-                void removeTrackFromPlaylist(
-                  selectedPlaylistId,
-                  trackContextMenuTrack.id,
-                ).catch((reason: unknown) =>
-                  setError(
-                    reason instanceof Error ? reason.message : String(reason),
-                  ),
-                );
-              setIsTrackContextMenuOpen(false);
-            }}
-          >
-            <X size={14} /> Remove from{" "}
-            {selectedPlaylistId === FAVORITES_PLAYLIST_ID
-              ? "favorites"
-              : "playlist"}
-          </button>
+          {!isDynamicPlaylist && (
+            <>
+              <hr />
+              <button
+                role="menuitem"
+                className="danger"
+                onClick={() => {
+                  selectedPlaylistId &&
+                    void removeTrackFromPlaylist(
+                      selectedPlaylistId,
+                      trackContextMenuTrack.id,
+                    ).catch((reason: unknown) =>
+                      setError(
+                        reason instanceof Error
+                          ? reason.message
+                          : String(reason),
+                      ),
+                    );
+                  setIsTrackContextMenuOpen(false);
+                }}
+              >
+                <X size={14} /> Remove from{" "}
+                {selectedPlaylistId === FAVORITES_PLAYLIST_ID
+                  ? "favorites"
+                  : "playlist"}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -1263,6 +1419,24 @@ export function Playlists() {
             </form>
           </div>
         </div>
+      )}
+
+      {isSmartEditorOpen && (
+        <DynamicPlaylistEditor
+          key={editingSmartId ?? "new"}
+          initialName={editingSmartPlaylist?.name ?? ""}
+          initialRules={smartEditorRules}
+          busy={smartEditorBusy}
+          error={smartEditorError}
+          onCancel={() => {
+            setIsSmartEditorOpen(false);
+            setEditingSmartId(null);
+            setSmartEditorError(null);
+          }}
+          onSave={(playlistName, rules) =>
+            void handleSaveSmartPlaylist(playlistName, rules)
+          }
+        />
       )}
     </div>
   );

@@ -16,9 +16,12 @@ import {
   Heart,
   History,
   ListMusic,
+  Minus,
   PictureInPicture2,
   Settings as SettingsIconComponent,
   SlidersHorizontal,
+  Square,
+  X,
 } from "lucide-react";
 import { useStore } from "./store";
 import "./stores/themeStore";
@@ -62,6 +65,20 @@ import { nativeEqFilterType } from "./types/audio";
 const IS_MAC =
   typeof navigator !== "undefined" &&
   /Macintosh|MacIntel|MacPPC|Mac68K/.test(navigator.userAgent);
+
+async function runWindowCommand(
+  command: "minimize" | "toggleMaximize" | "close",
+) {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+    return;
+  }
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow()[command]();
+  } catch (error) {
+    console.error("Window command failed", error);
+  }
+}
 
 function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
   const location = useLocation();
@@ -115,6 +132,7 @@ function SidebarPlaylistLinks({ disabled }: { disabled: boolean }) {
           <NavLink
             key={link.id}
             to={`/playlists?playlist=${link.id}`}
+            state={{ fromSidebar: true }}
             className={() =>
               `sidebar-link sidebar-playlist-link${active ? " active" : ""}${disabled ? " disabled" : ""}`
             }
@@ -358,6 +376,35 @@ function MainApp() {
           >
             <PictureInPicture2 size={13} />
           </button>
+          {!IS_MAC && (
+            <div className="titlebar-window-controls">
+              <button
+                type="button"
+                onClick={() => void runWindowCommand("minimize")}
+                title="Minimize"
+                aria-label="Minimize"
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void runWindowCommand("toggleMaximize")}
+                title="Maximize or restore"
+                aria-label="Maximize or restore"
+              >
+                <Square size={11} />
+              </button>
+              <button
+                type="button"
+                className="titlebar-window-close"
+                onClick={() => void runWindowCommand("close")}
+                title="Close"
+                aria-label="Close"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
         </header>
 
         <div className="app-workspace">
@@ -485,7 +532,7 @@ function TitlebarStats() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // TAstra process + child process memory and CPU, polled from the Rust backend.
+  // TAstra process memory and CPU, polled from the Rust backend.
   useEffect(() => {
     let cancelled = false;
     const loop = async () => {

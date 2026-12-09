@@ -77,6 +77,8 @@ export type Playlist = {
   track_count: number;
   track_path: string | null;
   last_played: string | null;
+  kind: "normal" | "dynamic";
+  rules_json: string | null;
 };
 export type TrackPreference = {
   track_id: number;
@@ -228,6 +230,20 @@ export type PlaylistImportResult = {
 
 export const libraryImportPlaylist = (path: string) =>
   invoke<PlaylistImportResult>("library_import_playlist", { path });
+
+export const libraryCreateDynamicPlaylist = (name: string, rulesJson: string) =>
+  invoke<number>("library_create_dynamic_playlist", { name, rulesJson });
+
+export const libraryUpdateDynamicPlaylist = (
+  playlistId: number,
+  name: string,
+  rulesJson: string,
+) =>
+  invoke<void>("library_update_dynamic_playlist", {
+    playlistId,
+    name,
+    rulesJson,
+  });
 export const libraryDeletePlaylist = (playlistId: number) =>
   invoke<void>("library_delete_playlist", { playlistId });
 export const libraryAddTrackToPlaylist = (

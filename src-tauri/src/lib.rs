@@ -42,6 +42,13 @@ pub fn run() {
         .manage(AppState::new(db, (*audio_engine.shared_state()).clone()))
         .manage(audio_engine)
         .setup(|app| {
+            // Windows and Linux use TAstra's custom title bar instead of the
+            // native window frame.
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
+
             // Start the audio event emitter
             let engine = app.state::<AudioEngine>();
             engine.start_event_emitter(app.handle().clone());
@@ -74,6 +81,8 @@ pub fn run() {
             commands::library_artist_tracks,
             commands::library_playlists,
             commands::library_create_playlist,
+            commands::library_create_dynamic_playlist,
+            commands::library_update_dynamic_playlist,
             commands::library_import_playlist,
             commands::library_delete_playlist,
             commands::library_add_track_to_playlist,

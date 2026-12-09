@@ -255,8 +255,10 @@ export function TrackRow({
             {preference?.favorite ? "Unfavorite" : "Add to favorites"}
           </button>
           <span className="track-actions-label">ADD TO PLAYLIST</span>
-          {playlists.length ? (
-            playlists.map((playlist) => (
+          {playlists.some((playlist) => playlist.kind !== "dynamic") ? (
+            playlists
+              .filter((playlist) => playlist.kind !== "dynamic")
+              .map((playlist) => (
               <button
                 className="track-action-menu-item"
                 key={playlist.id}

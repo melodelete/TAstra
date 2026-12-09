@@ -41,6 +41,13 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_log::Builder::default().build())
         .setup(move |app| {
+            // Windows and Linux use TAstra's custom title bar instead of the
+            // native window frame.
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
+
             app.manage(AppState::new(db, (*audio_engine.shared_state()).clone()));
             app.manage(audio_engine);
 
@@ -75,6 +82,8 @@ fn main() {
             commands::library_artist_tracks,
             commands::library_playlists,
             commands::library_create_playlist,
+            commands::library_create_dynamic_playlist,
+            commands::library_update_dynamic_playlist,
             commands::library_import_playlist,
             commands::library_delete_playlist,
             commands::library_add_track_to_playlist,

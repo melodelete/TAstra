@@ -78,7 +78,7 @@ interface QueueSlice {
   setQueue: (
     tracks: TrackInfo[],
     startIndex?: number,
-    options?: { shuffleStart?: boolean },
+    options?: { shuffleStart?: boolean; shuffle?: boolean },
   ) => void;
   setCurrentIndex: (index: number) => TrackInfo | null;
   reorderQueue: (from: number, to: number) => void;
@@ -519,7 +519,7 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
   setQueue: (
     tracks: TrackInfo[],
     startIndex = 0,
-    options?: { shuffleStart?: boolean },
+    options?: { shuffleStart?: boolean; shuffle?: boolean },
   ) =>
     set((state: any) => {
       const collection = tracks
@@ -533,7 +533,9 @@ const createQueueSlice = (set: StoreSetter, get: StoreGetter) => ({
         (entry) => entry.manual,
       );
       const baseQueue = [...collection, ...manual];
-      const shuffle = !!state.shuffle;
+      // Callers can request a one-off ordered or shuffled pass without
+      // changing the player's global shuffle preference.
+      const shuffle = options?.shuffle ?? !!state.shuffle;
 
       if (!shuffle) {
         const start = Math.max(0, Math.min(startIndex, collection.length - 1));

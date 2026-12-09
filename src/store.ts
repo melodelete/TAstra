@@ -72,6 +72,12 @@ type PlayerStore = {
   clearSelectedPlaylist: () => void;
   recordPlaylistPlay: (id: number) => Promise<void>;
   createPlaylist: (name: string) => Promise<void>;
+  createDynamicPlaylist: (name: string, rulesJson: string) => Promise<number>;
+  updateDynamicPlaylist: (
+    id: number,
+    name: string,
+    rulesJson: string,
+  ) => Promise<void>;
   deletePlaylist: (id: number) => Promise<void>;
   addTrackToPlaylist: (playlistId: number, trackId: number) => Promise<void>;
   removeTrackFromPlaylist: (
@@ -291,6 +297,19 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const id = await api.libraryCreatePlaylist(name);
     await get().loadPlaylists();
     await get().loadPlaylistTracks(id);
+  },
+  createDynamicPlaylist: async (name, rulesJson) => {
+    const id = await api.libraryCreateDynamicPlaylist(name, rulesJson);
+    await get().loadPlaylists();
+    await get().loadPlaylistTracks(id);
+    return id;
+  },
+  updateDynamicPlaylist: async (id, name, rulesJson) => {
+    await api.libraryUpdateDynamicPlaylist(id, name, rulesJson);
+    await get().loadPlaylists();
+    if (get().selectedPlaylistId === id) {
+      await get().loadPlaylistTracks(id);
+    }
   },
   deletePlaylist: async (id) => {
     if (api.BUILTIN_PLAYLIST_IDS.includes(id)) {

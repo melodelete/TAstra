@@ -401,14 +401,16 @@ export function Library() {
 
   const handleDetailPlay = () => {
     const filtered = filterTracksBySource(tracks);
-    if (filtered.length) void playCollection(filtered);
+    if (!filtered.length) return;
+    setShuffle(false);
+    void playCollection(filtered, 0, { shuffleStart: false, shuffle: false });
   };
 
   const handleDetailShuffle = () => {
-    setShuffle(true);
     const filtered = filterTracksBySource(tracks);
-    if (filtered.length)
-      void playCollection(filtered, undefined, { shuffleStart: true });
+    if (!filtered.length) return;
+    setShuffle(false);
+    void playCollection(filtered, 0, { shuffleStart: true, shuffle: true });
   };
 
   const handleDetailQueue = () => {

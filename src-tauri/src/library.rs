@@ -199,6 +199,167 @@ pub struct Playlist {
     pub track_path: Option<String>,
     /// When this playlist was last played, used for sidebar recents.
     pub last_played: Option<String>,
+    /// `normal` for manual playlists, `dynamic` for rule-based playlists.
+    pub kind: String,
+    /// Serialized rules for dynamic playlists.
+    pub rules_json: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DynamicPlaylistRules {
+    #[serde(rename = "match", default)]
+    pub match_mode: DynamicMatchMode,
+    #[serde(default)]
+    pub conditions: Vec<DynamicCondition>,
+    #[serde(default)]
+    pub sort: DynamicSort,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicMatchMode {
+    #[default]
+    All,
+    Any,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DynamicCondition {
+    Text {
+        field: DynamicTextField,
+        operator: DynamicTextOperator,
+        value: String,
+    },
+    Numeric {
+        field: DynamicNumericField,
+        operator: DynamicNumericOperator,
+        value: f64,
+    },
+    Exact {
+        field: DynamicExactField,
+        operator: DynamicExactOperator,
+        value: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicTextField {
+    Title,
+    Artist,
+    AlbumArtist,
+    Album,
+    Genre,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicTextOperator {
+    Contains,
+    Is,
+    IsNot,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicNumericField {
+    Year,
+    DurationSeconds,
+    PlayCount,
+    Rating,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicNumericOperator {
+    Eq,
+    Gte,
+    Lte,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicExactField {
+    Favorite,
+    Rated,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicExactOperator {
+    Is,
+    IsNot,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DynamicSort {
+    #[serde(default)]
+    pub field: DynamicSortField,
+    #[serde(default)]
+    pub direction: DynamicSortDirection,
+}
+
+impl Default for DynamicSort {
+    fn default() -> Self {
+        Self {
+            field: DynamicSortField::Title,
+            direction: DynamicSortDirection::Asc,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicSortField {
+    #[default]
+    Title,
+    Artist,
+    Album,
+    Year,
+    DurationSeconds,
+    PlayCount,
+    Rating,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicSortDirection {
+    #[default]
+    Asc,
+    Desc,
+}
+
+impl DynamicPlaylistRules {
+    fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.conditions.len() <= 24,
+            "A smart playlist can have at most 24 rules"
+        );
+        if let Some(limit) = self.limit {
+            anyhow::ensure!(
+                (1..=5000).contains(&limit),
+                "Smart playlist limit must be between 1 and 5000"
+            );
+        }
+        for condition in &self.conditions {
+            match condition {
+                DynamicCondition::Text { value, .. } => {
+                    anyhow::ensure!(
+                        !value.trim().is_empty(),
+                        "Smart playlist text rules cannot be empty"
+                    );
+                }
+                DynamicCondition::Numeric { value, .. } => {
+                    anyhow::ensure!(value.is_finite(), "Smart playlist numbers must be finite");
+                }
+                DynamicCondition::Exact { .. } => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -501,6 +662,24 @@ impl LibraryDb {
                 "ALTER TABLE tracks ADD COLUMN metadata_version INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
+        }
+        let playlist_columns = {
+            let mut statement = conn.prepare("PRAGMA table_info(playlists)")?;
+            statement
+                .query_map([], |row| row.get::<_, String>(1))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if !playlist_columns.iter().any(|name| name == "kind") {
+            conn.execute(
+                "ALTER TABLE playlists ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'",
+                [],
+            )?;
+        }
+        if !playlist_columns
+            .iter()
+            .any(|name| name == "rules_json")
+        {
+            conn.execute("ALTER TABLE playlists ADD COLUMN rules_json TEXT", [])?;
         }
         Ok(Self {
             conn: Arc::new(std::sync::Mutex::new(conn)),
@@ -876,7 +1055,9 @@ impl LibraryDb {
                      INNER JOIN tracks t ON t.id = p.track_id
                      WHERE p.favorite = 1
                      ORDER BY COALESCE(t.title, t.path) COLLATE NOCASE LIMIT 1) AS track_path,
-                    NULL AS last_played
+                    NULL AS last_played,
+                    'normal' AS kind,
+                    NULL AS rules_json
              UNION ALL
              SELECT p.id, p.name, COUNT(pt.track_id) AS track_count,
                     (SELECT t.path FROM playlist_tracks pt2
@@ -884,31 +1065,81 @@ impl LibraryDb {
                      WHERE pt2.playlist_id = p.id
                      ORDER BY pt2.position LIMIT 1) AS track_path,
                     (SELECT s.last_played FROM playlist_stats s
-                     WHERE s.playlist_id = p.id) AS last_played
+                     WHERE s.playlist_id = p.id) AS last_played,
+                    COALESCE(p.kind, 'normal') AS kind,
+                    p.rules_json AS rules_json
              FROM playlists p
              LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-             WHERE p.id >= 0
+             WHERE p.id >= 0 AND COALESCE(p.kind, 'normal') <> 'dynamic'
              GROUP BY p.id, p.name
-            )
-            ORDER BY CASE WHEN id = {favorites} THEN 0 ELSE 1 END,
-                     CASE WHEN last_played IS NULL THEN 1 ELSE 0 END,
-                     last_played DESC,
-                     name COLLATE NOCASE",
+            )",
             favorites = FAVORITES_PLAYLIST_ID,
         );
-        let mut stmt = conn.prepare(&query)?;
-        let rows = stmt
-            .query_map([], |row| {
+        let mut playlists = {
+            let mut stmt = conn.prepare(&query)?;
+            stmt.query_map([], |row| {
                 Ok(Playlist {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     track_count: row.get(2)?,
                     track_path: row.get(3)?,
                     last_played: row.get(4)?,
+                    kind: row.get(5)?,
+                    rules_json: row.get(6)?,
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        let dynamic_rows = {
+            let mut stmt = conn.prepare(
+                "SELECT p.id, p.name, p.rules_json,
+                        (SELECT s.last_played FROM playlist_stats s
+                         WHERE s.playlist_id = p.id) AS last_played
+                 FROM playlists p
+                 WHERE p.id >= 0 AND p.kind = 'dynamic'",
+            )?;
+            stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (id, name, rules_json, last_played) in dynamic_rows {
+            let tracks = rules_json
+                .as_deref()
+                .and_then(|raw_rules| parse_dynamic_rules(raw_rules).ok())
+                .and_then(|rules| dynamic_playlist_tracks_on(&conn, &rules).ok())
+                .unwrap_or_default();
+            playlists.push(Playlist {
+                id,
+                name,
+                track_count: tracks.len() as i64,
+                track_path: tracks.first().map(|track| track.path.clone()),
+                last_played,
+                kind: "dynamic".to_string(),
+                rules_json,
+            });
+        }
+
+        playlists.sort_by(|a, b| {
+            let a_builtin = a.id == FAVORITES_PLAYLIST_ID;
+            let b_builtin = b.id == FAVORITES_PLAYLIST_ID;
+            b_builtin
+                .cmp(&a_builtin)
+                .then_with(|| match (&a.last_played, &b.last_played) {
+                    (Some(a), Some(b)) => b.cmp(a),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(playlists)
     }
 
     pub fn create_playlist(&self, name: &str) -> anyhow::Result<i64> {
@@ -924,6 +1155,56 @@ impl LibraryDb {
             params![name, Utc::now().to_rfc3339()],
         )?;
         Ok(conn.last_insert_rowid())
+    }
+
+    pub fn create_dynamic_playlist(
+        &self,
+        name: &str,
+        rules_json: &str,
+    ) -> anyhow::Result<i64> {
+        let name = name.trim();
+        anyhow::ensure!(!name.is_empty(), "playlist name cannot be empty");
+        anyhow::ensure!(
+            !is_builtin_playlist_name(name),
+            "That name is reserved for a built-in playlist"
+        );
+        let rules = parse_dynamic_rules(rules_json)?;
+        let rules_json = serde_json::to_string(&rules)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO playlists (name, created_at, kind, rules_json)
+             VALUES (?1, ?2, 'dynamic', ?3)",
+            params![name, Utc::now().to_rfc3339(), rules_json],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn update_dynamic_playlist(
+        &self,
+        id: i64,
+        name: &str,
+        rules_json: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !BUILTIN_PLAYLIST_IDS.contains(&id),
+            "built-in playlists cannot be edited"
+        );
+        let name = name.trim();
+        anyhow::ensure!(!name.is_empty(), "playlist name cannot be empty");
+        anyhow::ensure!(
+            !is_builtin_playlist_name(name),
+            "That name is reserved for a built-in playlist"
+        );
+        let rules = parse_dynamic_rules(rules_json)?;
+        let rules_json = serde_json::to_string(&rules)?;
+        let conn = self.conn.lock().unwrap();
+        let changed = conn.execute(
+            "UPDATE playlists SET name = ?1, rules_json = ?2
+             WHERE id = ?3 AND COALESCE(kind, 'normal') = 'dynamic'",
+            params![name, rules_json, id],
+        )?;
+        anyhow::ensure!(changed > 0, "smart playlist not found");
+        Ok(())
     }
 
     pub fn delete_playlist(&self, id: i64) -> anyhow::Result<()> {
@@ -979,12 +1260,18 @@ impl LibraryDb {
             )?;
             return Ok(());
         }
-        let playlist_exists: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM playlists WHERE id = ?1)",
-            params![playlist_id],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(playlist_exists, "playlist not found");
+        let playlist_kind: Option<String> = conn
+            .query_row(
+                "SELECT COALESCE(kind, 'normal') FROM playlists WHERE id = ?1",
+                params![playlist_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let playlist_kind = playlist_kind.ok_or_else(|| anyhow::anyhow!("playlist not found"))?;
+        anyhow::ensure!(
+            playlist_kind != "dynamic",
+            "Smart playlists are rule-based and cannot be edited manually"
+        );
         let position: i64 = conn.query_row(
             "SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_tracks WHERE playlist_id = ?1",
             params![playlist_id],
@@ -1010,6 +1297,17 @@ impl LibraryDb {
             )?;
             return Ok(());
         }
+        let playlist_kind: Option<String> = conn
+            .query_row(
+                "SELECT COALESCE(kind, 'normal') FROM playlists WHERE id = ?1",
+                params![playlist_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        anyhow::ensure!(
+            playlist_kind.as_deref() != Some("dynamic"),
+            "Smart playlists are rule-based and cannot be edited manually"
+        );
         conn.execute(
             "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND track_id = ?2",
             params![playlist_id, track_id],
@@ -1032,6 +1330,18 @@ impl LibraryDb {
                 .query_map([], |row| track_from_row(row))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             return Ok(rows);
+        }
+        let dynamic_rules: Option<String> = conn
+            .query_row(
+                "SELECT rules_json FROM playlists
+                 WHERE id = ?1 AND COALESCE(kind, 'normal') = 'dynamic'",
+                params![playlist_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(raw_rules) = dynamic_rules {
+            let rules = parse_dynamic_rules(&raw_rules)?;
+            return dynamic_playlist_tracks_on(&conn, &rules);
         }
         let mut stmt = conn.prepare(
             "SELECT t.id, t.path, t.title, t.artist, t.album_artist, t.album, t.genre, t.year,
@@ -1937,6 +2247,157 @@ impl LibraryDb {
         }
         Ok(removed)
     }
+}
+
+fn parse_dynamic_rules(raw: &str) -> anyhow::Result<DynamicPlaylistRules> {
+    let rules: DynamicPlaylistRules = serde_json::from_str(raw)
+        .map_err(|error| anyhow::anyhow!("Invalid smart playlist rules: {error}"))?;
+    rules.validate()?;
+    Ok(rules)
+}
+
+fn dynamic_playlist_tracks_on(
+    conn: &Connection,
+    rules: &DynamicPlaylistRules,
+) -> anyhow::Result<Vec<Track>> {
+    let mut conditions = Vec::new();
+    let mut params = Vec::new();
+    for condition in &rules.conditions {
+        match condition {
+            DynamicCondition::Text {
+                field,
+                operator,
+                value,
+            } => {
+                let expression = match field {
+                    DynamicTextField::Title => "t.title",
+                    DynamicTextField::Artist => "t.artist",
+                    DynamicTextField::AlbumArtist => "t.album_artist",
+                    DynamicTextField::Album => "t.album",
+                    DynamicTextField::Genre => "t.genre",
+                };
+                let value = value.trim().to_lowercase();
+                match operator {
+                    DynamicTextOperator::Contains => {
+                        conditions.push(format!(
+                            "LOWER(COALESCE({expression}, '')) LIKE ? ESCAPE '\\'"
+                        ));
+                        params.push(rusqlite::types::Value::Text(format!(
+                            "%{}%",
+                            value
+                                .replace('\\', "\\\\")
+                                .replace('%', "\\%")
+                                .replace('_', "\\_")
+                        )));
+                    }
+                    DynamicTextOperator::Is | DynamicTextOperator::IsNot => {
+                        let comparison = if matches!(operator, DynamicTextOperator::Is) {
+                            "="
+                        } else {
+                            "<>"
+                        };
+                        conditions.push(format!(
+                            "LOWER(COALESCE({expression}, '')) {comparison} ?"
+                        ));
+                        params.push(rusqlite::types::Value::Text(value));
+                    }
+                }
+            }
+            DynamicCondition::Numeric {
+                field,
+                operator,
+                value,
+            } => {
+                let expression = match field {
+                    DynamicNumericField::Year => "CAST(t.year AS INTEGER)",
+                    DynamicNumericField::DurationSeconds => "COALESCE(t.duration_sec, 0)",
+                    DynamicNumericField::PlayCount => "COALESCE(s.play_count, 0)",
+                    DynamicNumericField::Rating => "COALESCE(p.rating, 0)",
+                };
+                let comparison = match operator {
+                    DynamicNumericOperator::Eq => "=",
+                    DynamicNumericOperator::Gte => ">=",
+                    DynamicNumericOperator::Lte => "<=",
+                };
+                conditions.push(format!("{expression} {comparison} ?"));
+                params.push(rusqlite::types::Value::Real(*value));
+            }
+            DynamicCondition::Exact {
+                field,
+                operator,
+                value,
+            } => {
+                let expression = match field {
+                    DynamicExactField::Favorite => {
+                        format!(
+                            "COALESCE(p.favorite, 0) = {}",
+                            if *value { 1 } else { 0 }
+                        )
+                    }
+                    DynamicExactField::Rated => {
+                        if *value {
+                            "COALESCE(p.rating, 0) > 0".to_string()
+                        } else {
+                            "COALESCE(p.rating, 0) = 0".to_string()
+                        }
+                    }
+                };
+                conditions.push(if matches!(operator, DynamicExactOperator::Is) {
+                    expression
+                } else {
+                    format!("NOT ({expression})")
+                });
+            }
+        }
+    }
+
+    let joiner = match rules.match_mode {
+        DynamicMatchMode::All => " AND ",
+        DynamicMatchMode::Any => " OR ",
+    };
+    let where_clause = if conditions.is_empty() {
+        "1".to_string()
+    } else {
+        format!("({})", conditions.join(joiner))
+    };
+
+    let (sort_expression, nullable) = match rules.sort.field {
+        DynamicSortField::Title => ("COALESCE(t.title, t.path) COLLATE NOCASE", false),
+        DynamicSortField::Artist => ("COALESCE(t.artist, '') COLLATE NOCASE", false),
+        DynamicSortField::Album => ("COALESCE(t.album, '') COLLATE NOCASE", false),
+        DynamicSortField::Year => ("CAST(t.year AS INTEGER)", true),
+        DynamicSortField::DurationSeconds => ("COALESCE(t.duration_sec, 0)", false),
+        DynamicSortField::PlayCount => ("COALESCE(s.play_count, 0)", false),
+        DynamicSortField::Rating => ("p.rating", true),
+    };
+    let direction = match rules.sort.direction {
+        DynamicSortDirection::Asc => "ASC",
+        DynamicSortDirection::Desc => "DESC",
+    };
+    let null_prefix = if nullable {
+        format!("CASE WHEN {sort_expression} IS NULL THEN 1 ELSE 0 END, ")
+    } else {
+        String::new()
+    };
+    let limit_clause = if rules.limit.is_some() { " LIMIT ?" } else { "" };
+    if let Some(limit) = rules.limit {
+        params.push(rusqlite::types::Value::Integer(limit as i64));
+    }
+
+    let sql = format!(
+        "SELECT t.id, t.path, t.title, t.artist, t.album_artist, t.album, t.genre, t.year,
+                t.track_no, t.track_total, t.disc_no, t.disc_total, t.duration_sec, t.art_path
+         FROM tracks t
+         LEFT JOIN track_preferences p ON p.track_id = t.id
+         LEFT JOIN track_stats s ON s.track_id = t.id
+         WHERE {where_clause}
+         ORDER BY {null_prefix}{sort_expression} {direction}, t.path COLLATE NOCASE ASC{limit_clause}"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let tracks = statement
+        .query_map(rusqlite::params_from_iter(params.iter()), track_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(tracks)
 }
 
 fn track_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
@@ -3223,6 +3684,141 @@ mod tests {
         assert!(is_remote_track_path("plex://2/313233"));
         assert!(is_remote_track_path("subsonic://3/343536"));
         assert!(!is_remote_track_path("/music/local.flac"));
+    }
+
+    #[test]
+    fn dynamic_playlists_evaluate_rules_and_sort() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-dynamic-playlist-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        let first_id = {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist, genre, year, duration_sec)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "/music/jazz-one.flac",
+                    "Blue",
+                    "Miles",
+                    "Jazz",
+                    "1959",
+                    300
+                ],
+            )?;
+            let first_id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist, genre, year, duration_sec)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "/music/rock.flac",
+                    "Rock",
+                    "Band",
+                    "Rock",
+                    "1999",
+                    200
+                ],
+            )?;
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist, genre, year, duration_sec)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "/music/jazz-two.flac",
+                    "Kind",
+                    "Miles",
+                    "Jazz",
+                    "1960",
+                    400
+                ],
+            )?;
+            conn.execute(
+                "INSERT INTO track_preferences (track_id, rating, favorite)
+                 VALUES (?1, 5, 1)",
+                params![first_id],
+            )?;
+            first_id
+        };
+
+        let rules = serde_json::json!({
+            "match": "all",
+            "conditions": [{
+                "kind": "text",
+                "field": "genre",
+                "operator": "is",
+                "value": "jazz"
+            }],
+            "sort": { "field": "year", "direction": "desc" },
+            "limit": null
+        })
+        .to_string();
+        let playlist_id = db.create_dynamic_playlist("Jazz", &rules)?;
+        let tracks = db.playlist_tracks(playlist_id)?;
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].title.as_deref(), Some("Kind"));
+        assert_eq!(tracks[1].title.as_deref(), Some("Blue"));
+
+        let summaries = db.playlists()?;
+        let summary = summaries
+            .iter()
+            .find(|playlist| playlist.id == playlist_id)
+            .expect("dynamic playlist summary");
+        assert_eq!(summary.kind, "dynamic");
+        assert_eq!(summary.track_count, 2);
+
+        let updated_rules = serde_json::json!({
+            "match": "all",
+            "conditions": [
+                {
+                    "kind": "text",
+                    "field": "artist",
+                    "operator": "contains",
+                    "value": "miles"
+                },
+                {
+                    "kind": "numeric",
+                    "field": "rating",
+                    "operator": "gte",
+                    "value": 5
+                }
+            ],
+            "sort": { "field": "title", "direction": "asc" },
+            "limit": null
+        })
+        .to_string();
+        db.update_dynamic_playlist(playlist_id, "Jazz favorites", &updated_rules)?;
+        let tracks = db.playlist_tracks(playlist_id)?;
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title.as_deref(), Some("Blue"));
+        assert!(db.add_track_to_playlist(playlist_id, first_id).is_err());
+
+        let favorite_rules = serde_json::json!({
+            "match": "all",
+            "conditions": [{
+                "kind": "exact",
+                "field": "favorite",
+                "operator": "is",
+                "value": true
+            }],
+            "sort": { "field": "title", "direction": "asc" },
+            "limit": 1
+        })
+        .to_string();
+        let favorite_id = db.create_dynamic_playlist("Favorites only", &favorite_rules)?;
+        let tracks = db.playlist_tracks(favorite_id)?;
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].title.as_deref(), Some("Blue"));
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
     }
 
     #[test]

@@ -31,29 +31,6 @@ fn sys() -> &'static Mutex<System> {
     SYS.get_or_init(|| Mutex::new(System::new()))
 }
 
-/// TAstra's process plus any child processes it owns (for example WebView helpers).
-fn app_process_ids(system: &System, root_pid: sysinfo::Pid) -> Vec<sysinfo::Pid> {
-    let mut pids = vec![root_pid];
-    loop {
-        let mut found_child = false;
-        for (pid, process) in system.processes() {
-            if pids.contains(pid) {
-                continue;
-            }
-            if process
-                .parent()
-                .is_some_and(|parent| pids.contains(&parent))
-            {
-                pids.push(*pid);
-                found_child = true;
-            }
-        }
-        if !found_child {
-            return pids;
-        }
-    }
-}
-
 pub struct AppState {
     pub db: LibraryDb,
     pub discord: crate::network::discord::DiscordRpcService,
@@ -243,6 +220,31 @@ pub fn library_create_playlist(state: State<'_, AppState>, name: String) -> Resu
     state
         .db
         .create_playlist(&name)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_create_dynamic_playlist(
+    state: State<'_, AppState>,
+    name: String,
+    rules_json: String,
+) -> Result<i64, String> {
+    state
+        .db
+        .create_dynamic_playlist(&name, &rules_json)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn library_update_dynamic_playlist(
+    state: State<'_, AppState>,
+    playlist_id: i64,
+    name: String,
+    rules_json: String,
+) -> Result<(), String> {
+    state
+        .db
+        .update_dynamic_playlist(playlist_id, &name, &rules_json)
         .map_err(|error| error.to_string())
 }
 
@@ -561,27 +563,23 @@ pub fn app_stats() -> Result<AppStats, String> {
 
     s.refresh_cpu_all();
     s.refresh_processes_specifics(
-        ProcessesToUpdate::All,
+        ProcessesToUpdate::Some(&[root_pid]),
         ProcessRefreshKind::new().with_cpu().with_memory(),
     );
 
-    if s.process(root_pid).is_none() {
-        return Err("Could not find the TAstra process".to_string());
-    }
-
-    let pids = app_process_ids(&s, root_pid);
-    let memory_mb = pids
-        .iter()
-        .filter_map(|pid| s.process(*pid))
-        .map(|process| process.memory())
-        .sum::<u64>()
-        / 1024
-        / 1024;
-    let cpu_percent = pids
-        .iter()
-        .filter_map(|pid| s.process(*pid))
-        .map(|process| process.cpu_usage())
-        .sum::<f32>();
+    let process = s
+        .process(root_pid)
+        .ok_or_else(|| "Could not find the TAstra process".to_string())?;
+    // Report the TAstra process itself. Summing WebView/helper processes
+    // double-counts shared memory and made the title bar wildly inaccurate.
+    let memory_mb = process.memory() / 1024 / 1024;
+    // Windows Task Manager reports CPU as a share of all logical cores. Sysinfo
+    // returns one-core percentages, so normalize to 0-100 on Windows.
+    #[cfg(target_os = "windows")]
+    let cpu_percent =
+        (process.cpu_usage() / s.cpus().len().max(1) as f32).clamp(0.0, 100.0);
+    #[cfg(not(target_os = "windows"))]
+    let cpu_percent = process.cpu_usage();
 
     Ok(AppStats {
         memory_mb,

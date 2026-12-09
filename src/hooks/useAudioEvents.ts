@@ -359,7 +359,7 @@ export function useAudioControls() {
   const queueCollection = (
     tracks: Track[],
     startIndex = 0,
-    options?: { shuffleStart?: boolean },
+    options?: { shuffleStart?: boolean; shuffle?: boolean },
   ): TrackInfo[] => {
     const playable = tracks.filter((track) => !!track.path);
     if (!playable.length) return [];
@@ -382,10 +382,11 @@ export function useAudioControls() {
   const playCollection = async (
     tracks: Track[],
     startIndex?: number,
-    options?: { shuffleStart?: boolean },
+    options?: { shuffleStart?: boolean; shuffle?: boolean },
   ) => {
     const queue = queueCollection(tracks, startIndex ?? 0, {
       shuffleStart: options?.shuffleStart ?? startIndex === undefined,
+      shuffle: options?.shuffle,
     });
     if (!queue.length) return;
     const audio = useAudioStore.getState();

@@ -1,7 +1,5 @@
 use super::*;
 
-use super::*;
-
 fn settings(eq_enabled: bool, preamp_db: f32, limiter_enabled: bool) -> NativeDspSettings {
     NativeDspSettings {
         eq_enabled,
