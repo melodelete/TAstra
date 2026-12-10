@@ -130,7 +130,7 @@ export function Home() {
   const totalAlbums = libraryTotals?.albums ?? albums.length;
   const totalArtists = libraryTotals?.artists ?? 0;
   const totalDurationSeconds =
-    listeningStats?.listened_seconds ??
+    listeningStats?.total_listened_seconds ??
     tracks.reduce((total, track) => total + (track.duration_sec ?? 0), 0);
   const hasLibraryContent =
     tracks.length > 0 ||

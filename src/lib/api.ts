@@ -120,6 +120,7 @@ export type ActivityBucket = {
 export type ListeningStats = {
   total_plays: number;
   listened_seconds: number;
+  total_listened_seconds: number;
   tracks_played: number;
   top_tracks: RankedTrack[];
 };

@@ -381,6 +381,9 @@ pub struct RankedTrack {
 pub struct ListeningStats {
     pub total_plays: i64,
     pub listened_seconds: f64,
+    /// All-time listening time from the detailed session history. This is the
+    /// same source used by the Time Tracking page's "All" range.
+    pub total_listened_seconds: f64,
     pub tracks_played: i64,
     pub top_tracks: Vec<RankedTrack>,
 }
@@ -1542,6 +1545,13 @@ impl LibraryDb {
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
+        let started_at = meta_i64(&conn, LISTENING_STARTED_AT_KEY, 0)?;
+        let total_listened_seconds: f64 = conn.query_row(
+            "SELECT COALESCE(SUM(listened_seconds), 0) FROM listening_sessions
+             WHERE last_observed_at >= ?1 AND listened_seconds > 0",
+            params![started_at],
+            |row| row.get(0),
+        )?;
         let mut stmt = conn.prepare(
             "SELECT t.id, t.path, t.title, t.artist, t.album_artist, t.album, t.genre, t.year,
                     t.track_no, t.track_total, t.disc_no, t.disc_total, t.duration_sec, t.art_path,
@@ -1562,6 +1572,7 @@ impl LibraryDb {
         Ok(ListeningStats {
             total_plays,
             listened_seconds,
+            total_listened_seconds,
             tracks_played,
             top_tracks,
         })
@@ -3422,6 +3433,7 @@ mod tests {
         let compact = db.listening_stats()?;
         assert_eq!(compact.total_plays, 2);
         assert!((compact.listened_seconds - 22.1).abs() < 0.01);
+        assert!((compact.total_listened_seconds - 22.1).abs() < 0.01);
 
         let cleared = db.clear_detailed_listening_history()?;
         assert_eq!(cleared.generation, status.generation + 1);
@@ -3430,6 +3442,7 @@ mod tests {
         let compact_after_clear = db.listening_stats()?;
         assert_eq!(compact_after_clear.total_plays, 2);
         assert!((compact_after_clear.listened_seconds - 22.1).abs() < 0.01);
+        assert_eq!(compact_after_clear.total_listened_seconds, 0.0);
         assert!(
             db.checkpoint_listening_session(checkpoint(
                 3,
