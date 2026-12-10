@@ -28,6 +28,7 @@ type PlayerStore = {
   // ---- library ----
   folders: string[];
   fetchFolders: () => Promise<void>;
+  removeFolder: (path: string) => Promise<void>;
   tracks: Track[];
   artists: Artist[];
   albums: Album[];
@@ -234,6 +235,10 @@ export const useStore = create<PlayerStore>((set, get) => ({
   fetchFolders: async () => {
     const folders = await api.libraryFolders();
     set({ folders });
+  },
+  removeFolder: async (path) => {
+    await api.libraryRemoveFolder(path);
+    await get().fetchFolders();
   },
   fetchArtists: async (limit) => {
     const a = await api.libraryArtists(limit);

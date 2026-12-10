@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Palette,
   Server,
+  Trash2,
   ShieldCheck,
   Smartphone,
   Timer,
@@ -147,8 +148,10 @@ interface SettingsSectionProps {
     finished: boolean;
   } | null;
   folderBusy: boolean;
+  removingFolder: string | null;
   folderMessage: { text: string; error: boolean } | null;
   chooseFolders: () => Promise<void>;
+  removeFolder: (path: string) => Promise<void>;
 }
 
 function AppearanceSection({
@@ -1752,8 +1755,10 @@ function LibrarySection({
   folders,
   scanProgress,
   folderBusy,
+  removingFolder,
   folderMessage,
   chooseFolders,
+  removeFolder,
 }: SettingsSectionProps) {
   if (activeSection !== "library") return null;
 
@@ -1770,7 +1775,7 @@ function LibrarySection({
           <button
             className="settings-button primary"
             onClick={chooseFolders}
-            disabled={folderBusy}
+            disabled={folderBusy || removingFolder !== null}
           >
             <FolderPlus size={14} />
             {folderBusy ? "Adding…" : "Add folder"}
@@ -1805,6 +1810,17 @@ function LibrarySection({
               <li key={folder}>
                 <FolderOpen size={14} />
                 <span title={folder}>{folder}</span>
+                <button
+                  type="button"
+                  className="settings-button danger library-folder-remove"
+                  onClick={() => void removeFolder(folder)}
+                  disabled={folderBusy || removingFolder !== null}
+                  aria-label={`Remove music library ${folder}`}
+                  title="Remove this music library"
+                >
+                  <Trash2 size={12} />
+                  {removingFolder === folder ? "Removing…" : "Remove"}
+                </button>
               </li>
             ))}
           </ul>
@@ -1822,12 +1838,14 @@ export function Settings() {
   const folders = useStore((s) => s.folders);
   const fetchFolders = useStore((s) => s.fetchFolders);
   const addFolder = useStore((s) => s.addFolder);
+  const removeFolderFromStore = useStore((s) => s.removeFolder);
   const scan = useStore((s) => s.scan);
   const scanProgress = useStore((s) => s.scanProgress);
 
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>("analyzer");
   const [folderBusy, setFolderBusy] = useState(false);
+  const [removingFolder, setRemovingFolder] = useState<string | null>(null);
   const [folderMessage, setFolderMessage] = useState<{
     text: string;
     error: boolean;
@@ -1859,13 +1877,38 @@ export function Settings() {
     }
   };
 
+  const removeFolder = async (path: string) => {
+    if (
+      !window.confirm(
+        `Remove this music library?\n\n${path}\n\nTracks will be removed from TAstra. Files on disk are not deleted.`,
+      )
+    ) {
+      return;
+    }
+    setRemovingFolder(path);
+    setFolderMessage(null);
+    try {
+      await removeFolderFromStore(path);
+      setFolderMessage({ text: "Music library removed.", error: false });
+    } catch (error) {
+      setFolderMessage({
+        text: error instanceof Error ? error.message : String(error),
+        error: true,
+      });
+    } finally {
+      setRemovingFolder(null);
+    }
+  };
+
   const sectionProps = {
     activeSection,
     folders,
     scanProgress,
     folderBusy,
+    removingFolder,
     folderMessage,
     chooseFolders,
+    removeFolder,
   };
 
   return (

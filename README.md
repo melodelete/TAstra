@@ -21,11 +21,11 @@ npm install
 # Dev server
 npm run tauri dev
 
-# Build/Release for running OS
+# Build/Release for your running OS
 npm run tauri build
 ```
 
-## layout
+## Layout
 
 ```
 src/                    # React frontend (Vite + Tailwind)
@@ -69,7 +69,9 @@ tauri.conf.json         # Tauri v2 config (permissions, window, bundle)
 * **Discord RPC**
 * **Sleep Timer**
 * **Media Server Support (untested)**
-* **Smart Playlists*
+* **Smart Playlists**
+* **Add Widgets to README**
+* **Add Performance stats to README**
 
 ## To-Do    
 * **Keybings (Global)**
@@ -84,4 +86,4 @@ This project is licensed under the GNU General Public License v3.0. See LICENSE 
 Inspired by Astra by Boof2015
 
 ## AI Declaration
-AI Was used to optimize code, and assist in playback
+AI Was used to optimize code, and assist in audio playback

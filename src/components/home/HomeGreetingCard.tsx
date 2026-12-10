@@ -1023,8 +1023,20 @@ export function HomeGreetingCard({
               <rect x="14" y="14" width="7" height="7" rx="1" />
             </svg>
           </div>
-          <h2>Home</h2>
-          <p>Add a folder in Library to populate this dashboard.</p>
+          <h2>Your library is empty</h2>
+          <p>
+            Add a music folder in Library to populate your dashboard with
+            recent listening and rediscovery picks.
+          </p>
+          {onOpenLibrary && (
+            <button
+              type="button"
+              className="home-placeholder-action"
+              onClick={onOpenLibrary}
+            >
+              Open Library
+            </button>
+          )}
         </div>
       </div>
     );

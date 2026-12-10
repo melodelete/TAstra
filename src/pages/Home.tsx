@@ -132,19 +132,24 @@ export function Home() {
   const totalDurationSeconds =
     listeningStats?.listened_seconds ??
     tracks.reduce((total, track) => total + (track.duration_sec ?? 0), 0);
+  const hasLibraryContent =
+    tracks.length > 0 ||
+    albums.length > 0 ||
+    (libraryTotals?.tracks ?? 0) > 0 ||
+    (libraryTotals?.albums ?? 0) > 0;
 
   return (
-    <div className="home-page">
+    <div className={`home-page${hasLibraryContent ? "" : " is-empty"}`}>
       <HomeGreetingCard
         totalTracks={totalTracks}
         totalAlbums={totalAlbums}
         totalArtists={totalArtists}
         totalDurationSeconds={totalDurationSeconds}
-        hasLibraryContent={tracks.length > 0 || albums.length > 0}
+        hasLibraryContent={!homeDataLoaded || hasLibraryContent}
         onOpenLibrary={() => navigate("/library")}
       />
 
-      <main className="home-content">
+      {hasLibraryContent && <main className="home-content">
         {recentListeningTracks.length > 0 ? (
           <HomeAlbumSection
             header={
@@ -229,7 +234,7 @@ export function Home() {
           }}
           reason="From your library"
         />
-      </main>
+      </main>}
     </div>
   );
 }

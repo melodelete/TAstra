@@ -700,9 +700,25 @@ impl LibraryDb {
         let conn = self.conn.lock().unwrap();
         let p = path.to_string_lossy().to_string();
         conn.execute("DELETE FROM folders WHERE path = ?1", params![p])?;
-        // Delete tracks whose path starts with this folder.
-        let like = format!("{}%", p);
-        conn.execute("DELETE FROM tracks WHERE path LIKE ?1", params![like])?;
+        // Delete tracks under this folder (and their per-track state). Using
+        // the path separator avoids removing sibling folders such as
+        // "/Music2" when "/Music" is removed.
+        let root = p.trim_end_matches(['/', '\\']);
+        let prefix = format!("{root}{}", std::path::MAIN_SEPARATOR);
+        for table in ["track_preferences", "track_stats", "playlist_tracks"] {
+            conn.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE track_id IN
+                     (SELECT id FROM tracks
+                      WHERE substr(path, 1, length(?1)) = ?1)"
+                ),
+                params![prefix],
+            )?;
+        }
+        conn.execute(
+            "DELETE FROM tracks WHERE substr(path, 1, length(?1)) = ?1",
+            params![prefix],
+        )?;
         Ok(())
     }
 
@@ -3812,6 +3828,84 @@ mod tests {
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].title.as_deref(), Some("Blue"));
 
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn removing_folder_drops_only_its_tracks_and_state() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-folder-remove-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        db.add_folder(Path::new("/music"))?;
+        let music_track_id = {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist)
+                 VALUES ('/music/a.flac', 'A', 'Artist')",
+                [],
+            )?;
+            let music_track_id = conn.last_insert_rowid();
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist)
+                 VALUES ('/music2/b.flac', 'B', 'Artist')",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO track_preferences (track_id, rating, favorite)
+                 VALUES (?1, 4, 1)",
+                params![music_track_id],
+            )?;
+            conn.execute(
+                "INSERT INTO track_stats (track_id, play_count, last_played)
+                 VALUES (?1, 3, '2026-01-01T00:00:00Z')",
+                params![music_track_id],
+            )?;
+            music_track_id
+        };
+        let playlist_id = db.create_playlist("Mix")?;
+        db.add_track_to_playlist(playlist_id, music_track_id)?;
+
+        db.remove_folder(Path::new("/music"))?;
+
+        let conn = db.conn.lock().unwrap();
+        let count = |table: &str, id: i64| -> anyhow::Result<i64> {
+            Ok(conn.query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE track_id = ?1"),
+                params![id],
+                |row| row.get(0),
+            )?)
+        };
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM tracks WHERE path = '/music/a.flac'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?,
+            0
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM tracks WHERE path = '/music2/b.flac'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?,
+            1
+        );
+        assert_eq!(count("track_preferences", music_track_id)?, 0);
+        assert_eq!(count("track_stats", music_track_id)?, 0);
+        assert_eq!(count("playlist_tracks", music_track_id)?, 0);
+        drop(conn);
         drop(db);
         for suffix in ["", "-wal", "-shm"] {
             let mut file = path.as_os_str().to_os_string();
