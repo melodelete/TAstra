@@ -783,7 +783,14 @@ impl LibraryDb {
             params_vec.push(Box::new(like));
         }
         if let Some(a) = artist {
-            sql.push_str(" AND artist = ?");
+            // Artist pages use the primary credit. Collaboration credits are
+            // stored as "Main; Guest", so match the first segment too.
+            sql.push_str(
+                " AND (artist = ? OR
+                       (instr(artist, ';') > 0 AND
+                        TRIM(substr(artist, 1, instr(artist, ';') - 1)) = ?))",
+            );
+            params_vec.push(Box::new(a.to_string()));
             params_vec.push(Box::new(a.to_string()));
         }
         if let Some(a) = album {
@@ -901,7 +908,11 @@ impl LibraryDb {
     ) -> anyhow::Result<Vec<Album>> {
         let conn = self.conn.lock().unwrap();
         let artist_filter = if artist.is_some() {
-            "AND (t.artist = ?1 OR t.album_artist = ?1)"
+            "AND (t.artist = ?1 OR t.album_artist = ?1
+                  OR (instr(t.artist, ';') > 0 AND
+                      TRIM(substr(t.artist, 1, instr(t.artist, ';') - 1)) = ?1)
+                  OR (instr(t.album_artist, ';') > 0 AND
+                      TRIM(substr(t.album_artist, 1, instr(t.album_artist, ';') - 1)) = ?1))"
         } else {
             ""
         };
@@ -953,13 +964,16 @@ impl LibraryDb {
                        NULLIF(group_artist, '') AS album_artist,
                        COUNT(*) AS track_count,
                        MAX(art_path) AS art_path,
-                       MIN(path) AS track_path,
+                       MIN(CASE WHEN art_path IS NOT NULL AND art_path != ''
+                                THEN path END) AS art_track_path,
+                       MIN(path) AS fallback_track_path,
                        CASE WHEN COUNT(*) <= 1 AND MAX(COALESCE(track_total, 1)) <= 1
                             THEN 1 ELSE 0 END AS is_single
                 FROM keyed
                 GROUP BY album, group_artist
             )
-            SELECT id, album, artist, album_artist, track_count, art_path, track_path
+            SELECT id, album, artist, album_artist, track_count, art_path,
+                   COALESCE(art_track_path, fallback_track_path) AS track_path
             FROM album_groups
             {single_filter}
             {order}{limit_clause}"
@@ -3477,10 +3491,10 @@ mod tests {
         {
             let conn = db.conn.lock().unwrap();
             conn.execute_batch(
-                "INSERT INTO tracks (id, path, title, artist, album, track_total) VALUES
-                    (1, '/music/a.flac', 'A', 'Artist One', 'Compilation', 2),
-                    (2, '/music/b.flac', 'B', 'Artist Two', 'Compilation', 2),
-                    (3, '/music/single.flac', 'Single', 'Solo Artist', 'Single', 1);",
+                "INSERT INTO tracks (id, path, title, artist, album, track_total, art_path) VALUES
+                    (1, '/music/a.flac', 'A', 'Artist One', 'Compilation', 2, NULL),
+                    (2, '/music/b.flac', 'B', 'Artist Two', 'Compilation', 2, '/cache/b.jpg'),
+                    (3, '/music/single.flac', 'Single', 'Solo Artist', 'Single', 1, NULL);",
             )?;
         }
 
@@ -3492,6 +3506,14 @@ mod tests {
             .expect("compilation album");
         assert_eq!(compilation.track_count, 2);
         assert_eq!(compilation.artist.as_deref(), Some("Various Artists"));
+        // Album cards must use a track that actually has artwork, not simply
+        // the first path in the album.
+        assert_eq!(compilation.track_path.as_deref(), Some("/music/b.flac"));
+        let single = albums
+            .iter()
+            .find(|album| album.title == "Single")
+            .expect("single album");
+        assert_eq!(single.track_path.as_deref(), Some("/music/single.flac"));
 
         let albums_without_singles = db.albums(None, true, None, false)?;
         assert_eq!(albums_without_singles.len(), 1);
@@ -3919,6 +3941,44 @@ mod tests {
         assert_eq!(count("track_stats", music_track_id)?, 0);
         assert_eq!(count("playlist_tracks", music_track_id)?, 0);
         drop(conn);
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_os_string();
+            file.push(suffix);
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn artist_filters_match_primary_collaboration_credit() -> anyhow::Result<()> {
+        let unique = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "astra-artist-credit-test-{}-{unique}.sqlite",
+            std::process::id()
+        ));
+        let db = LibraryDb::open(&path)?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "INSERT INTO tracks (path, title, artist, album) VALUES
+                    ('/music/beach.flac', 'Song on the Beach', 'Arcade Fire; Owen Pallett', 'Song on the Beach'),
+                    ('/music/friends.flac', 'more than friends', 'Nafeesisboujee; Barney Sku', 'more than friends');",
+            )?;
+        }
+
+        assert_eq!(
+            db.tracks(0, 20, None, Some("Arcade Fire"), None)?.len(),
+            1
+        );
+        let albums = db.albums(Some("Arcade Fire"), false, None, false)?;
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Song on the Beach");
+        assert_eq!(db.artist_tracks("Arcade Fire")?.len(), 1);
+        assert_eq!(db.artist_tracks("Owen Pallett")?.len(), 0);
+
         drop(db);
         for suffix in ["", "-wal", "-shm"] {
             let mut file = path.as_os_str().to_os_string();

@@ -101,19 +101,20 @@ export function TrackRow({
             )}
           </span>
         )}
-        {artUrl && nearViewport ? (
-          <img
-            src={artUrl}
-            alt=""
-            className="track-art"
-            loading="lazy"
-            decoding="async"
-          />
-        ) : (
-          <div className="track-art track-art-empty">
+        <span className="track-art-frame">
+          <span className="track-art track-art-empty" aria-hidden="true">
             {title.charAt(0).toUpperCase()}
-          </div>
-        )}
+          </span>
+          {artUrl && (
+            <img
+              src={artUrl}
+              alt=""
+              className="track-art track-art-image"
+              loading="lazy"
+              decoding="async"
+            />
+          )}
+        </span>
         <div className="track-title-copy">
           <div className="track-title-text">
             {title}

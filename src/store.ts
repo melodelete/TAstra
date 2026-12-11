@@ -136,6 +136,18 @@ const MAX_ART_CACHE_ENTRIES = 2048;
 const inflightTrackArt = new Map<string, Promise<void>>();
 const inflightArtistArt = new Map<string, Promise<void>>();
 
+async function decodeArtwork(url: string): Promise<void> {
+  if (typeof Image === "undefined") return;
+  const image = new Image();
+  image.src = url;
+  if (typeof image.decode !== "function") return;
+  try {
+    await image.decode();
+  } catch {
+    // Let the browser decode it when the image element renders.
+  }
+}
+
 function putArtCache(
   cache: Record<string, string>,
   key: string,
@@ -433,6 +445,7 @@ export const useStore = create<PlayerStore>((set, get) => ({
   fetchTrackArt: async (path) => {
     const art = await api.libraryTrackArt(path);
     const dataUrl = art?.path ? convertFileSrc(art.path) : null;
+    if (dataUrl) await decodeArtwork(dataUrl);
     set({ trackArt: dataUrl, trackMime: art?.mime ?? null });
     if (dataUrl)
       set((st) => ({ artCache: putArtCache(st.artCache, path, dataUrl) }));
@@ -443,8 +456,10 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const request = (async () => {
       const art = await api.libraryTrackArt(path);
       const dataUrl = art?.path ? convertFileSrc(art.path) : null;
-      if (dataUrl)
+      if (dataUrl) {
+        await decodeArtwork(dataUrl);
         set((st) => ({ artCache: putArtCache(st.artCache, path, dataUrl) }));
+      }
     })().finally(() => {
       inflightTrackArt.delete(path);
     });
@@ -456,17 +471,38 @@ export const useStore = create<PlayerStore>((set, get) => ({
     const state = get();
     if (state.artistArt[name] || inflightArtistArt.has(name)) return;
     const request = (async () => {
+      const tryPaths = async (paths: Iterable<string>) => {
+        for (const path of paths) {
+          const art = await api.libraryTrackArt(path);
+          const dataUrl = art?.path ? convertFileSrc(art.path) : null;
+          if (dataUrl) {
+            await decodeArtwork(dataUrl);
+            set((st) => ({
+              artistArt: putArtCache(st.artistArt, name, dataUrl),
+            }));
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const albumPaths = new Set<string>();
+      const albums = await api.libraryAlbums(name, 24, false, false);
+      for (const album of albums ?? []) {
+        if (album.track_path) albumPaths.add(album.track_path);
+      }
+      if (await tryPaths(albumPaths)) return;
+
+      const trackPaths = new Set<string>();
       const tracks = await api.libraryTracks({
         offset: 0,
-        limit: 1,
+        limit: 24,
         artist: name,
       });
-      const track = tracks?.[0];
-      if (!track?.path) return;
-      const art = await api.libraryTrackArt(track.path);
-      const dataUrl = art?.path ? convertFileSrc(art.path) : null;
-      if (dataUrl)
-        set((st) => ({ artistArt: putArtCache(st.artistArt, name, dataUrl) }));
+      for (const track of tracks ?? []) {
+        if (track.path) trackPaths.add(track.path);
+      }
+      await tryPaths(trackPaths);
     })().finally(() => {
       inflightArtistArt.delete(name);
     });

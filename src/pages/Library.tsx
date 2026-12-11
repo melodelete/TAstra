@@ -127,16 +127,15 @@ function LazyCover({
 
   return (
     <div className="lazy-cover" ref={containerRef}>
-      {nearViewport && src ? (
+      {fallback}
+      {src && (
         <img
           src={src}
           alt={alt}
-          className={className}
+          className={`${className} lazy-cover-image`}
           loading="lazy"
           decoding="async"
         />
-      ) : (
-        fallback
       )}
     </div>
   );

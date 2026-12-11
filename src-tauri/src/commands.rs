@@ -528,12 +528,16 @@ fn track_art_for_path(db: &LibraryDb, path: &str) -> Result<Option<ArtPayload>, 
             .map_err(|error| error.to_string());
     }
 
-    let meta = read_tags(Path::new(path)).map_err(|error| error.to_string())?;
-    let Some((mime, data)) = meta.art else {
-        return Ok(None);
-    };
-    let cached = crate::library::write_art_cache(path, &mime, &data).map_err(|e| e.to_string())?;
-    Ok(cached.map(|path| ArtPayload { mime, path }))
+    // Cache misses can happen when artwork was added after the initial scan or
+    // when the old cache file disappeared. Re-read both embedded tags and
+    // local sidecars (cover.jpg/folder.jpg) and write a fresh cache entry.
+    let cached = db
+        .refresh_art_cache(path)
+        .map_err(|error| error.to_string())?;
+    Ok(cached.map(|cached_path| ArtPayload {
+        mime: art_mime(Path::new(&cached_path)).to_string(),
+        path: cached_path,
+    }))
 }
 
 fn art_mime(path: &Path) -> &'static str {
